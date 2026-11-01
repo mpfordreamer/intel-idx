@@ -16,7 +16,10 @@ engine: AsyncEngine = create_async_engine(
     pool_size=10,
     max_overflow=20,
     pool_pre_ping=True,
+    pool_recycle=1800,
+    pool_timeout=15,
 )
+
 
 # Async sessionmaker factory
 async_session_factory = async_sessionmaker(

@@ -5,6 +5,7 @@ from bs4 import BeautifulSoup
 from tenacity import retry, stop_after_attempt, wait_exponential
 from app.schemas.event_schema import ScrapedRawDocument
 from app.scrapers.base_scraper import BaseScraper
+from app.services.sector_mapping import is_valid_single_stock_ticker, extract_idx_ticker_from_text
 from app.utils.logger import get_logger
 
 logger = get_logger("scraper.idn_financials")
@@ -35,10 +36,10 @@ class IDNFinancialsScraper(BaseScraper):
             return html
 
     def _extract_ticker(self, text: str) -> str:
-        match_idx = re.search(r"\b([A-Z]{4})\b", text)
-        if match_idx and match_idx.group(1) not in {"IDR", "USD", "RUPS", "BANK", "BEI", "IDX", "PT"}:
-            return match_idx.group(1)
-        return "UNKNOWN"
+        clean = text.strip().upper()
+        if is_valid_single_stock_ticker(clean):
+            return clean
+        return extract_idx_ticker_from_text(title=text)
 
     async def scrape(self) -> list[ScrapedRawDocument]:
         documents: list[ScrapedRawDocument] = []

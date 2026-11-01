@@ -2,17 +2,29 @@ from typing import Any
 
 
 TOKEN_ERROR_PATTERNS = [
-    "token habis",
-    "insufficient_quota",
-    "rate_limit_exceeded",
-    "quota exceeded",
-    "token limit",
+    # Google AI Studio (Gemini) Patterns
+    "resource has been exhausted",
     "resource_exhausted",
     "resourceexhausted",
+    "check quota",
+    "exhausted",
+    # Rate Limit & Quota Variations
+    "rate limit reached",
+    "rate limit exceeded",
+    "rate_limit_exceeded",
+    "rate limit",
+    "quota exceeded",
+    "insufficient_quota",
+    "exceeded your current quota",
+    "token limit",
+    "token habis",
+    # Billing & Account Status
+    "billing is not enabled",
+    "billing not enabled",
+    "billing",
+    # HTTP & System Overload
     "too many requests",
     "sistem sibuk",
-    "rate limit exceeded",
-    "exceeded your current quota",
     "429",
 ]
 

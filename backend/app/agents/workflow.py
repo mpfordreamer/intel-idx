@@ -25,7 +25,7 @@ def _should_continue_after_ingestion(state: AgentState) -> str:
 def _should_continue_after_classification(state: AgentState) -> str:
     """
     If classification is IRRELEVANT, route directly to wa_formatter to archive it in DB.
-    Only proceed to extractor for BACKDOOR_LISTING or KONGLO_MOVE.
+    Only proceed to extractor for BACKDOOR_LISTING or SMART_MONEY_MOVE.
     """
     category = state.get("category", "IRRELEVANT")
     if category == "IRRELEVANT":
@@ -35,10 +35,13 @@ def _should_continue_after_classification(state: AgentState) -> str:
 
 def _should_notify(state: AgentState) -> str:
     """
-    If category is IRRELEVANT, do not send to WhatsApp (end workflow after archiving).
+    If category is IRRELEVANT, event_nature is SELL_THE_NEWS, or recommendation_class is UNKNOWN,
+    do not send to WhatsApp (end workflow after archiving).
     """
     category = state.get("category", "IRRELEVANT")
-    if category == "IRRELEVANT":
+    event_nature = state.get("event_nature")
+    rec_class = state.get("recommendation_class")
+    if category == "IRRELEVANT" or event_nature == "SELL_THE_NEWS" or rec_class == "UNKNOWN":
         return END
     return "notification"
 

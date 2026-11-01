@@ -20,11 +20,24 @@ class ScrapedRawDocument(BaseModel):
 class EventClassificationResult(BaseModel):
     """
     Output schema for ClassifierNode LLM decision.
-    Strictly categorizes into BACKDOOR_LISTING, KONGLO_MOVE, or IRRELEVANT.
+    Strictly categorizes into BACKDOOR_LISTING, SMART_MONEY_MOVE, or IRRELEVANT.
     """
-    category: Literal["BACKDOOR_LISTING", "KONGLO_MOVE", "SURPRISE_FUNDAMENTAL", "BIG_CONTRACT", "IRRELEVANT"] = Field(
+    category: Literal["BACKDOOR_LISTING", "SMART_MONEY_MOVE", "SURPRISE_FUNDAMENTAL", "BIG_CONTRACT", "IRRELEVANT"] = Field(
         ...,
-        description="Must be BACKDOOR_LISTING, KONGLO_MOVE, SURPRISE_FUNDAMENTAL, BIG_CONTRACT, or IRRELEVANT",
+        description="Must be BACKDOOR_LISTING, SMART_MONEY_MOVE, SURPRISE_FUNDAMENTAL, BIG_CONTRACT, or IRRELEVANT",
+    )
+    event_nature: Literal[
+        "REAL_CORPORATE_ACTION",
+        "INJECT_ASSET",
+        "OWNER_MOVE",
+        "BUYBACK",
+        "TURNAROUND_STORY",
+        "BUY_BIG_FUND",
+        "SELL_THE_NEWS",
+        "ROUTINE_NOISE",
+    ] = Field(
+        default="ROUTINE_NOISE",
+        description="Archetype: REAL_CORPORATE_ACTION, INJECT_ASSET, OWNER_MOVE, BUYBACK, TURNAROUND_STORY, BUY_BIG_FUND, SELL_THE_NEWS, or ROUTINE_NOISE",
     )
     confidence_score: float = Field(
         ...,
@@ -105,4 +118,6 @@ class InvestmentThesis(BaseModel):
         description="Kondisi riil atau batas toleransi risiko di mana analisis ini GUGUR/BATAL (misal: wanprestasi, penolakan regulator, pembatalan akuisisi)",
     )
     action_plan: str = Field(..., description="Langkah taktis yang disarankan bagi investor")
+    rating_score: int | None = Field(default=None, ge=1, le=100, description="Skor rating objektif 1-100")
+    rating_tier: str | None = Field(default=None, description="Tingkat rating institusional")
 

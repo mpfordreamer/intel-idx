@@ -1,6 +1,15 @@
 import pytest
 from datetime import datetime, timezone
 from app.schemas.event_schema import ScrapedRawDocument
+from app.utils.db_session import engine
+from app.utils.redis import close_redis_pool
+
+
+@pytest.fixture(autouse=True)
+async def cleanup_async_resources():
+    yield
+    await engine.dispose()
+    await close_redis_pool()
 
 
 @pytest.fixture
@@ -23,7 +32,7 @@ def sample_konglo_document() -> ScrapedRawDocument:
         source_url="https://cnbcindonesia.com/news/1",
         publication_date=datetime(2026, 7, 26, 11, 0, tzinfo=timezone.utc),
         raw_text="Grup Salim melalui Mach Energy melakukan crossing pasar negosiasi saham BUMI senilai Rp 24 Triliun.",
-        source_name="CNBC_MARKET_RSS",
+        source_name="CNBC_ID",
     )
 
 

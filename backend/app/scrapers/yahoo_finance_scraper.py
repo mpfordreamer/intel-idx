@@ -6,6 +6,14 @@ import httpx
 from tenacity import retry, stop_after_attempt, wait_exponential
 from app.schemas.event_schema import ScrapedRawDocument
 from app.scrapers.base_scraper import BaseScraper
+from app.services.sector_mapping import (
+    is_indonesian_market_content,
+    is_non_us_global_market,
+    is_valid_us_or_global_macro,
+    is_valid_single_stock_ticker,
+    FOREIGN_EXCHANGE_SUFFIXES,
+    NON_US_EXCHANGE_PREFIXES,
+)
 from app.utils.logger import get_logger
 
 logger = get_logger("scraper.yahoo_finance")
@@ -16,9 +24,11 @@ class DynamicQueryManager:
 
     EQUITY_QUERIES = [
         "SPY",
+        "Wall Street",
+        "NYSE",
         "NASDAQ",
-        "Semiconductor",
-        "Stocks",
+        "S&P 500",
+        "US Tech Stocks",
     ]
 
     MACRO_QUERIES = [
@@ -59,14 +69,14 @@ class DynamicQueryManager:
 class YahooFinanceScraper(BaseScraper):
     """
     Scraper for Yahoo Finance real-time news search and feeds.
-    Provides structured global macroeconomic, S&P 500, NASDAQ, and expanded commodity coverage.
-    Free, high speed, structured JSON responses. Strictly isolated from IDX domestic news.
+    Provides structured US macroeconomic, S&P 500, NASDAQ, and expanded commodity coverage.
+    Free, high speed, structured JSON responses. Strictly isolated for pure US Capital Markets.
     """
 
     SEARCH_ENDPOINT = "https://query2.finance.yahoo.com/v1/finance/search"
 
     def __init__(self):
-        super().__init__(source_name="YAHOO_FINANCE_REALTIME")
+        super().__init__(source_name="YAHOO_FINANCE_REALTIME", category="macro")
 
     @property
     def SEARCH_QUERIES(self) -> list[str]:
@@ -91,18 +101,43 @@ class YahooFinanceScraper(BaseScraper):
         response.raise_for_status()
         return response.json()
 
-    def _extract_ticker(self, title: str, related_tickers: list[str]) -> str:
-        # 1. Check title for $TICKER (1-5 chars for US stocks / ETFs)
+    def _extract_ticker(self, title: str, related_tickers: list[str]) -> str | None:
+        # 1. Strictly drop any Indonesian domestic stocks or corporate disclosures
+        if is_indonesian_market_content(title=title, symbols=related_tickers):
+            return None
+
+        # 2. Strictly drop any non-US global markets (European, Canadian, Asian, foreign currency grants, etc.)
+        if is_non_us_global_market(title=title, symbols=related_tickers):
+            return None
+
+        # 3. Check title for $TICKER (1-5 chars for US stocks / ETFs)
         match = re.search(r"\$([A-Z]{1,5})\b", title)
-        if match:
+        if match and is_valid_single_stock_ticker(match.group(1)):
             return match.group(1).upper()
 
-        # 2. Check related_tickers for US/Global symbols (strictly ignore .JK / Indonesian tickers)
+        # 4. Check related_tickers for valid US stock symbols (strictly reject any with foreign suffixes or prefixes)
         for t in related_tickers:
-            if not t.endswith(".JK") and not t.endswith(".ID"):
-                return t.upper()
+            t_upper = t.upper().strip()
+            # Skip if it has any foreign exchange suffix (e.g. MTLN.L, NEO.TO, 005930.KS)
+            if t_upper.endswith(FOREIGN_EXCHANGE_SUFFIXES):
+                continue
+            # Skip if it has any foreign exchange prefix (e.g. TSX:NEO)
+            if ":" in t_upper:
+                prefix = t_upper.split(":")[0]
+                if prefix in NON_US_EXCHANGE_PREFIXES:
+                    continue
+                clean_t = t_upper.split(":")[-1]
+            else:
+                clean_t = t_upper
 
-        return "GLOBAL_MACRO"
+            if is_valid_single_stock_ticker(clean_t):
+                return clean_t
+
+        # 5. Only allow GLOBAL_MACRO if it matches genuine US macro or commodities
+        if is_valid_us_or_global_macro(title=title, symbols=related_tickers):
+            return "GLOBAL_MACRO"
+
+        return None
 
     def _parse_news(self, data: dict[str, Any], forced_ticker: str | None = None) -> list[ScrapedRawDocument]:
         documents: list[ScrapedRawDocument] = []
@@ -111,6 +146,11 @@ class YahooFinanceScraper(BaseScraper):
             title = item.get("title", "").strip()
             link = item.get("link", "")
             if not title or not link:
+                continue
+
+            related = item.get("relatedTickers", [])
+            ticker = self._extract_ticker(title, related)
+            if not ticker:
                 continue
 
             pub_timestamp = item.get("providerPublishTime")

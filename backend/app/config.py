@@ -1,6 +1,42 @@
+import os
 from functools import lru_cache
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pathlib import Path
+from pydantic import Field, field_validator
+
+try:
+    from pydantic_settings import BaseSettings, SettingsConfigDict
+except ImportError:
+    # Graceful fallback when pydantic-settings is not yet installed in runtime
+    from dotenv import load_dotenv
+    _env_root = Path(__file__).resolve().parent.parent.parent / ".env"
+    _env_backend = Path(__file__).resolve().parent.parent / ".env"
+    if _env_root.exists():
+        load_dotenv(_env_root)
+    if _env_backend.exists():
+        load_dotenv(_env_backend)
+
+    from pydantic import BaseModel
+    class BaseSettings(BaseModel):
+        def __init__(self, **kwargs):
+            # Populate field defaults from environment variables if not passed
+            for field_name, field_info in self.model_fields.items():
+                if field_name not in kwargs:
+                    env_val = os.getenv(field_name)
+                    if env_val is not None:
+                        # Simple type casting for bool and int
+                        ann = getattr(field_info, "annotation", None)
+                        if ann is bool:
+                            kwargs[field_name] = env_val.lower() in ("true", "1", "yes")
+                        elif ann is int:
+                            try:
+                                kwargs[field_name] = int(env_val)
+                            except ValueError:
+                                kwargs[field_name] = env_val
+                        else:
+                            kwargs[field_name] = env_val
+            super().__init__(**kwargs)
+
+    SettingsConfigDict = None
 
 
 class Settings(BaseSettings):
@@ -8,14 +44,28 @@ class Settings(BaseSettings):
     Centralized Application Configuration loaded from environment variables or .env file.
     Uses Pydantic v2 BaseSettings for type-safe validation.
     """
-    model_config = SettingsConfigDict(env_file=(".env", "../.env"), env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=(".env", "../.env"), env_file_encoding="utf-8", extra="ignore") if SettingsConfigDict else None
 
     # Application Meta
     ENVIRONMENT: str = Field(default="development", description="Run environment (development/staging/production)")
     APP_NAME: str = Field(default="IDX-Intel AI", description="Application service name")
     DEBUG: bool = Field(default=True, description="Enable debug logging and tracebacks")
+
+    @field_validator("DEBUG", mode="before")
+    @classmethod
+    def parse_debug(cls, v):
+        if isinstance(v, str):
+            if v.lower() in ("release", "false", "0", "no", "prod", "production"):
+                return False
+            if v.lower() in ("debug", "true", "1", "yes", "dev", "development"):
+                return True
+        return bool(v)
     PORT: int = Field(default=8002, description="HTTP API listening port")
     API_KEY_SECRET: str | None = Field(default=None, description="API Key for manual triggers")
+    CORS_ORIGINS: str = Field(
+        default="*",
+        description="Allowed CORS origins comma-separated, e.g. 'http://localhost:3000,http://localhost:5173' or '*' in dev",
+    )
 
     # Database & Cache Persistence
     DATABASE_URL: str = Field(
@@ -26,21 +76,75 @@ class Settings(BaseSettings):
     )
 
     # LLM Provider Configuration
-    LLM_PROVIDER: str = Field(default="orcarouter", description="LLM Provider Name")
-    LLM_MODEL: str = Field(default="qwen/qwen3.8-27b-free", description="LLM Model string")
-    LLM_MODEL_URL: str = Field(default="https://api.orcarouter.ai/v1", description="OpenAI compatible base URL")
-    ORCAROUTER_API_KEY: str = Field(description="OrcaRouter API Key")
+    LLM_PROVIDER: str = Field(default="tiered", description="LLM Provider Strategy (tiered/gemini/groq/orcarouter/local)")
+    LLM_MODEL: str = Field(default="qwen2.5:7b", description="Default fallback LLM Model string")
+    LLM_MODEL_URL: str = Field(default="http://11.20.2.201:11434/v1", description="Default OpenAI compatible base URL")
+    ORCAROUTER_API_KEY: str = Field(default="ollama", description="Default API Key")
     OLLAMA_BASE_URL: str = Field(default="http://11.20.2.201:11434", description="Ollama API base URL")
+
+    # Multi-Tier Resilient LLM Providers
+    GEMINI_API_KEY: str | None = Field(default=None, description="Google AI Studio API Key")
+    GEMINI_MODEL: str = Field(default="gemini-3.8-flash", description="Google Gemini 3.8 Flash model identifier")
+    GEMINI_BASE_URL: str = Field(default="https://generativelanguage.googleapis.com/v1beta/openai/", description="Google AI Studio OpenAI-compatible endpoint")
+
+    GROQ_API_KEY: str | None = Field(default=None, description="Groq Cloud API Key")
+    GROQ_MODEL: str = Field(default="openai/gpt-oss-120b", description="Groq model identifier")
+    GROQ_BASE_URL: str = Field(default="https://api.groq.com/openai/v1", description="Groq API endpoint")
+
+    LOCAL_QWEN_MODEL: str = Field(default="qwen2.5:7b", description="Local Docker Qwen model identifier")
+    LOCAL_QWEN_URL: str = Field(default="http://11.20.2.201:11434/v1", description="Local Qwen API base URL")
+    LOCAL_QWEN_API_KEY: str = Field(default="ollama", description="Local Qwen API key")
+
+    # Hermes Agent Gateway Configuration
+    HERMES_GATEWAY_URL: str = Field(default="http://localhost:8642", description="Nous Research Hermes Agent Gateway URL")
+    HERMES_API_SERVER_KEY: str = Field(default="f94d87b491914d13fabbcfe8973fcbd8183268c82e647ef9b5767e7fc5679378", description="API server key for Hermes Agent Gateway")
+
+    # Finnhub Financial API Configuration
+    FINNHUB_API_KEY: str | None = Field(default=None, description="Finnhub Financial API Key for US market data")
+
+    # ==============================================================================
+    # [CONFIG] DEFAULT AI ANALYSIS ENGINE SELECTION
+    # Options:
+    #   - "hermes"    : Nous Hermes Agent (:8642) for deep cognitive forensics & dossiers
+    #   - "langgraph" : LangGraph / LLMFactory for fast quantitative & deterministic logic
+    # ==============================================================================
+    DEFAULT_ANALYSIS_ENGINE: str = Field(
+        default="hermes",
+        description="Default engine for market intelligence and forensics ('hermes' or 'langgraph')"
+    )
 
     # WAHA (WhatsApp HTTP API) Configuration
     WAHA_BASE_URL: str = Field(default="http://localhost:3002", description="WAHA container base URL")
     WAHA_API_KEY: str = Field(description="X-Api-Key authentication header")
     WAHA_SESSION_ID: str = Field(default="default", description="WAHA WhatsApp session ID")
     WAHA_WEBHOOK_SECRET: str = Field(description="Webhook authentication secret")
+    DEFAULT_WHATSAPP_PHONE: str = Field(default="6285128071646", description="Default WhatsApp phone number for direct alerts")
     BROADCAST_CHAT_ID: str = Field(description="Target WhatsApp Group ID for alerts")
     BROADCAST_CHAT_ID_SP500: str | None = Field(default="120363433329604841@g.us", description="Target WhatsApp Group ID for S&P 500 & Global alerts")
     BROADCAST_CHAT_ID_TERNAK_NEWS: str | None = Field(default="120363410893963015@g.us", description="Target WhatsApp Group ID for Global Macro & Ternak Saham News")
     ALWAYS_NOTIFY_WA: bool = Field(default=False, description="Send all events to WA regardless of category for testing")
+
+    # Telegram Bot API Configuration
+    TELEGRAM_BOT_TOKEN: str | None = Field(default=None, description="Telegram Bot Token from @BotFather")
+    TELEGRAM_CHAT_ID_IDX: str | None = Field(default=None, description="Target Telegram Chat/Channel ID for IDX Alerts")
+    TELEGRAM_CHAT_ID_US: str | None = Field(default=None, description="Target Telegram Chat/Channel ID for Wall Street Alerts")
+    TELEGRAM_CHAT_ID_MACRO: str | None = Field(default=None, description="Target Telegram Chat/Channel ID for Macro Alerts")
+    TELEGRAM_CHAT_ID_CRYPTO: str | None = Field(default=None, description="Target Telegram Chat/Channel ID for Bitcoin Alerts")
+    TELEGRAM_CHAT_ID_GOLD: str | None = Field(default=None, description="Target Telegram Chat/Channel ID for Gold Alerts")
+
+    # Discord Webhook Configuration
+    DISCORD_WEBHOOK_URL_IDX: str | None = Field(default=None, description="Discord Webhook URL for IDX Alerts")
+    DISCORD_WEBHOOK_URL_US: str | None = Field(default=None, description="Discord Webhook URL for Wall Street Alerts")
+    DISCORD_WEBHOOK_URL_MACRO: str | None = Field(default=None, description="Discord Webhook URL for Macro Alerts")
+    DISCORD_WEBHOOK_URL_CRYPTO: str | None = Field(default=None, description="Discord Webhook URL for Crypto Alerts")
+    DISCORD_WEBHOOK_URL_GOLD: str | None = Field(default=None, description="Discord Webhook URL for Gold Alerts")
+
+    # Ternak Saham News Daily Broadcast Schedule (Default: 07:00 WIB / 00:00 UTC)
+    TERNAK_NEWS_DAILY_ENABLED: bool = Field(default=True, description="Enable automatic daily broadcast for Ternak Saham News")
+    TERNAK_NEWS_CRON_HOUR_WIB: int = Field(default=7, description="Daily broadcast hour in WIB (0-23, default 7 for 07:00 WIB)")
+    TERNAK_NEWS_CRON_MINUTE_WIB: int = Field(default=0, description="Daily broadcast minute in WIB (0-59, default 0)")
+    TERNAK_NEWS_DAILY_CATCHUP_ENABLED: bool = Field(default=True, description="Enable startup catch-up if local Docker was offline at 07:00 WIB")
+    TERNAK_NEWS_STARTUP_DELAY_SECONDS: int = Field(default=15, description="Delay in seconds after boot before checking catch-up to ensure WAHA socket is ready")
 
     # Scheduler & Throttling
     SCRAPE_INTERVAL_MINUTES: int = Field(default=5, description="Interval for RSS and announcement scraping")

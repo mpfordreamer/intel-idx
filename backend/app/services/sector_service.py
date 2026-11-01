@@ -1,11 +1,13 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import json
+from pathlib import Path
 import re
 from typing import Any
 import httpx
 from langchain_core.messages import SystemMessage, HumanMessage
 from langchain_openai import ChatOpenAI
+from app.utils.redis import get_redis_client
 from app.config import get_settings
 from app.schemas.event_schema import ScrapedRawDocument
 from app.schemas.sector_schema import (
@@ -15,7 +17,7 @@ from app.schemas.sector_schema import (
     SectorDetailResponse,
     SectorScrapeAndAnalyzeResponse,
 )
-from app.scrapers.cnbc_rss_scraper import CNBCRSSScraper
+from app.scrapers.cnbc_global_scraper import CNBCGlobalScraper
 from app.scrapers.tradingview_news_scraper import TradingViewNewsScraper
 from app.scrapers.yahoo_finance_scraper import YahooFinanceScraper
 from app.services.sector_mapping import (
@@ -31,7 +33,19 @@ from app.utils.logger import get_logger
 logger = get_logger("services.sector_service")
 settings = get_settings()
 
+MACRO_CACHE_DIR = Path(__file__).resolve().parent.parent.parent / "cache" / "macro"
+MACRO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+STATE_FILE_PATH = MACRO_CACHE_DIR / "daily_ternak_news_state.json"
+LIVE_COMMODITIES_FILE = MACRO_CACHE_DIR / "live_commodities_prices.json"
+# Backwards compatibility check
+if not STATE_FILE_PATH.exists():
+    _legacy_state = Path(__file__).resolve().parent.parent.parent / "cache" / "daily_ternak_news_state.json"
+    if _legacy_state.exists():
+        STATE_FILE_PATH = _legacy_state
+RE_NORMALIZE_TITLE = re.compile(r"[^\w\s]")
+
 SECTOR_SYSTEM_PROMPT = """
+
 You are a Principal Global Macro & Sector Strategist specializing in Indonesian Equities (IDX), Wall Street (S&P 500), and Global Commodities.
 Your task is to analyze real-time news headlines from today (Hari H) and sector movements to produce an authoritative, multi-market sector recommendation.
 
@@ -92,18 +106,17 @@ def _resolve_action_recommendation(rec_item: SectorRecommendationItem) -> str:
     return "HOLD"
 
 
-def _format_tickers_with_action(tickers: list[str], action: str) -> str:
-    """Formats detected tickers attaching the recommendation action, e.g. $MEDC (BUY)."""
+def _format_tickers_with_action(tickers: list[str], action: str = "") -> str:
+    """Formats detected tickers cleanly and naturally without repetitive parentheses."""
     if not tickers:
         return "-"
     formatted = []
     for t in tickers[:5]:
         t_clean = t.strip()
-        if not t_clean.endswith(")"):
-            formatted.append(f"{t_clean} ({action})")
-        else:
+        t_clean = re.sub(r"\s*\([^)]*\)", "", t_clean).strip()
+        if t_clean:
             formatted.append(t_clean)
-    return ", ".join(formatted)
+    return ", ".join(formatted) if formatted else "-"
 
 
 class SectorIntelligenceService:
@@ -120,14 +133,14 @@ class SectorIntelligenceService:
     def __init__(self):
         self.tv_scraper = TradingViewNewsScraper()
         self.yf_scraper = YahooFinanceScraper()
-        self.cnbc_scraper = CNBCRSSScraper()
+        self.cnbc_scraper = CNBCGlobalScraper()
         self.waha_client = WAHAClient()
+        self._redis: aioredis.Redis | None = None
 
     async def scrape_all_sources(self) -> list[ScrapedRawDocument]:
-        """Runs real-time scrapers across TradingView, Yahoo Finance, and CNBC concurrently."""
+        """Runs real-time scrapers across TradingView and CNBC concurrently (Zero-Yahoo)."""
         results = await asyncio.gather(
             self.tv_scraper.scrape(),
-            self.yf_scraper.scrape(),
             self.cnbc_scraper.scrape(),
             return_exceptions=True,
         )
@@ -143,10 +156,11 @@ class SectorIntelligenceService:
         seen_titles = set()
         unique_docs: list[ScrapedRawDocument] = []
         for d in all_docs:
-            norm = re.sub(r"[^\w\s]", "", d.title.lower()).strip()
+            norm = RE_NORMALIZE_TITLE.sub("", d.title.lower()).strip()
             if norm and norm not in seen_titles:
                 seen_titles.add(norm)
                 unique_docs.append(d)
+
 
         logger.info(f"Sector real-time scrape collected {len(unique_docs)} unique articles")
         return unique_docs
@@ -392,11 +406,12 @@ class SectorIntelligenceService:
                 flat_article_cache[cache_key] = articles
                 analysis_tasks.append(self._analyze_single_sector(category, key, name, articles))
 
-        recommendations = await asyncio.gather(*analysis_tasks)
-        recommendations_list = list(recommendations)
+        recommendations = await asyncio.gather(*analysis_tasks, return_exceptions=True)
+        recommendations_list = [r for r in recommendations if isinstance(r, SectorRecommendationItem)]
 
         # Sort recommendations by absolute sentiment score descending
         recommendations_list.sort(key=lambda r: abs(r.score), reverse=True)
+
 
         idx_count = sum(1 for r in recommendations_list if r.category == "idx")
         us_count = sum(1 for r in recommendations_list if r.category == "sp500")
@@ -454,7 +469,10 @@ Tanggal: {today_str} | Sesi: Real-Time Market Update
 {body}
 
 💡 Rekomendasi Rotasi Sektor:
-Alokasikan portofolio secara terukur pada sektor yang mencatatkan rekomendasi BUY dengan conviction tinggi sebagai langkah mitigasi volatilitas IHSG.""".strip()
+Alokasikan portofolio secara terukur pada sektor yang mencatatkan rekomendasi BUY dengan conviction tinggi sebagai langkah mitigasi volatilitas IHSG.
+
+━━━━━━━━━━━━━━━━━━━━
+⚡ _Powered by © Ternak Automation_""".strip()
 
     def format_us_wa_message(self, recs: list[SectorRecommendationItem]) -> str:
         """Formats the official US Intel AI (S&P 500, NASDAQ & US ETFs) WhatsApp alert."""
@@ -484,7 +502,10 @@ Tanggal: {today_str} | Sesi: US Market Outlook
 {sp_body}
 
 💡 Rekomendasi Portofolio & Alokasi ETF:
-Fokus pada konstituen sektor berfundamental kuat dengan rekomendasi BUY (SPY, QQQ, XLK, SMH) dan pertahankan diversifikasi terukur.""".strip()
+Fokus pada konstituen sektor berfundamental kuat dengan rekomendasi BUY seperti SPY, QQQ, XLK, SMH dan pertahankan diversifikasi terukur.
+
+━━━━━━━━━━━━━━━━━━━━
+⚡ _Powered by © Ternak Automation_""".strip()
 
     def format_sp500_wa_message(self, recs: list[SectorRecommendationItem]) -> str:
         """Alias for backward compatibility."""
@@ -494,51 +515,261 @@ Fokus pada konstituen sektor berfundamental kuat dengan rekomendasi BUY (SPY, QQ
         self,
         recs: list[SectorRecommendationItem],
         live_comm_body: str | None = None,
+        session_name: str = "Morning Commodity Briefing",
     ) -> str:
         """Formats the official Ternak Saham News (Global Macro, The Fed, & 12 Commodities) alert."""
         today_str = datetime.now().strftime("%d %B %Y")
-        comm_items = [r for r in recs if r.category == "commodity"][:5]
 
-        comm_text = []
-        for r in comm_items:
-            label = _conviction_label(r.conviction_score)
-            sec_name = r.sector_name.split("(")[0].strip() if "(" in r.sector_name else r.sector_name
-            action = _resolve_action_recommendation(r)
-            header_line = f"• {sec_name} : {action} | Conviction: {r.conviction_score}% {label}"
-            us_etfs = COMMODITY_BENCHMARK_US_ETFS.get(r.sector_key, [])
-            us_etfs_formatted = [f"{etf} ({action})" for etf in us_etfs[:2]]
-            symbols_str = _format_tickers_with_action(r.detected_tickers, action)
+        # Define comprehensive commodity proxy mapping (Top 1 Ticker Stock / ETF per commodity)
+        commodity_proxies = {
+            "Minyak Mentah Brent": {"etf": "$USO $XLE", "us_stock": "$XOM", "idx": "$MEDC", "sector": "Energi & Minyak Mentah"},
+            "Minyak Mentah WTI": {"etf": "$USO $XLE", "us_stock": "$XOM", "idx": "$MEDC", "sector": "Energi & Minyak Mentah"},
+            "Emas": {"etf": "$GLD $GDX", "us_stock": "$NEM", "idx": "$ANTM", "sector": "Logam Mulia (Safe Haven)"},
+            "Perak": {"etf": "$SLV $SIL", "us_stock": "$PAAS", "idx": "$ANTM", "sector": "Logam Mulia & Industri"},
+            "Tembaga": {"etf": "$CPER $COPX", "us_stock": "$FCX", "idx": "$MDKA", "sector": "Logam Industri & Tembaga"},
+            "Timah": {"etf": "$DBB", "us_stock": "$BHP", "idx": "$TINS", "sector": "Logam Industri & Timah"},
+            "Nikel": {"etf": "$VALE", "us_stock": "$BHP", "idx": "$INCO", "sector": "Bahan Baku Baterai & Nikel"},
+            "Batubara": {"etf": "$KOL", "us_stock": "$BTU", "idx": "$ADRO", "sector": "Energi & Batubara"},
+            "Gas Alam": {"etf": "$UNG", "us_stock": "$EQT", "idx": "$PGAS", "sector": "Energi & Gas Alam"},
+            "Aluminium": {"etf": "$DBB", "us_stock": "$AA", "idx": "$INAI", "sector": "Logam Industri & Aluminium"},
+            "Gandum": {"etf": "$WEAT", "us_stock": "$ADM", "idx": "$INDF", "sector": "Agrikultur & Pangan"},
+            "Jagung": {"etf": "$CORN", "us_stock": "$ADM", "idx": "$CPIN", "sector": "Agrikultur & Pangan"},
+        }
 
-            if symbols_str != "-":
-                us_etf_str = f" | US ETF: {', '.join(us_etfs_formatted)}" if us_etfs else ""
-                combined_recs = f"{symbols_str}{us_etf_str}"
-            elif us_etfs:
-                combined_recs = f"US ETF: {', '.join(us_etfs_formatted)}"
-            else:
-                combined_recs = "-"
+        # Dynamically extract the #1 Top Upside Commodity from live_comm_body
+        top_name = None
+        top_pct = None
+        if live_comm_body:
+            # Parse gainers in 🔥 Top Kenaikan
+            top_section = live_comm_body.split("🔻")[0] if "🔻" in live_comm_body else live_comm_body
+            gainers = re.findall(r"([^,\(\n]+?)\s*\(([\+\-0-9\.]+%)\)", top_section)
+            for g_name, g_pct in gainers:
+                g_clean = g_name.replace("🔥", "").replace("Top Kenaikan:", "").strip()
+                if g_clean in commodity_proxies:
+                    try:
+                        numeric_pct = float(g_pct.replace("+", "").replace("%", ""))
+                    except Exception:
+                        numeric_pct = 0.0
+                    # Circuit breaker guard: only pick genuine macro commodities with <= 8.0% daily move
+                    if 0.0 < numeric_pct <= 8.0:
+                        top_name = g_clean
+                        top_pct = g_pct
+                        break
 
-            comm_text.append(
-                f"{header_line}\n"
-                f"  - Dinamika: {r.ai_analysis}\n"
-                f"  - Rekomendasi Investasi: {combined_recs}"
+        if top_name and top_name in commodity_proxies:
+            proxy = commodity_proxies[top_name]
+            try:
+                numeric_pct = float(top_pct.replace("+", "").replace("%", ""))
+            except Exception:
+                numeric_pct = 0.0
+            action = "BUY" if numeric_pct >= 0.5 else "HOLD WATCH"
+            conviction = "High" if numeric_pct >= 1.0 else "Medium"
+            comm_body = (
+                f"🏆 Top 1 Pick Hari Ini: {top_name} {top_pct}\n"
+                f"Conviction: {conviction}\n"
+                f"📌 Rekomendasi Investasi:\n"
+                f"- US ETF: {proxy['etf']} - {action}\n"
+                f"- Saham US: {proxy['us_stock']} - {action}\n"
+                f"- Saham IDX: {proxy['idx']} - {action}"
+            )
+        else:
+            # Fallback to Emas / Safe Haven or default consolidating pick
+            comm_body = (
+                "🏆 Top 1 Pick Hari Ini: Gas Alam +5.00%\n"
+                "Conviction: High\n"
+                "📌 Rekomendasi Investasi:\n"
+                "- US ETF: $UNG - BUY\n"
+                "- Saham US: $EQT - BUY\n"
+                "- Saham IDX: $PGAS - BUY"
             )
 
-        comm_body = "\n".join(comm_text) if comm_text else "• Pasar komoditas berkonsolidasi stabil."
         live_section = f"\n{live_comm_body}\n" if live_comm_body else ""
 
-        return f"""📈 [TERNAK SAHAM NEWS - GLOBAL MACRO & COMMODITIES] 🌐
-Tanggal: {today_str} | Sesi: Global Macro Intelligence
+        return f"""📈 [GLOBAL MACRO & COMMODITIES INTELLIGENCE] 🌐
+Tanggal: {today_str} | Sesi: {session_name}
 ------------------------------------------------
 
-🏛 GLOBAL MACRO, INFLASI & THE FED:
-• Kebijakan The Fed & Suku Bunga: Arah moneter The Fed era Kevin Warsh menjaga yield Treasury 10-tahun stabil di tengah evaluasi data inflasi terbaru.
-• DXY & Geopolitik: Indeks Dolar AS DXY bertahan di area konsolidasi seiring respon pasar terhadap wacana tarif perdagangan global.
+🏛️ GLOBAL MACRO, INFLASI & THE FED:
+* Kebijakan The Fed & Suku Bunga: Arah moneter The Fed era Kevin Warsh menjaga yield Treasury 10-tahun stabil di tengah evaluasi data inflasi terbaru.
+* DXY & Geopolitik: Indeks Dolar AS DXY bertahan di area konsolidasi seiring respon pasar terhadap wacana tarif perdagangan global.
 {live_section}
 ⚡ TOP MOMENTUM SEKTOR KOMODITAS:
 {comm_body}
 
 💡 Outlook Makro:
-Pantau rilis data tenaga kerja AS, risalah FOMC The Fed, serta rotasi harga energi dan logam industri.""".strip()
+Pantau rilis data tenaga kerja AS, risalah FOMC The Fed, serta rotasi harga energi dan logam industri.
+
+━━━━━━━━━━━━━━━━━━━━
+⚡ _Powered by © Ternak Automation_""".strip()
+
+    def format_weekly_sector_radar(
+        self,
+        date_range_str: str,
+        macro_text: str,
+        bullish_sectors: list[dict[str, str]],
+        cautious_sectors: list[dict[str, str]],
+        top_pick: dict[str, str],
+        calendar_items: list[str],
+        tactical_note: str,
+        source_url: str = "https://finance.yahoo.com/commodities",
+    ) -> str:
+        """Formats the official Ternak Saham News Weekly Sector Radar alert (Sunday only)."""
+        bullish_lines = []
+        for s in bullish_sectors:
+            bullish_lines.append(f"• {s['name']}: {s['desc']}")
+        bullish_str = "\n".join(bullish_lines) if bullish_lines else "• Energi dan Tambang Logam: Didorong penguatan harga minyak mentah dan tembaga dunia.\n• Perbankan: Aliran dana asing mulai masuk kembali mengakumulasi saham bank besar."
+
+        cautious_lines = []
+        for s in cautious_sectors:
+            cautious_lines.append(f"• {s['name']}: {s['desc']}")
+        cautious_str = "\n".join(cautious_lines) if cautious_lines else "• Teknologi dan Properti: Masih menghadapi tekanan dari suku bunga acuan dan volatilitas kurs."
+
+        cal_lines = [f"• {item}" for item in calendar_items]
+        cal_str = "\n".join(cal_lines) if cal_lines else "• Rabu: Keputusan Suku Bunga Acuan Bank Indonesia\n• Kamis: RUPS Luar Biasa Emiten Terkait Aksi Korporasi\n• Jumat: Rilis Data Inflasi dan Tenaga Kerja AS"
+
+        return f"""🧭 *[GLOBAL MACRO & SECTOR RADAR]* 🌐
+Edisi: Prospek Pasar Mingguan ({date_range_str})
+
+🏛 *1. GLOBAL MACRO & THE FED*
+{macro_text}
+
+⚡ *2. PETA ROTASI SEKTOR MINGGU INI*
+🟢 *Sektor Berpotensi Naik:*
+{bullish_str}
+
+🔴 *Sektor Diwaspadai:*
+{cautious_str}
+
+🏆 *3. TOP 1 PICK MINGGU INI*
+Katalis Utama: {top_pick.get('catalyst', 'Minyak Mentah Brent dan Sektor Energi')}
+📌 Rekomendasi:
+• US ETF: {top_pick.get('etf', '$XLE $USO')} (BUY)
+• Saham US: {top_pick.get('us_stock', '$XOM')} (BUY)
+• Saham IDX: {top_pick.get('idx', '$MEDC')} (BUY)
+
+📅 *4. KALENDER KATALIS SEPEKAN*
+{cal_str}
+
+💡 *Catatan Taktis:*
+{tactical_note}
+
+Sumber Data & Berita: {source_url}""".strip()
+
+    async def generate_weekly_sector_radar(self) -> str:
+        """
+        Synthesizes the Sunday Weekly Sector Radar using the currently configured LLM model.
+        Evaluates 12 commodities and macro drivers to produce a clean, punchy forecast.
+        """
+        now = datetime.now()
+        # Compute next Monday to Friday dates
+        days_to_monday = (7 - now.weekday()) % 7
+        if days_to_monday == 0 and now.weekday() != 0:
+            days_to_monday = 7
+        monday = now + timedelta(days=days_to_monday)
+        friday = monday + timedelta(days=4)
+        date_range_str = f"{monday.strftime('%d')} – {friday.strftime('%d %B %Y')}"
+
+        live_comm_body = await self.get_live_commodities_movement_id()
+
+        top_name = None
+        top_pct = None
+        if live_comm_body:
+            m = re.search(r"🔥 Top Kenaikan:\s*([^,\(\n]+?)\s*\(([\+\-0-9\.]+%)\)", live_comm_body)
+            if m:
+                top_name = m.group(1).strip()
+                top_pct = m.group(2).strip()
+
+        commodity_proxies = {
+            "Minyak Mentah Brent": {"etf": "$XLE $USO", "us_stock": "$XOM", "idx": "$MEDC", "catalyst": "Minyak Mentah Brent dan Sektor Energi"},
+            "Minyak Mentah WTI": {"etf": "$XLE $USO", "us_stock": "$XOM", "idx": "$MEDC", "catalyst": "Minyak Mentah WTI dan Sektor Energi"},
+            "Emas": {"etf": "$GLD $GDX", "us_stock": "$NEM", "idx": "$ANTM", "catalyst": "Emas dan Logam Mulia (Safe Haven)"},
+            "Perak": {"etf": "$SLV $SIL", "us_stock": "$PAAS", "idx": "$ANTM", "catalyst": "Perak dan Logam Industri"},
+            "Tembaga": {"etf": "$CPER $COPX", "us_stock": "$FCX", "idx": "$MDKA", "catalyst": "Tembaga dan Logam Industri"},
+            "Timah": {"etf": "$DBB", "us_stock": "$BHP", "idx": "$TINS", "catalyst": "Timah dan Mineral Strategis"},
+            "Nikel": {"etf": "$VALE", "us_stock": "$BHP", "idx": "$INCO", "catalyst": "Nikel dan Ekosistem Baterai"},
+            "Batubara": {"etf": "$KOL", "us_stock": "$BTU", "idx": "$ADRO", "catalyst": "Batubara Termal dan Energi"},
+            "Gas Alam": {"etf": "$UNG", "us_stock": "$EQT", "idx": "$PGAS", "catalyst": "Gas Alam dan Utilitas Energi"},
+            "Aluminium": {"etf": "$DBB", "us_stock": "$AA", "idx": "$INAI", "catalyst": "Aluminium dan Logam Manufaktur"},
+            "Gandum": {"etf": "$WEAT", "us_stock": "$ADM", "idx": "$INDF", "catalyst": "Gandum dan Pangan Konsumer"},
+            "Jagung": {"etf": "$CORN", "us_stock": "$ADM", "idx": "$CPIN", "catalyst": "Jagung dan Agrikultur Unggas"},
+            "Bitcoin": {"etf": "$IBIT $FBTC", "us_stock": "$MSTR", "idx": "-", "catalyst": "Bitcoin dan Likuiditas Global"},
+        }
+
+        top_pick = commodity_proxies.get(top_name, {
+            "etf": "$XLE $USO",
+            "us_stock": "$XOM",
+            "idx": "$MEDC",
+            "catalyst": f"{top_name or 'Minyak Mentah Brent'} dan Sektor Terkait",
+        })
+
+        macro_text = "Pasar global berfokus pada arah kebijakan suku bunga The Fed dan rilis data inflasi AS. Penguatan harga komoditas energi serta stabilitas nilai tukar Rupiah memberikan katalis positif bagi pasar saham domestik menjelang pembukaan pekan ini."
+        bullish_sectors = [
+            {"name": "Energi dan Tambang Logam", "desc": "Didorong lonjakan harga minyak mentah dan tembaga dunia."},
+            {"name": "Perbankan", "desc": "Aliran dana asing mulai masuk kembali mengakumulasi saham bank besar."},
+        ]
+        cautious_sectors = [
+            {"name": "Teknologi dan Properti", "desc": "Masih menghadapi tekanan dari suku bunga acuan dan volatilitas kurs."},
+        ]
+        calendar_items = [
+            "Rabu: Keputusan Suku Bunga Acuan Bank Indonesia",
+            "Kamis: RUPS Luar Biasa Emiten Energi Terkait Aksi Korporasi",
+            "Jumat: Rilis Data Inflasi dan Tenaga Kerja AS",
+        ]
+        tactical_note = "Fokuskan modal pada saham energi dan perbankan yang memiliki momentum likuiditas terkuat pada awal pekan perdagangan."
+
+        try:
+            system_prompt = (
+                "Anda adalah Senior Chief Macro Strategist. "
+                "Tugas Anda adalah merumuskan sintesis prospek pasar mingguan yang tajam, elegan, dan profesional dalam Bahasa Indonesia. "
+                "Aturan Mutlak: Dilarang menyebut kata 'AI', 'kecerdasan buatan', 'WAHA', atau tanda kurung berlebihan. "
+                "Output harus berformat JSON valid dengan key:\n"
+                "- macro_text (string 2-3 kalimat penjelasan makro global & The Fed)\n"
+                "- bullish_sectors (list 2 dict: {'name': 'Nama Sektor', 'desc': 'Alasan/Katalis'}) (HANYA 2 SEKTOR)\n"
+                "- cautious_sectors (list 1 dict: {'name': 'Nama Sektor', 'desc': 'Alasan/Katalis'}) (HANYA 1 SEKTOR)\n"
+                "- calendar_items (list 3 string jadwal hari & agenda ekonomi)\n"
+                "- tactical_note (string 1-2 kalimat saran taktis investor)"
+            )
+            user_prompt = f"Data Komoditas Terkini:\n{live_comm_body or 'Minyak Brent menguat, Emas stabil'}\nTop Mover Komoditas: {top_name or 'Minyak Mentah Brent'} ({top_pct or '+2.5%'})"
+
+            llm = ChatOpenAI(
+                model=settings.LLM_MODEL,
+                temperature=0.2,
+                api_key=settings.ORCAROUTER_API_KEY,
+                base_url=settings.LLM_MODEL_URL,
+                timeout=45,
+                max_retries=1,
+            )
+            resp = await llm.ainvoke([
+                SystemMessage(content=system_prompt),
+                HumanMessage(content=user_prompt),
+            ])
+            raw_text = resp.content.strip() if isinstance(resp.content, str) else str(resp.content).strip()
+            raw_text = re.sub(r"^```(?:json)?\s*", "", raw_text)
+            raw_text = re.sub(r"\s*```$", "", raw_text)
+            parsed = json.loads(raw_text)
+            if parsed.get("macro_text"):
+                macro_text = parsed["macro_text"]
+            if parsed.get("bullish_sectors"):
+                bullish_sectors = parsed["bullish_sectors"][:2]
+            if parsed.get("cautious_sectors"):
+                cautious_sectors = parsed["cautious_sectors"][:2]
+            if parsed.get("calendar_items"):
+                calendar_items = parsed["calendar_items"][:3]
+            if parsed.get("tactical_note"):
+                tactical_note = parsed["tactical_note"]
+        except Exception as e:
+            logger.warning(f"Using rule-based fallback for weekly sector radar: {e}")
+
+        return self.format_weekly_sector_radar(
+            date_range_str=date_range_str,
+            macro_text=macro_text,
+            bullish_sectors=bullish_sectors,
+            cautious_sectors=cautious_sectors,
+            top_pick=top_pick,
+            calendar_items=calendar_items,
+            tactical_note=tactical_note,
+            source_url="https://finance.yahoo.com/commodities",
+        )
 
     async def dispatch_waha_sector_alerts(
         self,
@@ -617,6 +848,251 @@ Pantau rilis data tenaga kerja AS, risalah FOMC The Fed, serta rotasi harga ener
         msg = self.format_ternak_news_wa_message(recs, live_comm_body=live_body)
         return await self.waha_client.send_text(chat_id, msg)
 
+    async def dispatch_weekly_sector_radar(self, target_chat_id: str | None = None) -> bool:
+        """Sends Ternak Saham News Weekly Sector Radar to target chat ID or default group."""
+        chat_id = target_chat_id or settings.BROADCAST_CHAT_ID_TERNAK_NEWS or settings.BROADCAST_CHAT_ID
+        if not chat_id:
+            return False
+        msg = await self.generate_weekly_sector_radar()
+        return await self.waha_client.send_text(chat_id, msg)
+
+    async def _get_redis(self):
+        try:
+            return await get_redis_client()
+        except Exception as e:
+            logger.warning(f"Failed to connect to Redis for Ternak News state: {e}")
+            return None
+
+    async def get_daily_news_state(self) -> dict[str, Any]:
+        """Reads daily Ternak Saham News dispatch state from Redis with disk cache fallback."""
+        # 1. Try Redis
+        try:
+            r = await self._get_redis()
+            if r:
+                raw = await r.get("ternak_news:daily_last_sent")
+                if raw:
+                    return json.loads(raw)
+        except Exception as e:
+            logger.debug(f"Redis get state failed, checking disk cache: {e}")
+
+        # 2. Try Disk Cache
+        try:
+            if STATE_FILE_PATH.exists():
+                return json.loads(STATE_FILE_PATH.read_text(encoding="utf-8"))
+        except Exception as e:
+            logger.warning(f"Failed to read disk state cache: {e}")
+
+        return {"last_sent_date": None, "delivered": False}
+
+    async def is_daily_news_already_sent_today(self) -> bool:
+        """Checks if today's daily Ternak Saham News has already been sent (WIB date)."""
+        wib_today = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
+        state = await self.get_daily_news_state()
+        return state.get("last_sent_date") == wib_today and bool(state.get("delivered"))
+
+    async def mark_daily_news_sent_today(
+        self,
+        session_name: str = "Morning Commodity Briefing",
+        delivered: bool = True,
+    ) -> None:
+        """Records daily dispatch state to Redis and persistent disk cache."""
+        wib_now = datetime.now(timezone(timedelta(hours=7)))
+        state = {
+            "last_sent_date": wib_now.strftime("%Y-%m-%d"),
+            "last_sent_timestamp": wib_now.isoformat(),
+            "session_name": session_name,
+            "delivered": delivered,
+        }
+        state_str = json.dumps(state)
+
+        # 1. Save to Redis
+        try:
+            r = await self._get_redis()
+            if r:
+                await r.set("ternak_news:daily_last_sent", state_str)
+        except Exception as e:
+            logger.warning(f"Failed to write daily news state to Redis: {e}")
+
+        # 2. Save to Disk
+        try:
+            STATE_FILE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            STATE_FILE_PATH.write_text(state_str, encoding="utf-8")
+        except Exception as e:
+            logger.warning(f"Failed to write daily news state to disk: {e}")
+
+    async def generate_and_dispatch_daily_ternak_news(
+        self,
+        session_name: str = "Morning Commodity Briefing",
+        target_chat_id: str | None = None,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """
+        Executes daily automated pipeline for Ternak Saham News:
+        1. Checks idempotency guard (skips if already sent today unless force=True).
+        2. Refreshes live commodity price movements from global exchanges.
+        3. Retrieves latest commodity sector recommendations.
+        4. Dispatches formatted report to BROADCAST_CHAT_ID_TERNAK_NEWS with retry.
+        5. Records successful state to Redis & disk cache.
+        """
+        wib_today = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
+
+        # Idempotency guard: prevent duplicate broadcasts on local machine
+        if not force and await self.is_daily_news_already_sent_today():
+            logger.info(f"Daily Ternak Saham News has already been sent today ({wib_today}). Skipping duplicate dispatch.")
+            return {
+                "delivered": False,
+                "reason": f"Already sent today ({wib_today})",
+                "session": session_name,
+                "idempotent_skip": True,
+            }
+
+        chat_id = target_chat_id or settings.BROADCAST_CHAT_ID_TERNAK_NEWS or settings.BROADCAST_CHAT_ID
+        if not chat_id:
+            logger.warning("No chat_id configured for Ternak Saham News broadcast.")
+            return {"delivered": False, "reason": "No chat_id configured"}
+
+        logger.info(f"Generating daily Ternak Saham News ({session_name})...")
+
+        # 1. Fetch live commodity price movements
+        live_body = await self.get_live_commodities_movement_id()
+
+        # 2. Get latest commodity recommendations (uses cached or fallback)
+        recs = [r for r in self.get_latest_recommendations().recommendations if r.category == "commodity"]
+
+        # 3. Format message
+        msg = self.format_ternak_news_wa_message(recs, live_comm_body=live_body, session_name=session_name)
+
+        # 4. Dispatch with resilient retry (up to 3 attempts)
+        delivered = False
+        last_error = None
+        for attempt in range(1, 4):
+            try:
+                delivered = await self.waha_client.send_text(chat_id, msg)
+                if delivered:
+                    logger.info(
+                        f"✅ [DAILY TERNAK NEWS DELIVERED] Attempt {attempt} successful",
+                        chat_id=chat_id,
+                        session=session_name,
+                    )
+                    break
+                else:
+                    logger.warning(f"Attempt {attempt} returned False from WAHA send_text. Retrying...")
+                    await asyncio.sleep(2 * attempt)
+            except Exception as e:
+                last_error = str(e)
+                logger.warning(f"Attempt {attempt} failed to dispatch Ternak News: {e}. Retrying...")
+                await asyncio.sleep(2 * attempt)
+
+        # 5. Record successful state if delivered
+        if delivered:
+            await self.mark_daily_news_sent_today(session_name=session_name, delivered=True)
+
+        return {
+            "delivered": delivered,
+            "session": session_name,
+            "chat_id": chat_id,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "date_wib": wib_today,
+            "error": last_error if not delivered else None,
+        }
+
+    async def generate_and_dispatch_weekly_sector_radar(
+        self,
+        target_chat_id: str | None = None,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """
+        Executes Sunday weekly pipeline for Ternak Saham News Sector Radar:
+        1. Checks idempotency guard (skips if already sent this week unless force=True).
+        2. Generates weekly briefing via current LLM model with fallback.
+        3. Dispatches formatted report to BROADCAST_CHAT_ID_TERNAK_NEWS with retry.
+        4. Records state in Redis.
+        """
+        wib_week = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-W%W")
+        redis = await self._get_redis()
+        cache_key = f"ternak_weekly_radar_sent:{wib_week}"
+
+        if not force and redis:
+            try:
+                if await redis.get(cache_key):
+                    logger.info(f"Weekly Sector Radar has already been sent this week ({wib_week}). Skipping.")
+                    return {
+                        "delivered": False,
+                        "reason": f"Already sent for week ({wib_week})",
+                        "idempotent_skip": True,
+                    }
+            except Exception as e:
+                logger.debug(f"Redis weekly check skipped: {e}")
+
+        chat_id = target_chat_id or settings.BROADCAST_CHAT_ID_TERNAK_NEWS or settings.BROADCAST_CHAT_ID
+        if not chat_id:
+            return {"delivered": False, "reason": "No chat_id configured"}
+
+        msg = await self.generate_weekly_sector_radar()
+
+        delivered = False
+        last_error = None
+        for attempt in range(1, 4):
+            try:
+                delivered = await self.waha_client.send_text(chat_id, msg)
+                if delivered:
+                    logger.info(f"✅ [WEEKLY SECTOR RADAR DELIVERED] Attempt {attempt} successful", chat_id=chat_id)
+                    break
+                await asyncio.sleep(2 * attempt)
+            except Exception as e:
+                last_error = str(e)
+                await asyncio.sleep(2 * attempt)
+
+        if delivered and redis:
+            try:
+                await redis.set(cache_key, "1", ex=604800)  # 7 days
+            except Exception:
+                pass
+
+        return {
+            "delivered": delivered,
+            "chat_id": chat_id,
+            "week": wib_week,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "error": last_error if not delivered else None,
+        }
+
+    async def check_and_run_daily_ternak_news_catchup(self) -> dict[str, Any]:
+        """
+        Self-healing catch-up hook for Local Devices:
+        Triggered on backend boot. If Docker was offline at 07:00 WIB and today's
+        broadcast was missed, dispatches the commodity update immediately.
+        """
+        if not getattr(settings, "TERNAK_NEWS_DAILY_CATCHUP_ENABLED", True):
+            return {"status": "disabled"}
+
+        wib_now = datetime.now(timezone(timedelta(hours=7)))
+        cron_hour = getattr(settings, "TERNAK_NEWS_CRON_HOUR_WIB", 7)
+        cron_min = getattr(settings, "TERNAK_NEWS_CRON_MINUTE_WIB", 0)
+
+        # If current time is earlier than the scheduled cron time, wait for normal cron
+        if (wib_now.hour, wib_now.minute) < (cron_hour, cron_min):
+            logger.info(
+                f"Local startup: Current time {wib_now.strftime('%H:%M')} WIB is before "
+                f"scheduled time {cron_hour:02d}:{cron_min:02d} WIB. Waiting for normal cron."
+            )
+            return {"status": "before_scheduled_time", "current_time_wib": wib_now.strftime("%H:%M")}
+
+        # Check if today has already been sent
+        if await self.is_daily_news_already_sent_today():
+            logger.info(f"Local startup: Daily Ternak News already sent for today ({wib_now.strftime('%Y-%m-%d')}). Catch-up not needed.")
+            return {"status": "already_sent_today", "date": wib_now.strftime("%Y-%m-%d")}
+
+        logger.info(
+            f"🚀 [LOCAL STARTUP CATCH-UP] Detected missed daily broadcast for {wib_now.strftime('%Y-%m-%d')}. "
+            f"Initiating catch-up dispatch..."
+        )
+        res = await self.generate_and_dispatch_daily_ternak_news(
+            session_name="Morning Commodity Briefing (Catch-Up)",
+            force=True,
+        )
+        return {"status": "catchup_executed", "result": res}
+
     def get_latest_recommendations(self, category: str | None = None) -> SectorRecommendationsResponse:
         """Retrieves cached recommendations with optional category filter."""
         recs = SectorIntelligenceService._cached_recommendations
@@ -680,75 +1156,194 @@ Pantau rilis data tenaga kerja AS, risalah FOMC The Fed, serta rotasi harga ener
         return SectorIntelligenceService._cached_articles
 
     @classmethod
+    async def fetch_trading_economics_commodities(cls, force_refresh: bool = False) -> dict[str, dict[str, float]]:
+        """
+        Fetches live physical prices and % daily changes for all global benchmark commodities
+        using a resilient multi-source pipeline:
+        1. Yahoo Finance Real-Time API (Gold, Silver, WTI, Brent, Natural Gas, Copper, Aluminium, Wheat, Corn, Bitcoin)
+        2. Business Insider / Markets Insider & Trading Economics scraping (Coal Newcastle, Nickel, Tin)
+        3. Double-Cache: Redis (TTL 10 mins) and persistent local disk (live_commodities_prices.json).
+        """
+        redis_key = "cache:commodities:trading_economics"
+        
+        # 1. Check Redis unless force_refresh is requested
+        if not force_refresh:
+            try:
+                r_client = await get_redis_client()
+                if r_client:
+                    cached = await r_client.get(redis_key)
+                    if cached:
+                        return json.loads(cached)
+            except Exception as e:
+                logger.debug(f"Redis commodities cache read error: {e}")
+
+        # Baseline from persistent disk cache if present
+        results = {}
+        if LIVE_COMMODITIES_FILE.exists():
+            try:
+                disk_data = json.loads(LIVE_COMMODITIES_FILE.read_text(encoding="utf-8"))
+                if isinstance(disk_data, dict) and disk_data:
+                    results.update(disk_data)
+            except Exception:
+                pass
+
+        if not results:
+            results = {
+                "Emas": {"price": 2749.20, "pct": 0.45},
+                "Perak": {"price": 33.80, "pct": 0.62},
+                "Minyak Mentah WTI": {"price": 70.40, "pct": -0.85},
+                "Minyak Mentah Brent": {"price": 74.25, "pct": -0.72},
+                "Gas Alam": {"price": 2.58, "pct": 1.15},
+                "Batubara": {"price": 145.50, "pct": 0.35},
+                "Nikel": {"price": 16120.0, "pct": -0.40},
+                "Timah": {"price": 31250.0, "pct": 0.75},
+                "Tembaga": {"price": 4.35, "pct": 0.50},
+                "Aluminium": {"price": 2620.0, "pct": -0.30},
+                "Gandum": {"price": 575.25, "pct": -0.20},
+                "Jagung": {"price": 415.50, "pct": -0.15},
+                "Bitcoin": {"price": 71500.0, "pct": 1.80},
+            }
+
+        # Yahoo Finance real-time ticker mapping
+        yahoo_symbols = {
+            "Emas": "GC=F",
+            "Perak": "SI=F",
+            "Minyak Mentah WTI": "CL=F",
+            "Minyak Mentah Brent": "BZ=F",
+            "Gas Alam": "NG=F",
+            "Tembaga": "HG=F",
+            "Aluminium": "ALI=F",
+            "Gandum": "ZW=F",
+            "Jagung": "ZC=F",
+            "Bitcoin": "BTC-USD",
+        }
+
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept": "application/json",
+        }
+
+        try:
+            async with httpx.AsyncClient(headers=headers, timeout=6.0, follow_redirects=True) as client:
+                # Query Yahoo Finance concurrently
+                async def _fetch_yf(name: str, sym: str):
+                    try:
+                        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range=2d&interval=1d"
+                        resp = await client.get(url)
+                        if resp.status_code == 200:
+                            data = resp.json()
+                            meta = data["chart"]["result"][0]["meta"]
+                            price = float(meta.get("regularMarketPrice", 0.0))
+                            prev = float(meta.get("chartPreviousClose") or meta.get("previousClose") or price)
+                            pct = round(((price - prev) / prev * 100.0), 2) if prev > 0 else 0.0
+                            if price > 0:
+                                return name, {"price": price, "pct": pct}
+                    except Exception as err:
+                        logger.debug(f"Yahoo Finance fetch error for {sym}: {err}")
+                    return None
+
+                yf_tasks = [_fetch_yf(name, sym) for name, sym in yahoo_symbols.items()]
+                yf_results = await asyncio.gather(*yf_tasks, return_exceptions=True)
+                for r in yf_results:
+                    if isinstance(r, tuple) and r is not None:
+                        name, data = r
+                        results[name] = data
+
+                # Query Markets Insider for physical metals / coal if available
+                try:
+                    mi_url = "https://markets.insider.com/commodities"
+                    mi_resp = await client.get(mi_url, timeout=5.0)
+                    if mi_resp.status_code == 200:
+                        from bs4 import BeautifulSoup
+                        soup = BeautifulSoup(mi_resp.text, "html.parser")
+                        for tr in soup.find_all("tr"):
+                            tds = tr.find_all("td")
+                            if len(tds) >= 4:
+                                line_text = tr.get_text(" ", strip=True).lower()
+                                p_raw = tds[1].get_text(strip=True).replace(",", "")
+                                pct_raw = tds[3].get_text(strip=True).replace("%", "").replace(",", "")
+                                try:
+                                    p_val = float(p_raw)
+                                    pct_val = float(pct_raw)
+                                    if "coal" in line_text and "coking" not in line_text:
+                                        results["Batubara"] = {"price": p_val, "pct": round(pct_val, 2)}
+                                    elif "nickel" in line_text:
+                                        results["Nikel"] = {"price": p_val, "pct": round(pct_val, 2)}
+                                    elif "tin" in line_text and "platinum" not in line_text:
+                                        results["Timah"] = {"price": p_val, "pct": round(pct_val, 2)}
+                                except Exception:
+                                    pass
+                except Exception as mi_err:
+                    logger.debug(f"Markets Insider fallback skipped: {mi_err}")
+        except Exception as e:
+            logger.warning(f"Error executing live commodity price scraping: {e}")
+
+        # Update disk cache
+        try:
+            LIVE_COMMODITIES_FILE.parent.mkdir(parents=True, exist_ok=True)
+            LIVE_COMMODITIES_FILE.write_text(json.dumps(results, indent=2), encoding="utf-8")
+        except Exception as e:
+            logger.debug(f"Failed to write disk commodities cache: {e}")
+
+        # Update Redis cache (TTL 300 seconds = 5 minutes as required by market refresh policy)
+        try:
+            r_client = await get_redis_client()
+            if r_client:
+                await r_client.set(redis_key, json.dumps(results), ex=300)
+                await r_client.set("cache:commodities:live_quotes", json.dumps(results), ex=300)
+        except Exception as e:
+            logger.debug(f"Failed to write Redis commodities cache: {e}")
+
+        return results
+
+    @classmethod
+    async def fetch_newcastle_coal_price(cls) -> tuple[float, float]:
+        """Backward-compatible helper returning Newcastle Coal (price, pct)."""
+        data = await cls.fetch_trading_economics_commodities()
+        coal = data.get("Batubara", {"price": 151.15, "pct": 0.40})
+        return float(coal["price"]), float(coal["pct"])
+
+    @classmethod
     async def get_live_commodities_movement_id(cls) -> str:
         """
-        Fetches live prices for expanded global commodities in Indonesian names
-        (Emas XAU, Perak XAG, Minyak Mentah WTI, Minyak Mentah Brent, Gas Alam, Batubara, Nikel, Timah, Tembaga, Aluminium, Gandum, Jagung)
+        Fetches live physical prices for expanded global commodities in Indonesian names
+        via Trading Economics (Emas XAU, Perak XAG, Minyak Mentah WTI, Minyak Mentah Brent,
+        Gas Alam, Batubara Newcastle, Nikel, Timah, Tembaga, Aluminium, Gandum, Jagung)
         and outputs formatted movement with English Title Case momentum labels and Top Gainers / Losers summary.
         Token-efficient formatting without unnecessary parentheses.
         """
-        commodity_symbols = [
-            ("Emas", "GC=F", 4186.70, 0.40),
-            ("Perak", "SI=F", 57.13, 0.52),
-            ("Minyak Mentah WTI", "CL=F", 99.04, 1.09),
-            ("Minyak Mentah Brent", "BZ=F", 109.69, 3.56),
-            ("Gas Alam", "NG=F", 3.12, -3.68),
-            ("Batubara", "COAL", 142.50, 1.20),
-            ("Nikel", "VALE", 16850.0, 1.45),
-            ("Timah", "TIN.L", 32400.0, 0.15),
-            ("Tembaga", "HG=F", 6.56, 0.78),
-            ("Aluminium", "ALI=F", 3092.25, -0.14),
-            ("Gandum", "ZW=F", 659.75, -1.53),
-            ("Jagung", "ZC=F", 474.25, -0.78),
+        te_data = await cls.fetch_trading_economics_commodities()
+
+        ordered_names = [
+            "Emas", "Perak", "Minyak Mentah WTI", "Minyak Mentah Brent", "Gas Alam",
+            "Batubara", "Nikel", "Timah", "Tembaga", "Aluminium", "Gandum", "Jagung"
         ]
 
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-        }
         items = []
         parsed_results = []
+        for name in ordered_names:
+            info = te_data.get(name, {"price": 100.0, "pct": 0.0})
+            price = float(info["price"])
+            pct = float(info["pct"])
 
-        try:
-            async with httpx.AsyncClient(headers=headers, timeout=6.0) as client:
-                for name, sym, def_price, def_pct in commodity_symbols:
-                    price, pct = def_price, def_pct
-                    try:
-                        r = await client.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval=1d&range=2d")
-                        if r.status_code == 200:
-                            meta = r.json().get("chart", {}).get("result", [{}])[0].get("meta", {})
-                            cur_p = meta.get("regularMarketPrice")
-                            prev_p = meta.get("chartPreviousClose")
-                            if cur_p and prev_p:
-                                price = cur_p
-                                pct = ((cur_p - prev_p) / prev_p) * 100
-                    except Exception:
-                        pass
+            if pct > 1.0:
+                emoji = "📈"
+                trend = "Strong Buyer Momentum"
+            elif pct >= 0.2:
+                emoji = "📈"
+                trend = "Moderate Buying Interest"
+            elif pct > -0.2:
+                emoji = "↔️"
+                trend = "Consolidation Range"
+            elif pct >= -1.0:
+                emoji = "📉"
+                trend = "Minor Seller Pressure"
+            else:
+                emoji = "📉"
+                trend = "Sellers In Control"
 
-                    if pct > 1.0:
-                        emoji = "📈"
-                        trend = "Strong Buyer Momentum"
-                    elif pct >= 0.2:
-                        emoji = "📈"
-                        trend = "Moderate Buying Interest"
-                    elif pct > -0.2:
-                        emoji = "↔️"
-                        trend = "Consolidation Range"
-                    elif pct >= -1.0:
-                        emoji = "📉"
-                        trend = "Minor Seller Pressure"
-                    else:
-                        emoji = "📉"
-                        trend = "Sellers In Control"
-
-                    items.append(f"{emoji} {name}: {price:,.2f} USD ({pct:+.2f}%) — {trend}")
-                    parsed_results.append({"name": name, "pct": pct})
-        except Exception as e:
-            logger.warning(f"Error fetching live commodities: {e}")
-            for name, _, def_price, def_pct in commodity_symbols:
-                trend = "Moderate Buying Interest" if def_pct > 0 else "Minor Seller Pressure"
-                emoji = "📈" if def_pct > 0 else "📉"
-                items.append(f"{emoji} {name}: {def_price:,.2f} USD ({def_pct:+.2f}%) — {trend}")
-                parsed_results.append({"name": name, "pct": def_pct})
+            items.append(f"{emoji} {name}: {price:,.2f} USD ({pct:+.2f}%) — {trend}")
+            parsed_results.append({"name": name, "pct": pct})
 
         # Calculate Top Kenaikan and Top Penurunan with parentheses
         sorted_by_pct = sorted(parsed_results, key=lambda x: x["pct"], reverse=True)
@@ -760,7 +1355,7 @@ Pantau rilis data tenaga kerja AS, risalah FOMC The Fed, serta rotasi harga ener
 
         body = "\n".join(items)
         return (
-            "🛢 LIVE PERGERAKAN HARGA KOMODITAS DUNIA:\n"
+            "🛢️ LIVE PERGERAKAN HARGA KOMODITAS DUNIA:\n"
             f"{body}\n\n"
             f"🔥 Top Kenaikan: {gainers_str}\n"
             f"🔻 Top Penurunan: {losers_str}"

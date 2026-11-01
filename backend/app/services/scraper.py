@@ -1,5 +1,5 @@
 import asyncio
-from app.repositories.event_repository import EventRepository, generate_event_hash
+from app.repositories.event_repository import EventRepository
 from app.schemas.event_schema import ScrapedRawDocument
 from app.scrapers import (
     BaseScraper,
@@ -11,9 +11,14 @@ from app.scrapers import (
     KontanRSSScraper,
     TradingViewNewsScraper,
     YahooFinanceScraper,
+    IDXChannelScraper,
+    CNBCGlobalScraper,
+    MarketWatchRSSScraper,
 )
 from app.utils.db_session import async_session_factory
+from app.utils.hash import generate_event_hash
 from app.utils.logger import get_logger
+
 
 logger = get_logger("services.scraper")
 
@@ -34,6 +39,9 @@ class ScraperCoordinatorService:
             IPOTNewsScraper(),
             TradingViewNewsScraper(),
             YahooFinanceScraper(),
+            IDXChannelScraper(),
+            CNBCGlobalScraper(),
+            MarketWatchRSSScraper(),
         ]
 
     async def collect_new_documents(self) -> list[ScrapedRawDocument]:
@@ -60,9 +68,11 @@ class ScraperCoordinatorService:
                         event_type="PENDING_CLASSIFICATION",
                         publication_date=doc.publication_date,
                         title=doc.title,
+                        source_url=doc.source_url,
                     )
                     if not await repo.event_exists(event_hash):
                         new_docs.append(doc)
+
         except Exception as e:
             logger.warning(f"DB unavailable for duplicate check, returning all docs: {e}")
             new_docs = all_docs

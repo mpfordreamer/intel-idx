@@ -40,3 +40,12 @@ uvicorn app.main:app --host 0.0.0.0 --port 8002 --reload
 ```bash
 pytest tests/ -v
 ```
+
+## Documentation & Developer Integration
+- **[Official API Whitelist & Developer Integration Guide](file:///c:/Users/dewam/Dokumen/Project%20AI%20and%20Website/Ternak-AI/Invest-Automation/docs/api_whitelist.md)**: Katalog lengkap seluruh endpoint REST API, level hak akses (Public, Protected, Operational), format request/response, dan contoh curl.
+- **[Enterprise Architectural Audit & System Analysis](file:///c:/Users/dewam/Dokumen/Project%20AI%20and%20Website/Ternak-AI/Invest-Automation/docs/system_architecture_audit.md)**: Analisis mendalam sistem (Rating 1 - 100) oleh Principal AI & Backend Systems Architect.
+- **[Product Requirements Document (PRD v2.2.0)](file:///c:/Users/dewam/Dokumen/Project%20AI%20and%20Website/Ternak-AI/Invest-Automation/docs/PRD.md)**: Spesifikasi multi-market, multi-horizon, dan dedicated WA groups.
+- **[Structured Entity Dossier RAG (PRD-RAG)](file:///c:/Users/dewam/Dokumen/Project%20AI%20and%20Website/Ternak-AI/Invest-Automation/docs/PRD-RAG.md)**: Spesifikasi memori profil emiten BEI & Redis microsecond cache.
+- **[Database Schema Documentation](file:///c:/Users/dewam/Dokumen/Project%20AI%20and%20Website/Ternak-AI/Invest-Automation/docs/table.md)**: Skema PostgreSQL relasional (`corporate_events`, `users`, `user_subscriptions`, `alert_logs`, `emiten_profiles`).
+
+

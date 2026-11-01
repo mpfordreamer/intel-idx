@@ -5,6 +5,7 @@ from bs4 import BeautifulSoup
 from tenacity import retry, stop_after_attempt, wait_exponential
 from app.schemas.event_schema import ScrapedRawDocument
 from app.scrapers.base_scraper import BaseScraper
+from app.services.sector_mapping import extract_idx_ticker_from_text
 from app.utils.logger import get_logger
 
 logger = get_logger("scraper.ipotnews")
@@ -35,13 +36,7 @@ class IPOTNewsScraper(BaseScraper):
             return response.text
 
     def _extract_ticker(self, text: str) -> str:
-        match_dollar = re.search(r"\$([A-Z]{4})\b", text)
-        if match_dollar:
-            return match_dollar.group(1)
-        match_idx = re.search(r"\b([A-Z]{4})\s*(?:Tbk|saham|emiten)?\b", text)
-        if match_idx and match_idx.group(1) not in {"IDR", "USD", "RUPS", "BANK", "BEI", "IDX", "PT"}:
-            return match_idx.group(1)
-        return "UNKNOWN"
+        return extract_idx_ticker_from_text(title=text)
 
     async def scrape(self) -> list[ScrapedRawDocument]:
         documents: list[ScrapedRawDocument] = []
@@ -60,7 +55,7 @@ class IPOTNewsScraper(BaseScraper):
                     link = f"https://www.indopremier.com/ipotnews/{link}"
 
                 summary = item.get_text(strip=True)
-                ticker = self._extract_ticker(f"{title} {summary}")
+                ticker = extract_idx_ticker_from_text(title=title, text=summary)
 
                 doc = ScrapedRawDocument(
                     ticker=ticker,

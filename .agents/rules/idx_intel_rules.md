@@ -25,11 +25,13 @@ Setiap pengumuman atau berita bursa HANYA boleh diklasifikasikan ke dalam 3 kate
 *Aturan Mutlak:* Jika berita TIDAK memenuhi kriteria Backdoor Listing atau Konglo Move, WAJIB mengembalikan `IRRELEVANT`.
 
 ## 4. Investment Recommendation Engine Standards
-Format headline output rekomendasi: `🎯 Rekomendasi : [Class: <NAMA_KELAS>]`
+Format headline output rekomendasi: `🎯 Rekomendasi : <NAMA_KELAS_BERSIH>` (non-teknikal, tanpa tag `[Class: ]` dan tanpa karakter underscore `_`, contoh: `🎯 Rekomendasi : HOLD WATCH`, `🎯 Rekomendasi : STRONG BUY AKUMULASI`)
 - `STRONG_BUY_AKUMULASI`: Diberikan apabila aksi korporasi/perubahan kepemilikan >5% melibatkan Top 200 Konglomerat/Tokoh Besar sebagai AKTOR PEMBELI/AKUMULASI AKTIF dengan sentimen positif. DILARANG KERAS memberikan rekomendasi ini apabila nama konglomerat hanya analogi komparasi risiko (misal: 'risiko krisis 2008'), penjaminan saham (agunan/gadai saham kredit perbankan), atau risiko gagal bayar.
 - `BUY`: Aksi korporasi positif dengan valuasi dan dampak pertumbuhan organik yang jelas.
 - `HOLD_WATCH`: Aksi korporasi netral, menunggu jadwal definitif, atau agunan saham tanpa indikasi wanprestasi.
 - `AVOID`: Suspensi berisiko tinggi, UMA tanpa fundamental, divestasi pengendali, kredit macet, atau risiko likuidasi repo.
 
-## 5. Testing & File Cleanup Rule
-- Setiap file sementara atau skrip yang dibuat HANYA untuk kebutuhan pengujian (unit/integration test/scratch script) WAJIB dihapus setelah proses pengujian selesai dijalankan.
+## 5. Testing, Terminal Execution & File Cleanup Rule
+- **Command Hand-off Invariant:** Setiap pengujian fungsional/integrasi/live probe jaringan WAJIB diserahkan perintahnya kepada pengguna di chat untuk dijalankan secara manual di terminal native, diawali dengan Implementation Plan, menghasilkan output laporan terstruktur di terminal, dan disertai perintah cleanup file sementara.
+- **Testing Cleanup Invariant:** Setiap file sementara atau skrip yang dibuat HANYA untuk kebutuhan pengujian (unit/integration test/scratch script) WAJIB dihapus setelah proses pengujian selesai dijalankan.
+- **Container Sync:** Pastikan container backend direstart (`docker compose restart backend`) bila ada perubahan kode backend sebelum pengujian dijalankan.

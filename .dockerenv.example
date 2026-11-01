@@ -1,0 +1,55 @@
+# ==============================================================================
+# IDX-Intel AI / Invest-Automation — Docker Environment Template (.dockerenv.example)
+# Copy this file to .dockerenv and replace placeholders with your actual keys.
+# ==============================================================================
+
+POSTGRES_USER=idx_intel
+POSTGRES_PASSWORD=your_postgres_password_here
+POSTGRES_DB=idx_intel_db
+DATABASE_URL=postgresql+asyncpg://idx_intel:your_postgres_password_here@postgres:5432/idx_intel_db
+
+# WAHA WhatsApp Gateway Configuration
+WAHA_API_KEY=your_waha_api_key_here
+WAHA_DASHBOARD_USERNAME=admin
+WAHA_DASHBOARD_PASSWORD=your_waha_password_here
+WAHA_WEBHOOK_URL=http://backend:8002/webhook/waha
+WHATSAPP_HOOK_URL=http://backend:8002/webhook/waha
+WHATSAPP_HOOK_EVENTS=message
+WHATSAPP_DEFAULT_ENGINE=NOWEB
+WAHA_BASE_URL=http://waha:3000
+WAHA_WEBHOOK_SECRET=idx_intel_webhook_secret
+BROADCAST_CHAT_ID=your_broadcast_group_id@g.us
+BROADCAST_CHAT_ID_SP500=your_sp500_group_id@g.us
+BROADCAST_CHAT_ID_TERNAK_NEWS=your_ternak_news_group_id@g.us
+ALWAYS_NOTIFY_WA=True
+
+# Multi-Tier LLM Configurations
+LLM_PROVIDER=tiered
+GEMINI_API_KEY=your_gemini_api_key_here
+GEMINI_MODEL=gemini-3.8-flash
+GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+
+GROQ_API_KEY=your_groq_api_key_here
+GROQ_MODEL=openai/gpt-oss-120b
+GROQ_BASE_URL=https://api.groq.com/openai/v1
+
+LOCAL_QWEN_MODEL=qwen2.5:7b
+LOCAL_QWEN_URL=http://host.docker.internal:11434/v1
+LOCAL_QWEN_API_KEY=ollama
+
+LLM_MODEL=qwen2.5:7b
+LLM_MODEL_URL=http://host.docker.internal:11434/v1
+ORCAROUTER_API_KEY=ollama
+
+# Hermes Agent Configuration
+HERMES_API_SERVER_KEY=your_hermes_server_key_here
+HERMES_GATEWAY_URL=http://hermes:8642
+HERMES_DASHBOARD=1
+API_SERVER_ENABLED=true
+API_SERVER_HOST=0.0.0.0
+API_SERVER_PORT=8642
+GATEWAY_ALLOW_ALL_USERS=true
+
+# Finnhub Financial API Configuration
+FINNHUB_API_KEY=your_finnhub_api_key_here
+DEFAULT_ANALYSIS_ENGINE=hermes

@@ -13,8 +13,12 @@ class AgentState(TypedDict, total=False):
     event_hash: str
     is_duplicate: bool
 
+    # Structured Entity Dossier RAG
+    emiten_dossier: str | None
+
     # Classifier output
-    category: str  # BACKDOOR_LISTING, KONGLO_MOVE, or IRRELEVANT
+    category: str  # BACKDOOR_LISTING, SMART_MONEY_MOVE, or IRRELEVANT
+    event_nature: str | None  # REAL_CORPORATE_ACTION, INJECT_ASSET, OWNER_MOVE, BUYBACK, TURNAROUND_STORY, BUY_BIG_FUND, SELL_THE_NEWS, ROUTINE_NOISE
     confidence_score: float
     reasoning: str
 
@@ -30,6 +34,9 @@ class AgentState(TypedDict, total=False):
     invalidation_triggers: list[str] | None
     action_plan: str | None
     dynamic_narrative: str | None
+    rating_score: int | None
+    rating_tier: str | None
+    rating_breakdown: dict[str, int] | None
 
     # Formatted WA message
     wa_formatted_message: str | None

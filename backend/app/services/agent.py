@@ -1,5 +1,6 @@
 from app.agents import run_intelligence_pipeline
 from app.schemas.event_schema import ScrapedRawDocument
+from app.services.sector_mapping import is_valid_single_stock_ticker
 from app.utils.logger import get_logger
 
 logger = get_logger("services.agent")
@@ -15,8 +16,10 @@ class AgentExecutionService:
         """
         Executes LangGraph pipeline for a single ScrapedRawDocument and returns execution metrics.
         """
-        if "UNKNOWN" in document.ticker.upper():
-            logger.info(f"Skipping processing for UNKNOWN ticker: {document.title}")
+        if not is_valid_single_stock_ticker(document.ticker):
+            logger.info(
+                f"Skipping single-stock pipeline for non-stock/macro ticker '{document.ticker}': {document.title}"
+            )
             return None
 
         try:

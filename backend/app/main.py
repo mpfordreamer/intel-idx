@@ -7,15 +7,19 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from app.config import get_settings
 from app.routers import (
     health_router,
-    monitor_router,
     webhook_router,
+    monitor_router,
     chat_router,
-    call_router,
-    sector_router,
     idx_router,
     us_router,
     macro_router,
+    btc_router,
+    xau_router,
+    waha_router,
+    broadcast_router,
 )
+from app.utils.db_session import engine
+
 from app.utils.logger import get_logger, setup_logging
 from app.scheduler import scheduler
 
@@ -43,12 +47,32 @@ async def lifespan(app: FastAPI):
     scheduler.start()
     logger.info("Background scheduler started (cron */5)")
     
+    # Startup catch-up background task for Local Device
+    async def _startup_catchup_wrapper():
+        delay = getattr(settings, "TERNAK_NEWS_STARTUP_DELAY_SECONDS", 15)
+        logger.info(f"Local device catch-up worker will check in {delay}s after WAHA socket initializes...")
+        await asyncio.sleep(delay)
+        try:
+            from app.services.sector_service import SectorIntelligenceService
+            sec_svc = SectorIntelligenceService()
+            res = await sec_svc.check_and_run_daily_ternak_news_catchup()
+            logger.info(f"Local device catch-up check completed: {res}")
+        except Exception as e:
+            logger.error(f"Error during startup catch-up execution: {e}")
+
+    app.state.catchup_task = asyncio.create_task(_startup_catchup_wrapper())
+
     yield
     
     logger.info("Shutting down IDX-Intel AI Service... Closing database pool")
-    scheduler.shutdown()
+    try:
+        scheduler.shutdown(wait=False)
+    except Exception as se:
+        logger.warning(f"Error during fast scheduler shutdown: {se}")
     if hasattr(app.state, "queue_worker_task"):
         app.state.queue_worker_task.cancel()
+    if hasattr(app.state, "catchup_task"):
+        app.state.catchup_task.cancel()
     logger.info("Background scheduler stopped")
     await engine.dispose()
     logger.info("Database pool closed gracefully")
@@ -65,95 +89,142 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # CORS Middleware
+    # Base list of allowed local development & production origins
+    allowed_origins = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:8002",
+        "http://127.0.0.1:8002",
+        "http://localhost:8045",
+        "http://127.0.0.1:8045",
+    ]
+    if settings.CORS_ORIGINS and settings.CORS_ORIGINS != "*":
+        for o in settings.CORS_ORIGINS.split(","):
+            if o.strip() and o.strip() not in allowed_origins:
+                allowed_origins.append(o.strip())
+
+    # Activity Logging Middleware for IP Detection & Request Latency (Terminal stdout)
+    @application.middleware("http")
+    async def activity_logging_middleware(request: Request, call_next):
+        # Bypass OPTIONS preflight requests completely
+        if request.method == "OPTIONS":
+            return await call_next(request)
+
+        import time
+        from app.utils.activity_logger import log_activity
+
+        start_time = time.perf_counter()
+        # Detect real client IP taking into account reverse proxies & Cloudflare
+        cf_ip = request.headers.get("cf-connecting-ip")
+        x_forwarded = request.headers.get("x-forwarded-for")
+        client_ip = (
+            cf_ip
+            or (x_forwarded.split(",")[0].strip() if x_forwarded else None)
+            or (request.client.host if request.client else "127.0.0.1")
+        )
+
+        path = request.url.path
+        method = request.method
+
+        response = await call_next(request)
+        duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
+
+        # Ignore static asset files to prevent noise
+        if not (path.startswith("/assets") or path.endswith(".ico") or path.endswith(".png") or path.endswith(".webp") or path.endswith(".css") or path.endswith(".js")):
+            log_activity(
+                label="[IP_DETECTION]",
+                summary=f"HTTP {method} {path} -> {response.status_code}",
+                details={
+                    "ip": client_ip,
+                    "method": method,
+                    "path": path,
+                    "status": response.status_code,
+                    "latency": f"{duration_ms}ms",
+                },
+            )
+        return response
+
+    # CORS Middleware as outermost wrapper (handles OPTIONS preflight cleanly)
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=allowed_origins,
+        allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["*"],
     )
 
-    # Register Routers (Single Responsibility Principle)
+
+    # Register Canonical Routers (Single Responsibility Principle)
     application.include_router(health_router)
-    application.include_router(webhook_router)
     application.include_router(monitor_router)
+    application.include_router(webhook_router)
     application.include_router(chat_router)
-    application.include_router(call_router)
-    application.include_router(sector_router)
     application.include_router(idx_router)
     application.include_router(us_router)
     application.include_router(macro_router)
+    application.include_router(btc_router)
+    application.include_router(xau_router)
+    application.include_router(waha_router)
+    application.include_router(broadcast_router)
 
     # Resolve robust absolute path for frontend directory
     FRONTEND_DIR = Path("/frontend")
     if not FRONTEND_DIR.exists():
-        # Fallback to absolute path based on this file's location (for native local run)
         FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent / "frontend"
 
     NO_CACHE_HEADERS = {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache", "Expires": "0"}
 
-    @application.get("/", summary="IDX-Intel AI Root Welcome Endpoint")
+    # UI Pages (include_in_schema=False so they do not pollute OpenAPI /docs)
+    @application.get("/", summary="IDX-Intel AI Home (Next.js)", include_in_schema=False)
     async def root_index(request: Request):
-        if "text/html" in request.headers.get("accept", "") and (FRONTEND_DIR / "index.html").exists():
-            return FileResponse(FRONTEND_DIR / "index.html", headers=NO_CACHE_HEADERS)
+        out_index = FRONTEND_DIR / "out" / "index.html"
+        if out_index.exists():
+            return FileResponse(out_index, headers=NO_CACHE_HEADERS)
+        legacy_index = FRONTEND_DIR / "index.html"
+        if legacy_index.exists():
+            return FileResponse(legacy_index, headers=NO_CACHE_HEADERS)
         return JSONResponse(
             status_code=200,
             content={
                 "service": "IDX-Intel AI Enterprise Corporate Action Intelligence Bot",
                 "version": "2.0.0",
                 "edition": "Merah Putih Edition 🇮🇩",
-                "demo_dashboard_url": "http://localhost:8045/demo",
                 "docs_url": "http://localhost:8045/docs",
                 "health_url": "http://localhost:8045/health",
-                "waha_dashboard": "http://localhost:3002/dashboard",
             },
         )
 
-    @application.get(
-        "/demo",
-        response_class=HTMLResponse,
-        summary="IDX-Intel AI Interactive Merah Putih Demo Dashboard",
-    )
+    @application.get("/chat", include_in_schema=False)
+    async def serve_chat():
+        chat_file = FRONTEND_DIR / "out" / "chat" / "index.html"
+        if chat_file.exists():
+            return FileResponse(chat_file, headers=NO_CACHE_HEADERS)
+        out_index = FRONTEND_DIR / "out" / "index.html"
+        if out_index.exists():
+            return FileResponse(out_index, headers=NO_CACHE_HEADERS)
+        return JSONResponse(status_code=404, content={"detail": "Chat page building or not found"})
+
+    @application.get("/demo", include_in_schema=False)
     async def serve_demo():
-        return FileResponse(FRONTEND_DIR / "demo.html", headers=NO_CACHE_HEADERS)
+        demo_file = FRONTEND_DIR / "out" / "demo" / "index.html"
+        if demo_file.exists():
+            return FileResponse(demo_file, headers=NO_CACHE_HEADERS)
+        out_index = FRONTEND_DIR / "out" / "index.html"
+        if out_index.exists():
+            return FileResponse(out_index, headers=NO_CACHE_HEADERS)
+        return JSONResponse(status_code=404, content={"detail": "Demo page building or not found"})
 
-    @application.get("/demo.html", response_class=HTMLResponse)
-    async def serve_demo_html():
-        return FileResponse(FRONTEND_DIR / "demo.html", headers=NO_CACHE_HEADERS)
-
-    @application.get("/index.html", response_class=HTMLResponse)
-    async def serve_index_html():
-        return FileResponse(FRONTEND_DIR / "index.html", headers=NO_CACHE_HEADERS)
-
-    @application.get(
-        "/connect",
-        response_class=HTMLResponse,
-        summary="WhatsApp QR Code Connection Page",
-    )
+    @application.get("/connect", include_in_schema=False)
     async def serve_connect():
-        return FileResponse(FRONTEND_DIR / "connect.html", headers=NO_CACHE_HEADERS)
-
-    @application.get("/connect.html", response_class=HTMLResponse)
-    async def serve_connect_html():
-        return FileResponse(FRONTEND_DIR / "connect.html", headers=NO_CACHE_HEADERS)
-
-    # Static Assets Direct & Fallback Serving (Resolves 404 on relative paths ./style.css and ./i18n.js)
-    @application.get("/style.css", summary="Serve Frontend CSS")
-    @application.get("/{prefix}/style.css", summary="Serve Frontend CSS with Prefix Fallback")
-    async def serve_style_css(prefix: str = ""):
-        css_file = FRONTEND_DIR / "style.css"
-        if css_file.exists():
-            return FileResponse(css_file, media_type="text/css", headers=NO_CACHE_HEADERS)
-        return JSONResponse(status_code=404, content={"detail": "style.css not found"})
-
-    @application.get("/i18n.js", summary="Serve Frontend i18n JavaScript")
-    @application.get("/{prefix}/i18n.js", summary="Serve Frontend i18n JavaScript with Prefix Fallback")
-    async def serve_i18n_js(prefix: str = ""):
-        js_file = FRONTEND_DIR / "i18n.js"
-        if js_file.exists():
-            return FileResponse(js_file, media_type="application/javascript", headers=NO_CACHE_HEADERS)
-        return JSONResponse(status_code=404, content={"detail": "i18n.js not found"})
+        connect_file = FRONTEND_DIR / "out" / "connect" / "index.html"
+        if connect_file.exists():
+            return FileResponse(connect_file, headers=NO_CACHE_HEADERS)
+        out_index = FRONTEND_DIR / "out" / "index.html"
+        if out_index.exists():
+            return FileResponse(out_index, headers=NO_CACHE_HEADERS)
+        return JSONResponse(status_code=404, content={"detail": "Connect page building or not found"})
 
     @application.get("/favicon.ico", include_in_schema=False)
     async def serve_favicon():
@@ -164,22 +235,16 @@ def create_app() -> FastAPI:
         from fastapi.responses import Response
         return Response(content=svg_favicon, media_type="image/svg+xml", headers=NO_CACHE_HEADERS)
 
-    ASSETS_DIR = FRONTEND_DIR / "assets"
-
-    @application.get("/assets/{asset_name:path}", summary="Serve Frontend Assets Direct")
-    @application.get("/{prefix}/assets/{asset_name:path}", summary="Serve Frontend Assets with Prefix Fallback")
-    async def serve_asset_file(asset_name: str, prefix: str = ""):
-        file_path = FRONTEND_DIR / "assets" / asset_name
-        if file_path.exists():
-            return FileResponse(file_path, headers=NO_CACHE_HEADERS)
-        return JSONResponse(status_code=404, content={"detail": f"Asset {asset_name} not found"})
-
-    # Mount static files (CSS, JS, Assets)
+    # Static Assets Mounting (Direct filesystem mount without Swagger clutter)
     if FRONTEND_DIR.exists():
         from fastapi.staticfiles import StaticFiles
-        if ASSETS_DIR.exists():
-            application.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="assets")
-        application.mount("/frontend", StaticFiles(directory=str(FRONTEND_DIR)), name="frontend")
+        out_dir = FRONTEND_DIR / "out"
+        if (out_dir / "_next").exists():
+            application.mount("/_next", StaticFiles(directory=str(out_dir / "_next")), name="next_static")
+        if (FRONTEND_DIR / "public" / "assets").exists():
+            application.mount("/assets", StaticFiles(directory=str(FRONTEND_DIR / "public" / "assets")), name="assets_public")
+        elif (FRONTEND_DIR / "assets").exists():
+            application.mount("/assets", StaticFiles(directory=str(FRONTEND_DIR / "assets")), name="assets_legacy")
     else:
         print(f"WARNING: Frontend directory not found at {FRONTEND_DIR}")
 

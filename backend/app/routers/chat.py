@@ -1,53 +1,57 @@
-from fastapi import APIRouter
-from pydantic import BaseModel
-from langchain_ollama import ChatOllama
-from langchain_core.messages import HumanMessage, SystemMessage
-from app.config import get_settings
+from typing import Any
+from fastapi import APIRouter, status
+from app.agents.chat import ChatAgentService
+from app.schemas.fundamental_schema import PersonaChatRequest, PersonaChatResponse
 from app.utils.logger import get_logger
 
-settings = get_settings()
 logger = get_logger("routers.chat")
 
-router = APIRouter(prefix="/api/v1", tags=["Chatbot"])
+router = APIRouter(prefix="/api/v1", tags=["AI Chatbot & Expert Personas"])
+chat_service = ChatAgentService()
 
-# Initialize Ollama model
-chat_model = ChatOllama(
-    model="qwen3:14b",
-    base_url=settings.OLLAMA_BASE_URL,
-    temperature=0.3
+
+@router.post(
+    "/ai/chat",
+    response_model=PersonaChatResponse,
+    summary="Multi-Persona AI Investment & Market Intelligence Chatbot",
+    status_code=status.HTTP_200_OK,
 )
+@router.post(
+    "/chat/message",
+    response_model=PersonaChatResponse,
+    summary="Interactive AI Chatbot Message Endpoint (Canonical / Alternative Alias)",
+    status_code=status.HTTP_200_OK,
+)
+async def chat_endpoint(
+    request: PersonaChatRequest,
+    engine: str | None = None,
+):
+    """
+    Clean HTTP Transport Boundary:
+    Delegates multi-persona orchestration (AUTO_HERMES, Warren Buffett, Peter Lynch, Jerome Powell,
+    The Fed, 30Y Veteran Trader, SMC Expert, Customer Service) and RAG context injection
+    to ChatAgentService.
 
-class ChatRequest(BaseModel):
-    message: str
+    Dual-Engine Support:
+    Allows passing ?engine=hermes or ?engine=langgraph via query string or 'engine' in JSON body.
+    """
+    if engine and hasattr(request, "engine"):
+        clean_eng = engine.strip().lower()
+        if clean_eng in ("hermes", "langgraph", "auto"):
+            request.engine = clean_eng  # type: ignore
 
-@router.post("/chat", summary="Customer Service AI Chatbot")
-async def chat_endpoint(request: ChatRequest):
-    logger.info(f"Received chat message: {request.message}")
-    
-    # System prompt directing the AI to be a Customer Service bot
-    # It can respond in English or Indonesian depending on the user input.
-    system_prompt = (
-        "You are 'IDX-Intel AI', a helpful and professional customer service chatbot "
-        "for the 'Ternak Saham' community and the IDX-Intel AI platform. "
-        "Your role is to assist users with questions about the stock market, our AI features, "
-        "and general inquiries. "
-        "IMPORTANT: You can respond in either English or Indonesian, depending on the language "
-        "the user uses in their message. Match their language naturally. Keep your answers concise, "
-        "informative, and friendly."
-    )
-    
-    try:
-        sys_msg = SystemMessage(content=system_prompt)
-        user_msg = HumanMessage(content=request.message)
-        
-        response = chat_model.invoke([sys_msg, user_msg])
-        reply_text = response.content
-        
-        # Strip <think> tags
-        import re
-        reply_text = re.sub(r'<think>.*?</think>', '', reply_text, flags=re.DOTALL).strip()
-        
-        return {"success": True, "reply": reply_text}
-    except Exception as e:
-        logger.error(f"Chatbot error: {e}")
-        return {"success": False, "reply": "Maaf, sistem AI sedang mengalami gangguan. Silakan coba lagi nanti."}
+    logger.info(f"Incoming chat request for persona '{request.persona}' | engine={request.engine}")
+    return await chat_service.handle_chat_request(request)
+
+
+@router.get(
+    "/ai/personas",
+    summary="Get catalog of available AI Expert Personas and Specializations",
+    status_code=status.HTTP_200_OK,
+)
+async def get_available_personas():
+    """
+    Returns available AI expert personas, philosophies, and sample inquiries.
+    """
+    return chat_service.get_available_personas()
+

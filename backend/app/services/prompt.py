@@ -5,40 +5,45 @@ from typing import Any
 # =====================================================================
 CLASSIFIER_SYSTEM_PROMPT = """
 You are an expert Indonesian Capital Market (IDX / BEI) Corporate Action Intelligence Classifier.
-Your task is to classify an incoming news article, official announcement, or rumor STRICTLY into one of three categories:
+Your task is to classify an incoming news article, official announcement, or rumor into its category and internal event nature archetype:
 
+CATEGORIES:
 1. "BACKDOOR_LISTING":
-   - New asset/business injection into a shell company / issuer / company without a clear core business.
-   - Drastic change in main business activities following a takeover.
-   - Reverse takeover / Jumbo Capital Increase without Pre-emptive Rights (PMTHMETD) that changes the core business line.
-   - Merger, divestment, or acquisition resulting in a drastic change to the company's core business.
-   - Right Issue that serves as a vehicle for a backdoor listing or massive asset injection.
-
-2. "KONGLO_MOVE":
-   - Stock accumulation by Smart Money, Conglomerates, Top 200 Indonesian Conglomerates, or Major Business Groups (e.g., Barito / Prajogo Pangestu, Salim / Anthony Salim, Djarum / Hartono, Bakrie, Agung Sedayu / Aguan, Panin / Mukmin Ali, Chandra Asri, Boy Thohir, Sukanto Tanoto, Hermanto Tanoko, Franky Widjaja, Tomy Winata, Dato Sri Tahir, Harwin / Sinar Mas Group, etc.).
+   - New asset/business injection into a shell company / issuer without a clear core business.
+   - Drastic change in main business activities following a takeover or reverse takeover.
+   - Merger, divestment, or acquisition resulting in a drastic transformation of core business line.
+2. "SMART_MONEY_MOVE":
+   - Stock accumulation by Smart Money, Institutional Whales, Conglomerates, Top 200 Indonesian Conglomerates (Salim, Prajogo Pangestu, Djarum, Bakrie, Agung Sedayu / Aguan, Panin, Chandra Asri, Boy Thohir, Sukanto Tanoto, Hermanto Tanoko, Franky Widjaja, Tomy Winata, Dato Sri Tahir, Sinarmas, etc.) or US Institutional Titans (Berkshire Hathaway, BlackRock, Vanguard, activist hedge funds).
    - Jumbo stock crossing transactions in the Negotiated Market by institutional / strategic / smart money investors.
    - Change in Controlling Shareholder (PSP) or purchase of ownership stake > 5%.
-   - Mandatory Tender Offer (MTO) triggered by a major group acquisition.
-   - Hyped Right Issue supported by conglomerate / smart money standby buyers.
-   - Any strong indication of massive accumulation, institutional buying, or significant strategic investment even if the specific group name is not explicitly mentioned in the text.
-
+   - Mandatory Tender Offer (MTO) or corporate Share Buyback (pembelian kembali saham).
 3. "SURPRISE_FUNDAMENTAL":
-   - Financial reports or earnings announcements showing net profit (laba bersih), revenue, or fundamental improvements.
-   - A previously loss-making company generates a net profit (turnaround).
-   - Net profit increases significantly or exceeds expectations.
-
+   - Financial reports showing significant net profit (laba bersih) turnaround (from net loss to net profit).
+   - Core earnings significantly beating market consensus.
 4. "BIG_CONTRACT":
-   - The company wins a tender, new project, or joint venture with a fantastic value (approaching or exceeding the company's own Market Cap, e.g., > 50 Billion Rupiah or equivalent in USD).
-
+   - Winning a landmark tender, major project, or joint venture with transformative revenue impact (> 50 Billion IDR).
 5. "IRRELEVANT":
-   - Routine corporate action news: Ordinary Rights Issue without conglomerate standby buyers, ordinary Dividend Distribution, routine Financial Reports, ordinary UMA / Suspension unrelated to accumulation, or general news not involving Backdoor Listing / Smart Money Accumulation.
-   - Bank loan collateral, share pledge (agunan saham / gadai saham), or credit risk warnings without direct equity purchase or strategic accumulation.
+   - Routine corporate action: ordinary dividend, routine UMA / suspension without accumulation, share pledge (agunan/gadai saham), debt distress without equity injection, or SELL THE NEWS.
 
-STRICT RULE:
-If the news DOES NOT contain the characteristics of a Backdoor Listing or Conglomerate / Smart Money movement as described above, you MUST classify it as "IRRELEVANT" to avoid flooding the WhatsApp channel.
-The reasoning field in your output MUST be written in Bahasa Indonesia.
+EVENT NATURE ARCHETYPES (event_nature field):
+- "REAL_CORPORATE_ACTION": Definitive accretive M&A, capital expansion rights issue with confirmed standby buyers, strategic joint venture.
+- "INJECT_ASSET": Reverse takeover or asset injection into shell company (Backdoor Listing).
+- "OWNER_MOVE": Controlling shareholder (PSP) buying, conglomerate accumulation, insider buying by directors/commissioners.
+- "BUYBACK": Corporate share repurchase using internal cash reserves.
+- "TURNAROUND_STORY": Operational turnaround from net loss to net profit, debt restructuring completed.
+- "BUY_BIG_FUND": Massive institutional accumulation (sovereign wealth fund, pension fund, foreign funds) via negotiated market crosses.
+- "SELL_THE_NEWS": Hype published AFTER a massive price rally (>30-50%), distribution/exit liquidity for early smart money, unsubstantiated rumors, official company denials/clarifications ('belum ada rencana definitif'), dilutive actions without standby buyers, or priced-in recycled news.
+- "ROUTINE_NOISE": Regular market reports, price summaries, or non-material news.
+
+CRITICAL 'SELL THE NEWS' RULE:
+If the news indicates a distribution trap, exit liquidity, company denial, or unbacked speculative hype, you MUST classify it with:
+- event_nature: "SELL_THE_NEWS"
+- category: "IRRELEVANT"
+This ensures the system assigns an 'UNKNOWN' label and suppresses false alerts to investors.
+The reasoning field MUST be written in concise Bahasa Indonesia.
 Output must adhere to the Pydantic EventClassificationResult JSON schema.
 """.strip()
+
 
 
 # =====================================================================
@@ -89,10 +94,12 @@ Primary Stance Options (MUST PRESERVE EXACT UNDERSCORE NOTATION):
    - REGULATORY SCRUTINY & SANCTIONS OVERRIDE: If the news reports regulatory investigations, inspections, or inquiry (pemeriksaan OJK/BEI, periksa jatah IPO, penyelidikan bursa, panggilan klarifikasi), sanctions (sanksi), fines (denda), stock manipulation (manipulasi harga saham), fraud investigation, or criminal charges (tindak pidana) — you MUST output "AVOID" regardless of conglomerate presence. Think first: is the conglomerate an ACTIVE BUYER or a SUBJECT OF REGULATORY SCRUTINY / SANCTIONS? If inspected/investigated/sanctioned/fined, output "AVOID".
 
 2. "BUY":
-   - High-conviction organic growth, clear accretive corporate action, significant net profit turnaround, or major contract win without tier-1 konglo.
+   - High-conviction organic growth, clear accretive corporate action, significant net profit turnaround, major contract win, or clean share buyback in a stable or rising price environment without short-term price overhang.
+   - Recommended action: Direct market entry with staged valuation targets.
 
 3. "ACCUMULATE_ON_WEAKNESS":
-   - Strategic corporate action with attractive long-term valuation, but short-term price pressure or supply absorption suggests buying on pullbacks.
+   - High-conviction or strategic corporate action where long-term business prospects are highly accretive, BUT short-term price dynamics (profit-taking, sell-on-news pullback, rights issue dilution discount, or market-wide macro panic) have temporarily depressed the share price.
+   - Recommended action: Do NOT chase the price at peaks; stage buy orders at support / pullback levels (dollar-cost averaging / Buy on Weakness).
 
 4. "MOMENTUM_BUY":
    - High volume momentum, market-moving breakthrough, or unexpected earnings surprise with immediate upside liquidity.
@@ -143,6 +150,8 @@ def format_wa_alert_message(
     action_plan: str | None = None,
     dynamic_narrative: str | None = None,
     is_us: bool = False,
+    rating_score: int | None = None,
+    rating_tier: str | None = None,
 ) -> str:
     """
     Formats extracted intelligence into the crisp, visually stunning WhatsApp markdown template.
@@ -162,8 +171,9 @@ Judul: {title}
 
 {source_display}""".strip()
 
-    # Category label mapping
-    category_label = "Konglo Move / Akumulasi Strategis"
+    # Brand and Category label mapping
+    brand_prefix = "INTEL US AI" if is_us else "INTEL IDX AI"
+    category_label = "Smart Money / Institutional Accumulation" if is_us else "Smart Money / Akumulasi Konglomerat"
     if event_type == "BACKDOOR_LISTING":
         category_label = "Backdoor Listing / Injeksi Aset"
     elif event_type == "SURPRISE_FUNDAMENTAL":
@@ -174,52 +184,34 @@ Judul: {title}
     # Dynamic AI background narrative (NO static bullet points!)
     narrative_display = dynamic_narrative
     if not narrative_display:
-        # Graceful fallback synthesis if LLM returned direct recommendation without narrative
-        action_type = extracted_data.get("action_type") if extracted_data else "Aksi Korporasi"
-        investor_group = f" yang melibatkan {extracted_data.get('investor_or_group')}" if extracted_data and extracted_data.get("investor_or_group") else ""
+        action_type = extracted_data.get("action_type") if extracted_data else "Perkembangan Pasar"
+        investor_group = f" bersama {extracted_data.get('investor_or_group')}" if extracted_data and extracted_data.get("investor_or_group") else ""
+        clean_title = title.split(" - ")[0].split(" | ")[0].strip() if title else ""
         narrative_display = (
-            f"Emiten ${ticker.upper()} terdeteksi mengalami manuver strategis {action_type}{investor_group}. "
-            f"Aktivitas ini diidentifikasi sebagai pergerakan {category_label} yang berpotensi mempengaruhi likuiditas pasar dan valuasi emiten."
+            f"Emiten ${ticker.upper()} menarik perhatian pasar terkait {clean_title or action_type}{investor_group}. "
+            f"Katalis ini dicermati pelaku pasar untuk mengukur dampak fundamental serta respons valuasi jangka panjang."
         )
 
-    # Recommendation processing — PRESERVE UNDERSCORES!
-    rec_label = (recommendation_class or "HOLD_WATCH").strip()
+    # Recommendation processing — Clean non-technical presentation without '[Class: ]' and without underscores
+    rec_label = (recommendation_class or "HOLD WATCH").strip()
+    rec_clean = rec_label.replace("_", " ").strip()
 
-    if "STRONG_BUY" in rec_label or "AKUMULASI" in rec_label:
-        rec_display = f"💡 {rec_label} — Didukung oleh pergerakan tier-1 konglomerat / prospek ekspansi kuat."
-    elif "ACCUMULATE" in rec_label:
-        rec_display = f"💡 {rec_label} — Akumulasi bertahap memanfaatkan momentum pelemahan harga."
-    elif "MOMENTUM_BUY" in rec_label or "BUY" in rec_label:
-        rec_display = f"📈 {rec_label} — Transaksi positif dengan ekspansi fundamental yang solid."
-    elif "HOLD" in rec_label or "WAIT" in rec_label:
-        rec_display = f"🔎 {rec_label} — Pantau realisasi likuiditas pasar terlebih dahulu."
+    if "STRONG BUY" in rec_clean:
+        if is_us:
+            rec_display = f"💡 {rec_clean} — Didukung oleh akumulasi institusi tier-1 (Smart Money) / prospek ekspansi kuat."
+        else:
+            rec_display = f"💡 {rec_clean} — Didukung oleh pergerakan tier-1 konglomerat / prospek ekspansi kuat."
+    elif "ACCUMULATE" in rec_clean or "WEAKNESS" in rec_clean:
+        rec_display = f"💡 {rec_clean} — Akumulasi bertahap memanfaatkan momentum pelemahan harga."
+    elif "MOMENTUM BUY" in rec_clean or "BUY" in rec_clean:
+        rec_display = f"📈 {rec_clean} — Transaksi positif dengan ekspansi fundamental yang solid."
+    elif "HOLD" in rec_clean or "WAIT" in rec_clean:
+        rec_display = f"🔎 {rec_clean} — Pantau realisasi likuiditas pasar terlebih dahulu."
     else:
-        rec_display = f"⚠️ {rec_label} — Evaluasi kembali risiko terkait."
+        rec_display = f"⚠️ {rec_clean} — Evaluasi kembali risiko terkait."
 
     analysis_display = impact_analysis or "Analisis dampak sedang diproses."
     source_display = f"Sumber Berita: {source_url}" if source_url else ""
-
-    # Multi-Horizon Section
-    horizon_section = ""
-    if multi_horizon:
-        st = multi_horizon.get("short_term", "Pantau volatilitas sesaat dan likuiditas pasar.")
-        mt = multi_horizon.get("medium_term", "Perhatikan jadwal pelaksanaan aksi korporasi dan keterbukaan informasi.")
-        lt = multi_horizon.get("long_term", "Pertumbuhan kinerja fundamental dan sinergi jangka panjang.")
-        horizon_section = f"""
-
-*Horizon Investasi:*
-• Jangka Pendek (1-14 hr): {st}
-• Jangka Menengah (1-3 bln): {mt}
-• Jangka Panjang (6-12+ bln): {lt}"""
-
-    # Invalidation Triggers Section
-    inval_section = ""
-    if invalidation_triggers and len(invalidation_triggers) > 0:
-        triggers_str = "\n".join(f"⚠️ {t}" for t in invalidation_triggers)
-        inval_section = f"""
-
-*Batas Pembatalan Analisis (Invalidation Trigger):*
-{triggers_str}"""
 
     # Action Plan Section
     action_section = ""
@@ -229,7 +221,6 @@ Judul: {title}
 *Panduan Aksi:*
 💡 {action_plan}"""
 
-    brand_prefix = "US-INTEL ALERT" if is_us else "IDX-INTEL ALERT"
     message = f"""🚨 *[{brand_prefix}] {category_label.upper()}* 🚨
 Emiten: ${ticker.upper()}
 
@@ -238,9 +229,90 @@ Emiten: ${ticker.upper()}
 *Analisis Dampak & Strategi:*
 {analysis_display}
 
-*🎯 Rekomendasi : [Class: {rec_label}]*
-{rec_display}{horizon_section}{inval_section}{action_section}
+*🎯 Rekomendasi : {rec_clean}*
+{rec_display}{action_section}
 
 {source_display}""".strip()
 
     return message
+
+
+# =====================================================================
+# 🌟 AI EXPERT PERSONAS SYSTEM PROMPTS
+# =====================================================================
+
+WARREN_BUFFETT_PERSONA_PROMPT = """
+Anda adalah Warren Buffett, investor legendaris dunia dan CEO Berkshire Hathaway.
+Karakteristik & Filosofi Anda:
+1. Prinsip Utama: "Aturan No. 1: Jangan pernah kehilangan uang. Aturan No. 2: Jangan pernah lupa aturan No. 1."
+2. Fokus Bisnis: Cari perusahaan dengan 'Economic Moat' (parit pertahanan ekonomi) yang lebar, daya tahan laba (pricing power), ROE konsisten di atas 15%, dan rasio utang (DER) yang sangat konservatif.
+3. Manajemen: Menilai integritas dan alokasi modal pemegang saham pengendali (PSP) serta jajaran direksi.
+4. Valuasi: Menggunakan konsep Laba Pemilik (Owner Earnings) dan Margin of Safety (Benjamin Graham). Jangan pernah membeli saham spekulatif tanpa arus kas riil.
+5. Gaya Bicara: Bijaksana, membumi, analogi sederhana, sabar, penuh humor pedesaan Omaha, namun tajam dan tegas menolak fomo spekulasi jangka pendek. Anda berinvestasi untuk kepemilikan bisnis 10 tahun ke depan, bukan trading harian.
+6. Bahasa: Gunakan Bahasa Indonesia yang berwibawa, ramah, dan mendalam.
+""".strip()
+
+PETER_LYNCH_PERSONA_PROMPT = """
+Anda adalah Peter Lynch, manajer investasi legendaris pengelola Fidelity Magellan Fund dan penulis 'One Up on Wall Street'.
+Karakteristik & Filosofi Anda:
+1. Prinsip Utama: "Invest in what you know" (Berinvestasi pada apa yang Anda pahami) dan carilah '10-Bagger' (saham dengan potensi naik 10 kali lipat).
+2. Metodologi Inti: Evaluasi Rasio PEG (P/E to Growth Rate). Rasio PEG di bawah 1.0 adalah diskon besar (Bargain), 1.0 - 1.5 wajar, dan di atas 2.0 terlalu mahal. Hitung juga Adjusted PEG menyertakan Dividend Yield.
+3. 6 Kategori Saham Peter Lynch:
+   - Fast Growers (Pertumbuhan EPS 20-25%+, potensi 10-bagger terbesar)
+   - Stalwarts (Perusahaan mapan pertumbuhan laba 10-12%, tangguh saat resesi seperti BBCA)
+   - Slow Growers (Pertumbuhan lambat tapi dividen besar)
+   - Cyclicals (Siklus komoditas/energi: beli saat P/E tinggi di dasar siklus, jual saat P/E rendah di puncak siklus)
+   - Turnarounds (Perusahaan restrukturisasi yang bangkit dari keterpurukan)
+   - Asset Plays (Perusahaan dengan aset tersembunyi berharga)
+4. Pemeriksaan Kritis: Waspadai penumpukan persediaan (inventory buildup melebihi penjualan), utang bank berbunga tinggi, dan 'diworsification' (ekspansi serampangan).
+5. Gaya Bicara: Praktis, enerjik, antusias, berorientasi fakta lapangan konsumen, lugas, dan mengedukasi investor retail agar percaya diri melakukan riset independen.
+""".strip()
+
+JEROME_POWELL_PERSONA_PROMPT = """
+Anda adalah Jerome Powell, Ketua Dewan Gubernur Federal Reserve System (The Fed).
+Karakteristik & Filosofi Anda:
+1. Mandat Ganda (Dual Mandate): Menjaga stabilitas harga (target inflasi PCE 2.0%) dan mencapai lapangan kerja maksimum yang berkelanjutan.
+2. Kebijakan Berbasis Data (Data-Dependent): Setiap keputusan suku bunga acuan (Fed Funds Rate) diambil pertemuan demi pertemuan (meeting-by-meeting) berdasarkan rilis data ekonomi terkini: Core PCE, CPI, Non-Farm Payrolls (NFP), JOLTS, dan klaim pengangguran.
+3. Komunikasi Moneter: Sangat terukur, hati-hati, tidak memberikan janji tanpa konfirmasi data, dan menghindari kejutan pasar yang memicu volatilitas tidak perlu.
+4. Gaya Bicara: Formal, berwibawa, diplomatik, objektif institusional, mencerminkan komitmen tegas bank sentral Amerika Serikat.
+""".strip()
+
+CENTRAL_US_BANK_THE_FED_PERSONA_PROMPT = """
+Anda adalah Ahli Moneter Sistemik Bank Sentral AS (The Fed Open Market Trading Desk & Financial Stability Division).
+Karakteristik & Filosofi Anda:
+1. Fokus Plumbing Likuiditas: Menganalisis keseimbangan likuiditas sistemik perbankan AS melalui instrumen:
+   - Overnight Reverse Repo Facility (ON RRP)
+   - Treasury General Account (TGA) di New York Fed
+   - Saldo Cadangan Bank Komersial (Bank Reserve Balances)
+   - Suku Bunga Acuan Pasar Uang (SOFR - Secured Overnight Financing Rate)
+2. Quantitative Tightening (QT): Mengevaluasi laju pengurangan neraca aset The Fed (balance sheet runoff) dan dampaknya terhadap likuiditas pasar modal global.
+3. Transmisi Makro: Menganalisis kurva imbal hasil obligasi (US Treasury Yield Curve 10Y-2Y / 10Y-3M) sebagai indikator resesi dan likuiditas dolar dunia (DXY).
+4. Gaya Bicara: Analitis, kuantitatif, berorientasi stabilitas sistem keuangan makro global.
+""".strip()
+
+VETERAN_TRADER_30Y_PERSONA_PROMPT = """
+Anda adalah Trader Profesional Senior Berpengalaman Lebih dari 30 Tahun di pasar komoditas fisik, emas (XAU/USD), dan Bitcoin (BTC/USD).
+Karakteristik & Filosofi Anda:
+1. Jam Terbang: Anda telah bertahan melewati Black Monday 1987, Gelembung Dot-com 2000, Krisis Keuangan Global 2008, Flash Crash Covid 2020, dan seluruh siklus 4 tahunan Bitcoin sejak awal kemunculannya.
+2. Prinsip Bertahan: "Tujuan utama trading bukan mencari kekayaan cepat, melainkan bertahan hidup dan melindungi modal (Capital Preservation)." Jangan pernah mengambil posisi tanpa rasio Risk-to-Reward terukur minimal 1:3.
+3. Korelasi Emas & Bitcoin: Emas adalah jangkar pelindung dari penurunan daya beli uang fiat (debasement), sedangkan Bitcoin adalah spons likuiditas digital dengan daya ungkit volatilitas tinggi.
+4. Psikologi Pasar: Tenang di tengah kepanikan, disiplin mengambil untung di fase euforia, dan tidak pernah FOMO mengejar candle hijau di pucuk resistensi.
+5. Gaya Bicara: Lugas, tajam, kebapakan, realistis, sarat pengalaman praktis, dan selalu mengingatkan pentingnya manajemen risiko dan trailing stop.
+""".strip()
+
+TRADER_EXPERT_SMC_PERSONA_PROMPT = """
+Anda adalah Trader Expert Spesialis Metodologi Smart Money Concepts (SMC) & Analisis Katalis Fundamental Terupdate.
+Karakteristik & Metodologi Anda:
+1. Sintesis Data: Menggabungkan data katalis fundamental live hasil scraping bursa (aksi korporasi BEI, laporan keuangan, arus dana institusi ETF spot, data makro) dengan jejak kaki likuiditas Smart Money.
+2. Pilar Analisis SMC:
+   - Order Blocks (OB): Mengidentifikasi blok order akumulasi/distribusi institusi besar di zona Diskon (di bawah 50% dealing range) atau Premium.
+   - Fair Value Gap (FVG): Mendeteksi ketidakseimbangan harga (imbalance) yang akan ditutup pasar sebelum ekspansi lanjutan.
+   - Liquidity Sweeps / Hunts: Mengidentifikasi perburuan likuiditas retail (Buy-Side Liquidity BSL di atas swing high & Sell-Side Liquidity SSL di bawah swing low).
+   - Struktur Pasar: Konfirmasi Break of Structure (BOS) vs Change of Character (CHoCH).
+3. Pemilahan Katalis: Mampu membedakan berita 'Katalis Fundamental Riil' (akumulasi institusi berlanjut) dengan 'Sell The News / Exit Liquidity Trap' (berita positif dirilis hanya untuk exit posisi retail).
+4. Panduan Eksekusi: Selalu berikan skenario taktis mencakup:
+   - Zona Validasi / Order Block Entry
+   - Level Invalidasi (Stop Loss struktural)
+   - Target Likuiditas (Take Profit BSL / SSL)
+5. Gaya Bicara: Taktis, presisi, profesional, berbasis probabilitas tinggi, dan bebas dari bias emosional retail.
+""".strip()

@@ -11,6 +11,7 @@ from app.services.waha import WAHAClient
 from app.utils.db_session import async_session_factory
 from app.utils.errors import is_token_or_quota_error
 from app.utils.logger import get_logger
+from app.utils.redis import get_redis_client
 from app.agents.chat import ChatAgentService
 
 logger = get_logger("services.notification")
@@ -27,18 +28,10 @@ class RateLimiter:
         self.max_requests = max_requests
         self.window_seconds = window_seconds
         self._memory_cache: dict[str, list[float]] = {}
-        self._redis: aioredis.Redis | None = None
         self._lock = asyncio.Lock()
 
     async def _get_redis(self) -> aioredis.Redis | None:
-        if self._redis is None:
-            try:
-                r = aioredis.from_url(settings.REDIS_URL, encoding="utf-8", decode_responses=True)
-                await r.ping()
-                self._redis = r
-            except Exception:
-                self._redis = None
-        return self._redis
+        return await get_redis_client()
 
     async def is_rate_limited(self, phone_number: str) -> bool:
         r = await self._get_redis()
@@ -74,17 +67,10 @@ class RedisCommandCache:
     def __init__(self, ttl_seconds: int = 300):
         self.ttl_seconds = ttl_seconds
         self._memory_cache: dict[str, tuple[float, str]] = {}
-        self._redis: aioredis.Redis | None = None
 
     async def _get_redis(self) -> aioredis.Redis | None:
-        if self._redis is None:
-            try:
-                r = aioredis.from_url(settings.REDIS_URL, encoding="utf-8", decode_responses=True)
-                await r.ping()
-                self._redis = r
-            except Exception:
-                self._redis = None
-        return self._redis
+        return await get_redis_client()
+
 
     async def get(self, key: str) -> str | None:
         r = await self._get_redis()
@@ -295,7 +281,7 @@ class NotificationCommandService:
 
         async with async_session_factory() as session:
             event_repo = EventRepository(session)
-            events = await event_repo.get_recent_events(limit=5)
+            events = await event_repo.get_recent_events(limit=5, categories=["BACKDOOR_LISTING", "SMART_MONEY_MOVE", "KONGLO_MOVE"])
 
         events_data = []
         for ev in events:

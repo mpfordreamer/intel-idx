@@ -1,3 +1,4 @@
+import time
 import pytest
 from app.services.notification import RateLimiter, RedisCommandCache
 
@@ -5,7 +6,7 @@ from app.services.notification import RateLimiter, RedisCommandCache
 @pytest.mark.asyncio
 async def test_in_memory_rate_limiter():
     limiter = RateLimiter(max_requests=2, window_seconds=60)
-    phone = "62811111111"
+    phone = f"6281{int(time.time() * 1000) % 10000000}"
 
     # First request -> OK
     assert not await limiter.is_rate_limited(phone)

@@ -29,7 +29,7 @@ class CorporateEvent(Base):
     event_type: Mapped[str] = mapped_column(
         String(50),
         nullable=False,
-        doc="BACKDOOR_LISTING, KONGLO_MOVE, or IRRELEVANT",
+        doc="BACKDOOR_LISTING, SMART_MONEY_MOVE, or IRRELEVANT",
     )
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     source_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)

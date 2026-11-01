@@ -24,9 +24,18 @@ async def health_check():
     except Exception as e:
         logger.error("Health check DB connection failed", error=str(e))
 
+    # Check Redis Stream queue health
+    redis_data = {"status": "disconnected", "queue_length": 0, "dlq_length": 0}
+    try:
+        from app.utils.redis_stream import get_stream_stats
+        redis_data = await get_stream_stats()
+    except Exception as re_err:
+        logger.debug(f"Health check Redis stream skipped: {re_err}")
+
     status_data = {
         "status": "healthy" if db_ok else "degraded",
         "database": "connected" if db_ok else "disconnected",
+        "redis_stream": redis_data,
         "uptime_seconds": round(time.time() - START_TIME, 2),
     }
 

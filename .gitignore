@@ -1,12 +1,30 @@
-# Byte-compiled / optimized / DLL files
+# ==============================================================================
+# IDX-Intel AI / Invest-Automation — Comprehensive Enterprise .gitignore
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 1. SECRETS, CREDENTIALS & ENVIRONMENT FILES (STRICT PROTECTION)
+# ------------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+.dockerenv
+!.dockerenv.example
+*.key
+*.pem
+*.cert
+credentials/
+hermes-agent/data/.env
+hermes-agent/data/.env.*
+!hermes-agent/data/.env.example
+
+# ------------------------------------------------------------------------------
+# 2. PYTHON RUNTIME, BYTECODE & PACKAGING
+# ------------------------------------------------------------------------------
 __pycache__/
 *.py[cod]
 *$py.class
-
-# C extensions
 *.so
-
-# Distribution / packaging
 .Python
 build/
 develop-eggs/
@@ -25,36 +43,68 @@ share/python-wheels/
 .installed.cfg
 *.egg
 
-# Virtual environment
+# Virtual environments
 venv/
 env/
 ENV/
-# Environment & Secrets
-.env
-.dockerenv
+.venv/
 
-# Pytest & Coverage
+# Pytest, coverage & test artifacts
 .pytest_cache/
 .coverage
 htmlcov/
-backend/tests/
+coverage.xml
 
-# Logs & Debug
+# ------------------------------------------------------------------------------
+# 3. NODE.JS & NEXT.JS FRONTEND BUILD DIRECTORIES
+# ------------------------------------------------------------------------------
+node_modules/
+frontend/node_modules/
+.next/
+frontend/.next/
+out/
+frontend/out/
+*.tsbuildinfo
+frontend/*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# ------------------------------------------------------------------------------
+# 4. LOGS, CACHE, LOCAL STORAGE, DATABASES & HERMES RUNTIME
+# ------------------------------------------------------------------------------
 *.log
 logs/
-
-# Cache & Data
 cache/
 backend/cache/
 Database/
-*.jsonl
 *.sqlite3
 *.db
+*.db-*
+*.jsonl
+*.sock
+*.pid
+*.lock
+postgres_data/
+redis_data/
+waha_data/
+waha_sessions/
 
-# IDE / OS
+# Hermes Agent Data Isolation (Only track configs, soul, skills, and .gitkeep)
+hermes-agent/data/*
+!hermes-agent/data/config.json
+!hermes-agent/data/config.yaml
+!hermes-agent/data/SOUL.md
+!hermes-agent/data/skills/
+!hermes-agent/data/.gitkeep
+
+# ------------------------------------------------------------------------------
+# 5. OS & IDE CONFIGURATIONS
+# ------------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
 .vscode/
 .idea/
 *.swp
 *.swo
-.DS_Store
-Thumbs.db

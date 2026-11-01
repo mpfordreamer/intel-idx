@@ -10,7 +10,7 @@ from app.utils.logger import get_logger
 
 logger = get_logger("routers.sectors")
 
-router = APIRouter(prefix="/api/v1/sectors", tags=["Sector Intelligence"])
+router = APIRouter(prefix="/api/v1/sectors", tags=["Sector Intelligence"], include_in_schema=False)
 sector_service = SectorIntelligenceService()
 
 

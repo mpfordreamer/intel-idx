@@ -1,0 +1,235 @@
+"""
+llm_factory.py — Enterprise Multi-Tier Resilient LLM Provider Factory.
+Provides seamless automatic failover across 3 tiers:
+  Tier 1: Google AI Studio (Gemini)
+  Tier 2: Groq Cloud (openai/gpt-oss-120b)
+  Tier 3: Local Docker Qwen (qwen2.5:7b on-premise)
+
+Invariants:
+- Token limit and quota exhaustion errors are printed strictly to terminal stdout.
+  They are NEVER returned or dispatched to users or social media channels.
+- Provides individual health checks for each of the 3 model tiers.
+"""
+
+import re
+import sys
+import time
+from typing import Any, Dict, List, Optional, Tuple
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
+
+from app.config import get_settings
+from app.utils.activity_logger import log_activity
+from app.utils.errors import is_token_or_quota_error
+from app.utils.llm_circuit_breaker import LLMCircuitBreaker
+from app.utils.logger import get_logger
+
+logger = get_logger("services.llm_factory")
+settings = get_settings()
+
+
+class LLMFactory:
+    """
+    Centralized Factory managing resilient LLM execution with multi-tier failover.
+    """
+
+    @classmethod
+    def get_tier_configs(cls) -> List[Dict[str, Any]]:
+        """
+        Returns definition for each of the 3 tiers.
+        """
+        return [
+            {
+                "tier": 1,
+                "name": "Google AI Studio (Gemini)",
+                "model": settings.GEMINI_MODEL or "gemini-3.8-flash",
+                "base_url": settings.GEMINI_BASE_URL or "https://generativelanguage.googleapis.com/v1beta/openai/",
+                "api_key": settings.GEMINI_API_KEY,
+                "timeout": 20.0,
+                "max_tokens": 3000,
+            },
+            {
+                "tier": 2,
+                "name": "Groq Cloud (Fast Failover)",
+                "model": settings.GROQ_MODEL or "openai/gpt-oss-120b",
+                "base_url": settings.GROQ_BASE_URL or "https://api.groq.com/openai/v1",
+                "api_key": settings.GROQ_API_KEY,
+                "timeout": 20.0,
+                "max_tokens": 3000,
+            },
+            {
+                "tier": 3,
+                "name": "Local Docker Qwen (On-Premise)",
+                "model": settings.LOCAL_QWEN_MODEL or "qwen2.5:7b",
+                "base_url": settings.LOCAL_QWEN_URL or "http://11.20.2.201:11434/v1",
+                "api_key": settings.LOCAL_QWEN_API_KEY or "ollama",
+                "timeout": 30.0,
+                "max_tokens": 2048,
+            },
+        ]
+
+    @classmethod
+    def create_chat_model_for_tier(
+        cls,
+        tier_cfg: Dict[str, Any],
+        temperature: float = 0.0,
+        max_tokens: Optional[int] = None,
+    ) -> ChatOpenAI:
+        """Instantiates a ChatOpenAI client configured for the specific tier."""
+        effective_max_tokens = max_tokens or tier_cfg.get("max_tokens", 3000)
+        return ChatOpenAI(
+            model=tier_cfg["model"],
+            openai_api_key=tier_cfg["api_key"] or "none",
+            openai_api_base=tier_cfg["base_url"],
+            temperature=temperature,
+            max_tokens=effective_max_tokens,
+            timeout=tier_cfg.get("timeout", 20.0),
+            max_retries=1,
+        )
+
+    @classmethod
+    async def test_tier_health(cls, tier_number: int) -> Dict[str, Any]:
+        """
+        Probes the health of a specific tier by performing a lightweight 5-token ping.
+        Returns health status, latency in ms, and diagnostics.
+        """
+        tiers = {cfg["tier"]: cfg for cfg in cls.get_tier_configs()}
+        cfg = tiers.get(tier_number)
+        if not cfg:
+            return {"tier": tier_number, "status": "UNKNOWN_TIER", "error": f"Tier {tier_number} not defined"}
+
+        if not cfg["api_key"] and tier_number < 3:
+            return {
+                "tier": tier_number,
+                "name": cfg["name"],
+                "model": cfg["model"],
+                "status": "UNCONFIGURED",
+                "error": "API Key is missing",
+            }
+
+        start = time.perf_counter()
+        try:
+            llm = cls.create_chat_model_for_tier(cfg)
+            res = await llm.ainvoke([HumanMessage(content="Hello! Respond with exactly: OK")])
+            duration_ms = round((time.perf_counter() - start) * 1000, 2)
+            content = (res.content if isinstance(res.content, str) else str(res.content)).strip()
+            return {
+                "tier": tier_number,
+                "name": cfg["name"],
+                "model": cfg["model"],
+                "status": "HEALTHY",
+                "latency_ms": duration_ms,
+                "sample_response": content[:30],
+            }
+        except Exception as e:
+            duration_ms = round((time.perf_counter() - start) * 1000, 2)
+            return {
+                "tier": tier_number,
+                "name": cfg["name"],
+                "model": cfg["model"],
+                "status": "UNHEALTHY",
+                "latency_ms": duration_ms,
+                "error": str(e),
+            }
+
+    @classmethod
+    async def test_all_tiers_health(cls) -> Dict[str, Any]:
+        """Runs health checks across all 3 tiers."""
+        results = []
+        for cfg in cls.get_tier_configs():
+            res = await cls.test_tier_health(cfg["tier"])
+            results.append(res)
+        return {
+            "tiers": results,
+            "all_healthy": all(r["status"] == "HEALTHY" for r in results),
+        }
+
+    @classmethod
+    async def invoke_resilient(
+        cls,
+        messages: List[BaseMessage],
+        temperature: float = 0.0,
+        max_tokens: int = 3000,
+    ) -> str:
+        """
+        Executes prompt through the 3-tier fallback chain:
+          Tier 1 (Gemini) -> Tier 2 (Groq) -> Tier 3 (Docker Local Qwen)
+        
+        Zero Outbound Leakage Invariant:
+          If a token or quota limit is reached, it is printed strictly to stdout in terminal.
+          The error is never leaked to callers or dispatch channels.
+        """
+        tiers = cls.get_tier_configs()
+        last_error = None
+
+        for cfg in tiers:
+            tier_num = cfg["tier"]
+            tier_name = cfg["name"]
+
+            # Skip unconfigured cloud tiers if api_key is missing
+            if not cfg["api_key"] and tier_num < 3:
+                continue
+
+            # Circuit breaker check: If tier is OPEN (e.g. 429 rate limit cooldown), fast-fail to next tier (<0.001s)
+            if not LLMCircuitBreaker.is_tier_available(tier_num):
+                logger.info(
+                    f"Tier {tier_num} ({tier_name}) Circuit Breaker is OPEN. Fast-failing to next tier immediately."
+                )
+                continue
+
+            try:
+                log_activity(
+                    label="[CONNECT_AI]",
+                    summary=f"Dispatching inference to Tier {tier_num}: {tier_name}",
+                    details={"model": cfg["model"], "tier": tier_num},
+                )
+
+                llm = cls.create_chat_model_for_tier(cfg, temperature=temperature, max_tokens=max_tokens)
+                start_time = time.perf_counter()
+                response = await llm.ainvoke(messages)
+                elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
+
+                raw_text = response.content if isinstance(response.content, str) else str(response.content)
+                # Strip reasoning <think> tags
+                clean_text = re.sub(r"<think>.*?</think>", "", raw_text, flags=re.DOTALL).strip()
+
+                # Safety check: Verify the response itself is not a small raw error string about tokens
+                if len(clean_text) < 400 and is_token_or_quota_error(clean_text):
+                    raise ValueError(f"Provider returned token error payload: {clean_text[:60]}")
+
+                log_activity(
+                    label="[PROCESS_AI]",
+                    summary=f"Inference succeeded on Tier {tier_num} ({tier_name})",
+                    details={"tier": tier_num, "latency_ms": elapsed_ms, "chars": len(clean_text)},
+                )
+                LLMCircuitBreaker.record_tier_success(tier_num)
+                return clean_text
+
+            except Exception as e:
+                err_str = str(e)
+                last_error = err_str
+
+                # Determine if this was a token/quota limit error
+                is_quota = is_token_or_quota_error(err_str) or any(
+                    w in err_str.lower() for w in ("429", "rate limit", "quota", "exhausted", "resource_exhausted")
+                )
+
+                if is_quota:
+                    # STRICT INVARIANT: Print warning to terminal stdout ONLY
+                    sys.stdout.write(
+                        f"\n\033[93m\033[1m[PROCESS_AI] ⚠️ [TIER {tier_num} LIMIT TOKEN] {tier_name} token/quota limit reached: {err_str[:80]}\033[0m\n"
+                        f"\033[96m             Auto-switching to Tier {tier_num + 1}...\033[0m\n"
+                    )
+                    sys.stdout.flush()
+                else:
+                    logger.warning(
+                        f"Tier {tier_num} ({tier_name}) failed: {err_str[:90]}. Trying next fallback tier..."
+                    )
+
+                LLMCircuitBreaker.record_tier_failure(tier_num, is_rate_limit=is_quota, error=err_str)
+                continue
+
+        # If all 3 tiers failed, raise a clean exception without leaking token error details
+        logger.error(f"All 3 LLM tiers exhausted. Final error: {last_error}")
+        raise RuntimeError(f"All LLM tiers failed to generate response: {last_error}")
+

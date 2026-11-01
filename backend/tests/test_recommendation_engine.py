@@ -192,3 +192,134 @@ def test_strong_buy_on_actual_konglo_transaction():
     )
     rec = res["recommendation_class"] if isinstance(res, dict) else res
     assert rec == "STRONG_BUY_AKUMULASI"
+
+
+def test_us_alert_omits_invalidation_triggers_and_indonesian_regulators():
+    """
+    Case: US stock alert (e.g. $ENR Siemens Energy AG).
+    Must NOT contain invalidation triggers or OJK / BEI regulatory references.
+    """
+    from app.services.prompt import format_wa_alert_message
+
+    res = _fallback_recommendation(
+        category="KONGLO_MOVE",
+        extracted={"action_type": "Share Buyback", "investor_or_group": None},
+        title="Siemens Energy AG ENR buys 1.10M shares in Oct 12-18 buyback window",
+        text="Siemens Energy announced completion of share buyback tranche.",
+        ticker="ENR",
+        is_us=True,
+    )
+    assert res["invalidation_triggers"] == []
+    assert "OJK" not in str(res)
+    assert "BEI" not in str(res)
+
+    formatted = format_wa_alert_message(
+        ticker="ENR",
+        event_type="KONGLO_MOVE",
+        title="Siemens Energy AG ENR buys 1.10M shares",
+        extracted_data={"action_type": "Share Buyback"},
+        impact_analysis="Aktivitas pasar strategis pada emiten bursa AS ENR.",
+        recommendation_class=res["recommendation_class"],
+        source_url="https://tradingview.com/news/...",
+        multi_horizon=res["multi_horizon"],
+        invalidation_triggers=["Penyelidikan berlanjut menjadi sanksi oleh OJK / BEI."],
+        action_plan=res["action_plan"],
+        dynamic_narrative=res["dynamic_narrative"],
+        is_us=True,
+    )
+
+    assert "Batas Pembatalan Analisis" not in formatted
+    assert "Invalidation Trigger" not in formatted
+    assert "OJK" not in formatted
+    assert "BEI" not in formatted
+
+
+def test_clean_non_technical_recommendation_labels():
+    """
+    Case: Ensure recommendation headline and description omit technical syntax '[Class: ]'
+    and replace underscores with spaces (e.g. HOLD WATCH, STRONG BUY AKUMULASI).
+    """
+    from app.services.prompt import format_wa_alert_message
+
+    classes_to_test = [
+        ("HOLD_WATCH", "HOLD WATCH"),
+        ("STRONG_BUY_AKUMULASI", "STRONG BUY AKUMULASI"),
+        ("BUY", "BUY"),
+        ("ACCUMULATE_ON_WEAKNESS", "ACCUMULATE ON WEAKNESS"),
+        ("MOMENTUM_BUY", "MOMENTUM BUY"),
+        ("WAIT_AND_SEE", "WAIT AND SEE"),
+        ("AVOID", "AVOID"),
+    ]
+
+    for raw_class, expected_clean in classes_to_test:
+        msg = format_wa_alert_message(
+            ticker="TEST",
+            event_type="KONGLO_MOVE",
+            title="Test Event",
+            extracted_data={"action_type": "Crossing"},
+            impact_analysis="Analisis dampak",
+            recommendation_class=raw_class,
+            source_url="https://example.com",
+            is_us=True,
+        )
+
+        # 1. Must contain clean non-technical headline
+        assert f"*🎯 Rekomendasi : {expected_clean}*" in msg, f"Expected clean headline for {raw_class}"
+
+        # 2. Must NOT contain '[Class:'
+        assert "[Class:" not in msg, f"Found [Class: in output for {raw_class}"
+
+        # 3. Recommendation line must not contain underscore '_'
+        headline_line = [line for line in msg.split("\n") if "🎯 Rekomendasi" in line][0]
+        assert "_" not in headline_line, f"Found underscore in headline: {headline_line}"
+
+        # 4. Must NOT contain score or rating display in WhatsApp output
+        assert "Skor" not in msg, f"Found 'Skor' in output for {raw_class}"
+        assert "/100" not in msg, f"Found '/100' in output for {raw_class}"
+
+
+def test_decision_scenario_buy_vs_accumulate_on_weakness():
+    """
+    Validates model decision distinction between direct BUY and ACCUMULATE_ON_WEAKNESS:
+    - BUY: Direct organic corporate action / buyback without short-term weakness
+    - ACCUMULATE_ON_WEAKNESS: Positive catalyst experiencing profit-taking, pullback, or rights issue discount
+    """
+    from app.services.rating_engine import is_price_weakness, sync_recommendation_with_rating
+
+    # 1. Helper is_price_weakness validation
+    assert is_price_weakness("Saham BBRI tertekan aksi ambil untung pasca pengumuman buyback") is True
+    assert is_price_weakness("Rights issue dengan diskon harga 10 persen di bawah harga pasar") is True
+    assert is_price_weakness("Emiten cetak laba rekor tertinggi ekspansi pasar baru") is False
+
+    # 2. Direct BUY Scenario (No weakness markers, strong institutional buyback)
+    res_buy = _fallback_recommendation(
+        category="KONGLO_MOVE",
+        extracted={"action_type": "Buyback Saham", "investor_or_group": "BUMN Bank BRI"},
+        title="BRI (BBRI) Siapkan Dana Buyback Saham Rp1 Triliun",
+        text="PT Bank Rakyat Indonesia (Persero) Tbk menyetujui anggaran ekspansi dan pembelian kembali saham di pasar reguler.",
+        ticker="BBRI",
+    )
+    rec_buy = res_buy["recommendation_class"] if isinstance(res_buy, dict) else res_buy
+    assert rec_buy == "BUY"
+    assert "akumulasi langsung di harga pasar" in res_buy["action_plan"]
+
+    # 3. ACCUMULATE_ON_WEAKNESS Scenario (Aksi ambil untung / profit-taking pasca akuisisi)
+    res_weakness = _fallback_recommendation(
+        category="KONGLO_MOVE",
+        extracted={"action_type": "Akuisisi Data Center", "investor_or_group": "Institutional Fund"},
+        title="Anak Usaha DSSA Tuntaskan Akuisisi Lima Data Center, Saham Tertekan Aksi Ambil Untung",
+        text="Saham perseroan mengalami koreksi wajar akibat aksi profit taking pelaku pasar jangka pendek usai akuisisi selesai.",
+        ticker="DSSA",
+    )
+    rec_weakness = res_weakness["recommendation_class"] if isinstance(res_weakness, dict) else res_weakness
+    assert rec_weakness == "ACCUMULATE_ON_WEAKNESS"
+    assert "Buy on Weakness" in res_weakness["action_plan"]
+    assert "fase penyesuaian atau koreksi sehat" in res_weakness["dynamic_narrative"]
+
+    # 4. Rating engine synchronization on score 60 - 84
+    assert sync_recommendation_with_rating("ACCUMULATE_ON_WEAKNESS", 72) == "ACCUMULATE_ON_WEAKNESS"
+    assert sync_recommendation_with_rating("BUY", 72) == "BUY"
+    assert sync_recommendation_with_rating("ACCUMULATE", 75) == "ACCUMULATE_ON_WEAKNESS"
+
+
+

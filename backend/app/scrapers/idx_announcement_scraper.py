@@ -97,7 +97,11 @@ class IDXAnnouncementScraper(BaseScraper):
                 response = await page.goto(url, wait_until="domcontentloaded")
                 
                 text = await page.inner_text("body")
-                data = json.loads(text)
+                try:
+                    data = json.loads(text)
+                except Exception as e:
+                    logger.warning(f"Could not parse IDX announcements response as JSON: {e}")
+                    data = {"Replies": []}
 
                 # 4. Use the same safe context to download PDFs immediately
                 for item in data.get("Replies", []):
@@ -166,7 +170,11 @@ class IDXAnnouncementScraper(BaseScraper):
                 response = await page.goto(url, wait_until="domcontentloaded")
                 
                 text = await page.inner_text("body")
-                data = json.loads(text)
+                try:
+                    data = json.loads(text)
+                except Exception as e:
+                    logger.warning(f"Could not parse IDX news response as JSON: {e}")
+                    data = {}
             finally:
                 await browser.close()
 

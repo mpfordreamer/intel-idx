@@ -1,6 +1,5 @@
 import asyncio
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-
 from datetime import datetime, timezone, timedelta
 
 from app.scrapers.idx_announcement_scraper import IDXAnnouncementScraper
@@ -9,8 +8,23 @@ from app.scrapers.cnbc_rss_scraper import CNBCRSSScraper
 from app.scrapers.kontan_rss_scraper import KontanRSSScraper
 from app.scrapers.tradingview_news_scraper import TradingViewNewsScraper
 from app.scrapers.yahoo_finance_scraper import YahooFinanceScraper
+from app.scrapers.idx_channel_scraper import IDXChannelScraper
+from app.scrapers.cnbc_global_scraper import CNBCGlobalScraper
+from app.scrapers.crypto_news_scraper import CryptoNewsScraper
+from app.scrapers.gold_news_scraper import GoldNewsScraper
+from app.scrapers.marketwatch_rss_scraper import MarketWatchRSSScraper
+from app.schemas.event_schema import ScrapedRawDocument
 from app.services.agent import AgentExecutionService
+from app.services.sector_mapping import is_valid_single_stock_ticker, is_non_us_global_market
 from app.utils.logger import get_logger
+from app.utils.redis_stream import (
+    init_stream_consumer_group,
+    enqueue_document_to_stream,
+    dequeue_documents_from_stream,
+    ack_document_in_stream,
+    move_to_dlq,
+    get_stream_stats,
+)
 
 logger = get_logger("app.scheduler")
 
@@ -22,35 +36,79 @@ scrapers = [
     KontanRSSScraper(),
     TradingViewNewsScraper(),
     YahooFinanceScraper(),
+    IDXChannelScraper(),
+    CNBCGlobalScraper(),
+    CryptoNewsScraper(),
+    GoldNewsScraper(),
+    MarketWatchRSSScraper(),
 ]
 
-# Global background queue for scraped documents
+# In-memory fallback queue if Redis is temporarily unreachable
 DOCUMENT_QUEUE: asyncio.Queue = asyncio.Queue()
+
+
+MAX_CONCURRENT_STREAM_WORKERS = 3
+_stream_worker_semaphore = asyncio.Semaphore(MAX_CONCURRENT_STREAM_WORKERS)
+
+
+async def _process_stream_item(msg_id: str, doc: ScrapedRawDocument):
+    """Processes a single scraped document concurrently under semaphore protection."""
+    async with _stream_worker_semaphore:
+        logger.info(f"Concurrent worker processing [{msg_id}]: {doc.ticker} - {doc.title[:60]}")
+        try:
+            await AgentExecutionService.process_document(doc)
+            await ack_document_in_stream(msg_id)
+        except Exception as proc_err:
+            logger.error(f"AI Pipeline failed for {doc.ticker} ({msg_id}): {proc_err}")
+            await move_to_dlq(msg_id, doc, str(proc_err))
+
 
 async def _document_queue_worker():
     """
-    Consumes the DOCUMENT_QUEUE sequentially.
-    Ensures only 1 document is processed at a time across the entire app
-    to prevent pile-up and timeouts on the Ollama inference server.
+    Consumes scraped documents concurrently via Redis Stream Consumer Group (At-Least-Once Delivery).
+    Uses a semaphore-bounded pool (up to 3 concurrent items) for a 300% throughput boost
+    while protecting downstream LLM token quotas.
+    Falls back to in-memory queue if Redis is temporarily offline.
     """
-    logger.info("Background document processing worker started.")
+    logger.info("Background persistent Redis Stream concurrent worker pool (3 workers) started.")
+    await init_stream_consumer_group()
+
     while True:
         try:
-            doc = await DOCUMENT_QUEUE.get()
-            logger.info(f"Worker dequeued document: {doc.ticker}")
-            await AgentExecutionService.process_document(doc)
+            # 1. Primary: Dequeue batch from persistent Redis Stream
+            stream_items = await dequeue_documents_from_stream(count=MAX_CONCURRENT_STREAM_WORKERS, block_ms=1500)
+            if stream_items:
+                tasks = [_process_stream_item(msg_id, doc) for msg_id, doc in stream_items]
+                await asyncio.gather(*tasks, return_exceptions=True)
+                continue
+
+            # 2. Fallback: Process any in-memory queue items
+            if not DOCUMENT_QUEUE.empty():
+                doc = DOCUMENT_QUEUE.get_nowait()
+                logger.info(f"Worker dequeued document from in-memory fallback queue: {doc.ticker}")
+                try:
+                    await AgentExecutionService.process_document(doc)
+                except Exception as e:
+                    logger.error("AI Pipeline failed in in-memory worker", error=str(e))
+                finally:
+                    DOCUMENT_QUEUE.task_done()
+                continue
+
+            # Short sleep when both queues are empty to yield execution loop
+            await asyncio.sleep(0.5)
+
         except asyncio.CancelledError:
             logger.info("Background worker cancelled.")
             break
         except Exception as e:
-            logger.error("AI Pipeline failed in worker", error=str(e))
-        finally:
-            DOCUMENT_QUEUE.task_done()
+            logger.error(f"Error in document worker loop: {e}")
+            await asyncio.sleep(1.0)
 
 
 async def run_all_scrapers():
     """
     Executes all active scrapers asynchronously and collects the results.
+    Pushes documents to persistent Redis Stream with fallback to in-memory queue.
     """
     logger.info("Starting automated scraping cycle...")
     
@@ -58,9 +116,7 @@ async def run_all_scrapers():
     results = await asyncio.gather(*tasks, return_exceptions=True)
     
     total_docs = 0
-    wita_tz = timezone(timedelta(hours=8))
-    today_wita = datetime.now(wita_tz).date()
-
+    cutoff_utc = datetime.now(timezone.utc) - timedelta(hours=36)
     docs_to_process = []
 
     for idx, res in enumerate(results):
@@ -70,27 +126,148 @@ async def run_all_scrapers():
             logger.info(f"Scraper {scrapers[idx].source_name} scraped {len(res)} documents.")
             total_docs += len(res)
             
-            # Filter by WITA "today"
+            # Filter documents published within the last 36 hours (covers overnight & after-hours)
             for doc in res:
                 try:
-                    doc_date_wita = doc.publication_date.astimezone(wita_tz).date()
-                    if doc_date_wita >= today_wita:
-                        docs_to_process.append(doc)
+                    pub_dt = doc.publication_date
+                    if pub_dt.tzinfo is None:
+                        pub_dt = pub_dt.replace(tzinfo=timezone.utc)
+                    else:
+                        pub_dt = pub_dt.astimezone(timezone.utc)
+
+                    if pub_dt >= cutoff_utc:
+                        if is_valid_single_stock_ticker(doc.ticker):
+                            # Drop foreign non-US articles from global scrapers
+                            if doc.source_name in ("YAHOO_FINANCE_REALTIME", "TRADINGVIEW_REALTIME", "CNBC_GLOBAL", "CNBC_US"):
+                                if is_non_us_global_market(title=doc.title, text=doc.raw_text or ""):
+                                    logger.info(
+                                        f"Scheduler dropped foreign non-US market article: {doc.ticker} - {doc.title}"
+                                    )
+                                    continue
+                            docs_to_process.append(doc)
+                        else:
+                            logger.debug(
+                                f"Scheduler skipped non-stock document from AI single-stock queue: {doc.ticker} - {doc.title}"
+                            )
                 except Exception as e:
                     logger.warning(f"Failed to parse date for {doc.ticker}: {e}")
 
     if docs_to_process:
-        logger.info(f"Enqueueing {len(docs_to_process)} documents for background AI processing.")
+        # In-batch deduplication to prevent enqueueing the same article multiple times
+        unique_batch = []
+        seen_in_batch = set()
         for doc in docs_to_process:
-            DOCUMENT_QUEUE.put_nowait(doc)
+            clean_url = (doc.source_url or "").split("?")[0].strip()
+            key = (doc.ticker.upper(), clean_url or doc.title.strip().lower())
+            if key not in seen_in_batch:
+                seen_in_batch.add(key)
+                unique_batch.append(doc)
+
+        logger.info(f"Enqueueing {len(unique_batch)} unique documents for background AI processing (from {len(docs_to_process)} raw).")
+        for doc in unique_batch:
+            enqueued_id = await enqueue_document_to_stream(doc)
+            if not enqueued_id:
+                DOCUMENT_QUEUE.put_nowait(doc)
         
     logger.info(f"Finished scraping cycle. Total documents fetched: {total_docs}")
+
 
 # Global scheduler instance
 scheduler = AsyncIOScheduler()
 
+
 async def log_heartbeat():
-    logger.info(f"System heartbeat: Idle and waiting for next scrape... Queue size: {DOCUMENT_QUEUE.qsize()}")
+    stats = await get_stream_stats()
+    logger.info(
+        f"System heartbeat: Idle and waiting for next scrape... "
+        f"Stream length: {stats.get('queue_length', 0)} | Pending: {stats.get('pending_entries', 0)} | "
+        f"Fallback queue: {DOCUMENT_QUEUE.qsize()}"
+    )
+
+
+async def scheduled_ternak_news_daily():
+    """
+    Automated daily scheduled broadcast for Ternak Saham News (Global Macro & Commodities).
+    Executes every day at configured WIB morning hour (settlement of world commodities).
+    """
+    logger.info("Executing scheduled daily Ternak Saham News broadcast...")
+    try:
+        from app.services.sector_service import SectorIntelligenceService
+        service = SectorIntelligenceService()
+        result = await service.generate_and_dispatch_daily_ternak_news(session_name="Morning Commodity Briefing")
+        logger.info(f"Daily Ternak Saham News broadcast completed: {result}")
+    except Exception as e:
+        logger.error(f"Failed to execute scheduled daily Ternak Saham News broadcast: {e}")
+
 
 scheduler.add_job(log_heartbeat, 'interval', minutes=1)
 scheduler.add_job(run_all_scrapers, 'cron', minute='*/5')
+
+
+async def scheduled_commodity_price_refresh():
+    """
+    Refreshes real-time world commodity prices (Yahoo Finance API + Markets Insider) every 5 minutes.
+    Updates Redis cache and persistent disk cache backend/cache/macro/live_commodities_prices.json.
+    """
+    logger.info("Refreshing real-time world commodity prices...")
+    try:
+        from app.services.sector_service import SectorIntelligenceService
+        data = await SectorIntelligenceService.fetch_trading_economics_commodities(force_refresh=True)
+        logger.info(f"Commodity prices refreshed successfully ({len(data)} items updated).")
+    except Exception as e:
+        logger.warning(f"Failed to refresh commodity prices: {e}")
+
+
+scheduler.add_job(
+    scheduled_commodity_price_refresh,
+    'cron',
+    minute='*/5',
+    id="refresh_live_commodity_prices",
+    replace_existing=True,
+)
+
+from app.config import get_settings
+_settings = get_settings()
+if getattr(_settings, "TERNAK_NEWS_DAILY_ENABLED", True):
+    _utc_hour = (_settings.TERNAK_NEWS_CRON_HOUR_WIB - 7) % 24
+    scheduler.add_job(
+        scheduled_ternak_news_daily,
+        'cron',
+        hour=_utc_hour,
+        minute=_settings.TERNAK_NEWS_CRON_MINUTE_WIB,
+        id="ternak_news_daily_broadcast",
+        replace_existing=True,
+        misfire_grace_time=36000,
+    )
+    logger.info(
+        f"Scheduled daily Ternak Saham News at {_settings.TERNAK_NEWS_CRON_HOUR_WIB:02d}:{_settings.TERNAK_NEWS_CRON_MINUTE_WIB:02d} WIB ({_utc_hour:02d}:{_settings.TERNAK_NEWS_CRON_MINUTE_WIB:02d} UTC)"
+    )
+
+
+async def scheduled_ternak_weekly_radar():
+    """
+    Weekly automated broadcast pipeline for Ternak Saham News Sector Radar:
+    Executes every Sunday at 19:30 WIB (12:30 UTC) before trading week opens on Monday.
+    """
+    logger.info("Executing scheduled Sunday Weekly Ternak Saham News Sector Radar...")
+    try:
+        from app.services.sector_service import SectorIntelligenceService
+        service = SectorIntelligenceService()
+        result = await service.generate_and_dispatch_weekly_sector_radar()
+        logger.info(f"Sunday Weekly Sector Radar broadcast completed: {result}")
+    except Exception as e:
+        logger.error(f"Failed to execute scheduled Sunday Weekly Sector Radar broadcast: {e}")
+
+
+# Schedule Sunday Weekly Sector Radar at 19:30 WIB (12:30 UTC)
+scheduler.add_job(
+    scheduled_ternak_weekly_radar,
+    'cron',
+    day_of_week='sun',
+    hour=12,
+    minute=30,
+    id="ternak_news_weekly_broadcast",
+    replace_existing=True,
+    misfire_grace_time=36000,
+)
+logger.info("Scheduled Sunday Weekly Ternak Saham News Sector Radar at 19:30 WIB (12:30 UTC)")

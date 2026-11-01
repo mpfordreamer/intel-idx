@@ -7,17 +7,23 @@ import httpx
 from bs4 import BeautifulSoup
 from tenacity import retry, stop_after_attempt, wait_exponential
 from app.schemas.event_schema import ScrapedRawDocument
-from app.scrapers.base_scraper import BaseScraper
+from app.scrapers.base_scraper import BaseRSSScraper
+from app.services.sector_mapping import (
+    is_indonesian_market_content,
+    is_non_us_global_market,
+    is_valid_us_or_global_macro,
+)
 from app.utils.logger import get_logger
 
 logger = get_logger("scraper.cnbc_global")
 
 
-class CNBCGlobalScraper(BaseScraper):
+class CNBCGlobalScraper(BaseRSSScraper):
     """
     Scraper for official CNBC International / US RSS Feeds.
     Covers Wall Street Markets, Tech & NASDAQ, Economy & The Fed, and Investing / S&P 500.
-    Caches historical documents to backend/cache/cnbc_global_history.jsonl.
+    Caches historical documents to backend/cache/cnbc_us_history.jsonl.
+    Strictly isolated for pure US Capital Markets; drops Indonesian, European, Asian, and other foreign markets.
     """
 
     RSS_ENDPOINTS = [
@@ -28,27 +34,21 @@ class CNBCGlobalScraper(BaseScraper):
     ]
 
     def __init__(self):
-        super().__init__(source_name="CNBC_GLOBAL")
+        super().__init__(source_name="CNBC_US", category="us")
 
-    @retry(
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=2, max=10),
-        reraise=True,
-    )
-    async def _fetch_rss(self, url: str) -> Any:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            headers = {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-            }
-            response = await client.get(url, headers=headers)
-            response.raise_for_status()
-            return await asyncio.to_thread(feedparser.parse, response.text)
 
-    def _extract_us_ticker(self, text: str) -> str:
+    def _extract_us_ticker(self, text: str) -> str | None:
         """
         Extracts prominent US stock and ETF tickers from title and description.
         Prioritizes $TICKER format, then known mega-tech, S&P 500, and ETF symbols.
+        Strictly excludes Indonesian and foreign non-US corporate content.
         """
+        if is_indonesian_market_content(title=text):
+            return None
+
+        if is_non_us_global_market(title=text, text=text):
+            return None
+
         match_dollar = re.search(r"\$([A-Z]{1,5})\b", text)
         if match_dollar:
             return match_dollar.group(1).upper()
@@ -65,7 +65,35 @@ class CNBCGlobalScraper(BaseScraper):
             if re.search(r"\b" + re.escape(t) + r"\b", text):
                 return t
 
-        return "GLOBAL_MACRO"
+        us_name_to_ticker = {
+            "apple": "AAPL",
+            "microsoft": "MSFT",
+            "nvidia": "NVDA",
+            "tesla": "TSLA",
+            "amazon": "AMZN",
+            "alphabet": "GOOGL",
+            "google": "GOOGL",
+            "meta": "META",
+            "facebook": "META",
+            "netflix": "NFLX",
+            "broadcom": "AVGO",
+            "amd": "AMD",
+            "intel": "INTC",
+            "qualcomm": "QCOM",
+            "berkshire": "BRK",
+            "jpmorgan": "JPM",
+            "goldman sachs": "GS",
+            "boeing": "BA",
+            "palantir": "PLTR",
+        }
+        for name, sym in us_name_to_ticker.items():
+            if re.search(r"\b" + re.escape(name) + r"\b", text, re.IGNORECASE):
+                return sym
+
+        if is_valid_us_or_global_macro(title=text):
+            return "GLOBAL_MACRO"
+
+        return None
 
     def _parse_feed(self, feed: Any, max_items: int = 15) -> list[ScrapedRawDocument]:
         documents: list[ScrapedRawDocument] = []
@@ -76,6 +104,10 @@ class CNBCGlobalScraper(BaseScraper):
             summary = BeautifulSoup(summary_html, "html.parser").get_text().strip()
 
             if not title or not link:
+                continue
+
+            ticker = self._extract_us_ticker(f"{title} {summary}")
+            if not ticker:
                 continue
 
             pub_parsed = getattr(entry, "published_parsed", None)
@@ -101,7 +133,7 @@ class CNBCGlobalScraper(BaseScraper):
     async def scrape(self) -> list[ScrapedRawDocument]:
         """
         Scrapes concurrent feeds across official CNBC Markets, Tech/NASDAQ, Economy/Fed, and Investing.
-        Deduplicates by title and persists to backend/cache/cnbc_global_history.jsonl.
+        Deduplicates by title and persists to backend/cache/cnbc_us_history.jsonl.
         """
         all_docs: list[ScrapedRawDocument] = []
         try:
