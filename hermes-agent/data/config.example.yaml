@@ -1,0 +1,10 @@
+# Hermes Agent Example Configuration Template
+model: gemini-3.8-flash
+
+fallback_model:
+  provider: custom
+  base_url: https://api.groq.com/openai/v1
+  key_env: GROQ_API_KEY
+  api_key: ""
+  model: llama-3.3-70b-versatile
+

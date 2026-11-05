@@ -1,0 +1,37 @@
+{
+  "provider": "gemini",
+  "model": "gemini-3.8-flash",
+  "reasoning_effort": "low",
+  "fallback_model": {
+    "provider": "custom",
+    "base_url": "https://api.groq.com/openai/v1",
+    "key_env": "GROQ_API_KEY",
+    "api_key": "",
+    "model": "llama-3.3-70b-versatile"
+  },
+  "auxiliary": {
+    "title_generation": {
+      "enabled": false
+    }
+  },
+  "max_iterations": 150,
+  "tool_progress": "all",
+  "compression_threshold": 0.50,
+  "dashboard": {
+    "enabled": true,
+    "host": "0.0.0.0",
+    "port": 9119,
+    "basic_auth": {
+      "username": "admin",
+      "password_hash": ""
+    }
+  },
+  "api_server": {
+    "enabled": true,
+    "host": "0.0.0.0",
+    "port": 8642,
+    "key": "",
+    "cors_origins": ["*"]
+  }
+}
+

@@ -104,10 +104,10 @@ redis_data/
 waha_data/
 waha_sessions/
 
-# Hermes Agent Data Isolation (Only track configs, soul, skills, and .gitkeep)
+# Hermes Agent Data Isolation (Only track example configs, soul, skills, and .gitkeep)
 hermes-agent/data/*
-!hermes-agent/data/config.json
-!hermes-agent/data/config.yaml
+!hermes-agent/data/config.example.json
+!hermes-agent/data/config.example.yaml
 !hermes-agent/data/SOUL.md
 !hermes-agent/data/skills/
 !hermes-agent/data/.gitkeep

@@ -6,7 +6,7 @@
     "provider": "custom",
     "base_url": "https://api.groq.com/openai/v1",
     "key_env": "GROQ_API_KEY",
-    "api_key": "gsk_REDACTED_GROQ_API_KEY",
+    "api_key": "",
     "model": "llama-3.3-70b-versatile"
   },
   "auxiliary": {
