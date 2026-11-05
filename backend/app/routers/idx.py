@@ -1,4 +1,6 @@
 from fastapi import APIRouter, HTTPException, Query, status
+from typing import Optional, Dict, Any
+
 from app.schemas.sector_schema import (
     SectorRecommendationsResponse,
     SectorDetailResponse,
@@ -85,9 +87,9 @@ async def get_idx_stock_all_in_one(ticker: str):
 )
 async def get_idx_stock_forensics(
     ticker: str,
-    engine: str | None = Query(
+    engine: Optional[str] = Query(
         default=None,
-        description="Analysis engine: 'hermes' (deep cognitive dossier) or 'langgraph' (fast quantitative)"
+        description="Analysis engine: 'hermes' (deep cognitive dossier) or 'langgraph' (fast quantitative)",
     ),
 ):
     """
@@ -108,21 +110,22 @@ async def get_idx_stock_forensics(
         )
 
 
-
 @router.get(
     "/stocks",
-    summary="Search IDX stocks multi-criteria, conglomerates view, or stats",
+    summary="Search IDX stocks multi-criteria, sector filtering, conglomerates, or stats",
     status_code=status.HTTP_200_OK,
 )
 async def search_idx_stocks(
-    q: str | None = Query(default=None, description="Search keyword (ticker, company name, or PSP)"),
-    view: str | None = Query(default=None, description="Alternative view: 'stats' for market statistics or 'conglomerates' for conglomerate group trees"),
+    q: Optional[str] = Query(default=None, description="Search keyword (ticker, company name, or PSP)"),
+    sector: Optional[str] = Query(default=None, description="Filter by sector (e.g. Financials, Energy, Basic Materials)"),
+    view: Optional[str] = Query(default=None, description="Alternative view: 'stats' or 'conglomerates'"),
     limit: int = Query(default=20, ge=1, le=100, description="Max results to return"),
 ):
     """
-    Unified search endpoint over 955 official BEI stocks, conglomerate groups, and market statistics.
+    Unified search endpoint over 955 official BEI stocks, sector filtering, and market statistics.
+    Symmetrically harmonized with US search endpoint.
     """
-    return await idx_stock_service.search_stocks(query=q, view=view, limit=limit)
+    return await idx_stock_service.search_stocks(query=q, sector=sector, view=view, limit=limit)
 
 
 @router.get(
@@ -151,6 +154,86 @@ async def suggest_idx_stocks(
     }
 
 
+# =====================================================================
+# 3. 👑 KONGLOMERASI & STRUKTUR KEPEMILIKAN
+# =====================================================================
+
+@router.get(
+    "/conglomerates",
+    summary="Get Top 200 Indonesian Conglomerates & Business Groups",
+    status_code=status.HTTP_200_OK,
+)
+async def get_idx_conglomerates():
+    """
+    Returns structured list of Top 200 Indonesian Conglomerates and their constituent BEI tickers.
+    Symmetrically mirrors the US /conglomerates endpoint.
+    """
+    return await idx_stock_service.get_all_conglomerates()
+
+
+@router.get(
+    "/conglomerates/{group_id}",
+    summary="Get detail and constituent tickers of a specific Indonesian conglomerate group",
+    status_code=status.HTTP_200_OK,
+)
+async def get_idx_conglomerate_detail(group_id: str):
+    """
+    Retrieves deep dossier and affiliated issuers for a specific conglomerate group.
+    """
+    detail = await idx_stock_service.get_conglomerate_detail(group_id)
+    if not detail:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Conglomerate group '{group_id}' not found.",
+        )
+    return detail
+
+
+@router.get(
+    "/quote/{ticker}",
+    summary="Get real-time IDX stock quote, company profile, and basic metrics",
+    status_code=status.HTTP_200_OK,
+)
+async def get_idx_stock_quote(ticker: str):
+    """
+    Returns real-time quote, company profile, and basic metrics for target IDX stock.
+    Symmetrically mirrors the US /quote/{ticker} endpoint.
+    """
+    return await idx_stock_service.get_quote(ticker)
+
+
+@router.get(
+    "/dossier/{ticker}",
+    summary="Get BEI Constituent Entity Dossier for RAG Prompt Injection",
+    status_code=status.HTTP_200_OK,
+)
+async def get_idx_emiten_dossier(ticker: str):
+    """
+    Returns official BEI corporate identity, conglomerate ties, and formatted RAG prompt block.
+    Symmetrically mirrors the US /dossier/{ticker} endpoint.
+    """
+    data = await idx_stock_service.get_dossier_detail(ticker)
+    if not data:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Emiten '{ticker}' not found in BEI database",
+        )
+    return data
+
+
+@router.get(
+    "/stocks/{ticker}/insider",
+    summary="Get Beneficial Ownership & Controlling Shareholder (PSP) disclosures for IDX emiten",
+    status_code=status.HTTP_200_OK,
+)
+async def get_idx_stock_insider(ticker: str):
+    """
+    Returns controlling shareholders (PSP), director/commissioner stakes (>5%), and beneficial owners.
+    Symmetrically mirrors the US /stocks/{ticker}/insider endpoint.
+    """
+    return await idx_stock_service.get_insider_trades(ticker)
+
+
 @router.get(
     "/news",
     summary="Get real-time IDX corporate actions & domestic market news feed",
@@ -164,7 +247,7 @@ async def get_idx_news():
 
 
 # =====================================================================
-# 3. ⚡ SCRAPER PIPELINE & ALERTING
+# 4. ⚡ SCRAPER PIPELINE & ALERTING
 # =====================================================================
 
 @router.post(
@@ -200,7 +283,7 @@ async def run_idx_scrapers(broadcast: bool = Query(default=False, description="B
 )
 async def broadcast_idx_report(
     channel: str = Query(default="whatsapp", description="Target platform: 'whatsapp', 'telegram', 'discord', 'website', or 'all'"),
-    target_chat_id: str | None = Query(default=None, description="Optional override WhatsApp Chat ID / target"),
+    target_chat_id: Optional[str] = Query(default=None, description="Optional override WhatsApp Chat ID / target"),
 ):
     """
     Manually triggers formatted alert dispatch to IDX Intel AI broadcast channels.
@@ -227,7 +310,7 @@ async def broadcast_idx_report(
 
 
 # =====================================================================
-# 4. 🏛️ BACKWARDS COMPATIBILITY (Hidden from Swagger /docs)
+# 5. 🏛️ BACKWARDS COMPATIBILITY (Hidden from Swagger /docs)
 # =====================================================================
 
 @router.get("/entities/stats", include_in_schema=False)
@@ -235,7 +318,7 @@ async def get_universe_stats():
     return await emiten_service.get_stats()
 
 @router.get("/entities/conglomerates", include_in_schema=False)
-async def get_conglomerates():
+async def get_conglomerates_legacy():
     return await emiten_service.get_all_conglomerates()
 
 @router.get("/entities/search", include_in_schema=False)
@@ -244,7 +327,7 @@ async def search_emitens(q: str = Query(..., min_length=2), limit: int = Query(d
     return {"query": q, "total_results": len(results), "results": results}
 
 @router.get("/entities/{ticker}", include_in_schema=False)
-async def get_emiten_dossier(ticker: str):
+async def get_emiten_dossier_legacy(ticker: str):
     clean_ticker = ticker.upper().replace("$", "").strip()
     profile = await emiten_service.get_emiten_profile(clean_ticker)
     if not profile:

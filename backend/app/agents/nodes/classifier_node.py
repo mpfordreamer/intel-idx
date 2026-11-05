@@ -72,7 +72,10 @@ def _fallback_keyword_classify(ticker: str, title: str, text: str, is_us: bool =
         )
 
     # 2. Regulatory scrutiny / inspection exclusion (pemeriksaan/penyelidikan bukan akumulasi konglomerat)
-    reg_kws = ["periksa", "pemeriksaan", "penyelidikan", "klarifikasi bursa", "dugaan manipulasi", "sanksi ojk", "jatah ipo", "kasus manipulasi"]
+    reg_kws = [
+        "pemeriksaan kejaksaan", "pemeriksaan kpk", "pemeriksaan polisi", "penyelidikan pidana",
+        "klarifikasi bursa", "dugaan manipulasi", "sanksi ojk", "sanksi bursa", "jatah ipo", "kasus manipulasi"
+    ]
     if any(kw in content_lower for kw in reg_kws) and not any(kw in content_lower for kw in ["crossing pasar negosiasi", "akuisisi", "injeksi aset", "tender offer", "pengambilalihan"]):
         return EventClassificationResult(
             category="IRRELEVANT",
@@ -91,14 +94,20 @@ def _fallback_keyword_classify(ticker: str, title: str, text: str, is_us: bool =
             reasoning="Keyword-based detection of Backdoor Listing / Asset Injection.",
         )
 
-    # 4. Turnaround Story keywords
-    turnaround_kws = ["balik untung", "cetak laba", "laba bersih melonjak", "turnaround", "pembalikan rugi"]
-    if any(kw in content_lower for kw in turnaround_kws):
+    # 4. Fundamental & Financial Report keywords (Laporan Keuangan & Kinerja Positif)
+    fundamental_kws = [
+        "raih pendapatan", "pendapatan naik", "pendapatan melonjak", "kantongi laba",
+        "cetak laba", "laba bersih naik", "laba melonjak", "kinerja keuangan positif",
+        "laba bersih melesat", "balik untung", "torehkan laba", "pertumbuhan laba",
+        "pertumbuhan pendapatan", "turnaround", "pembalikan rugi", "pendapatan tembus",
+        "laba bersih tumbuh", "pendapatan rp", "laba rp"
+    ]
+    if any(kw in content_lower for kw in fundamental_kws):
         return EventClassificationResult(
             category="SURPRISE_FUNDAMENTAL",
             event_nature="TURNAROUND_STORY",
-            confidence_score=0.90,
-            reasoning="Deteksi pembalikan kinerja keuangan fundamental (Turnaround Story).",
+            confidence_score=0.92,
+            reasoning="Deteksi pertumbuhan kinerja keuangan & pendapatan fundamental emiten.",
         )
 
     # 5. Konglo Move keywords (HANYA UNTUK IDX: Top 200 Konglomerat & Smart Money Accumulation)

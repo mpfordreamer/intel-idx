@@ -478,8 +478,10 @@ NON_STOCK_TICKER_BLACKLIST: set[str] = {
     "SAHAM", "EMITEN", "KBLI", "NPWP", "NIB", "PPN", "PPH", "BPJS", "KPK", "DPR",
 
     # 7. Common Indonesian Financial & Market Words (4-Letter All-Caps)
-    "DANA", "LABA", "RUGI", "ARUS", "KURS", "POIN", "SUKU", "PASAR", "BURSA",
-    "AKSI", "MODAL", "EMISI", "CUAN", "DIVI", "NETO", "BRUTO", "UTANG",
+    # NOTE: Genuine listed tickers like CUAN (PT Petrindo Jaya Kreasi Tbk), LABA, POIN, AKSI
+    # are strictly omitted so they can be parsed and dispatched as valid stocks.
+    "DANA", "RUGI", "ARUS", "KURS", "SUKU", "PASAR", "BURSA",
+    "MODAL", "EMISI", "DIVI", "NETO", "BRUTO", "UTANG",
 
     # 8. Generic English Financial Words & Noise
     "INFO", "NEWS", "CORP", "DEAL", "DEALS", "EARNINGS", "BUY", "SELL", "HOLD",
@@ -501,6 +503,14 @@ def extract_idx_ticker_from_text(title: str, text: str = "") -> str:
     combined = f"{title} {text}".strip()
     if not combined:
         return "UNKNOWN"
+
+    # Tier 0: Direct IPO Entity Marker in Title (e.g. "IPO CUAN", "IPO BREN", "IPO PGEO")
+    for block in (title, text):
+        ipo_matches = re.findall(r"\bIPO\s+([A-Za-z]{4})\b", block, flags=re.IGNORECASE)
+        for cand in ipo_matches:
+            cand_upper = cand.upper()
+            if is_official_idx_ticker(cand_upper) and is_valid_single_stock_ticker(cand_upper):
+                return cand_upper
 
     # Tier 1: Highest Priority - Explicit syntactic markers in title, then body
     for block in (title, text):
@@ -531,8 +541,12 @@ def extract_idx_ticker_from_text(title: str, text: str = "") -> str:
 
     # Tier 3: Well-known company / bank alias in headline
     title_upper = title.upper()
+    has_underwriter_broker = bool(re.search(r"\b(?:BRI\s+DANAREKSA|DANAREKSA\s+SEKURITAS|MANDIRI\s+SEKURITAS|BCA\s+SEKURITAS|BNI\s+SEKURITAS|PANIN\s+SEKURITAS)\b", title_upper))
     for alias in sorted(COMMON_COMPANY_ALIASES.keys(), key=len, reverse=True):
         if re.search(rf"\b{re.escape(alias)}\b", title_upper):
+            # Guard against broker/underwriter subsidiaries tagging bank parent stocks
+            if has_underwriter_broker and alias in {"BRI", "BANK BRI", "BCA", "BANK BCA", "MANDIRI", "BANK MANDIRI", "BNI", "BANK BNI", "PANIN", "BANK PANIN"}:
+                continue
             target_ticker = COMMON_COMPANY_ALIASES[alias]
             if is_official_idx_ticker(target_ticker) and is_valid_single_stock_ticker(target_ticker):
                 return target_ticker

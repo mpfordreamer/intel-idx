@@ -7,6 +7,7 @@ from app.routers.idx import router as idx_router
 from app.routers.us import router as us_router
 from app.routers.macro import router as macro_router
 from app.routers.btc import router as btc_router
+from app.routers.crypto import router as crypto_router
 from app.routers.xau import router as xau_router
 from app.routers.waha import router as waha_router
 from app.routers.broadcast import router as broadcast_router
@@ -21,6 +22,7 @@ __all__ = [
     "us_router",
     "macro_router",
     "btc_router",
+    "crypto_router",
     "xau_router",
     "waha_router",
     "broadcast_router",

@@ -1,8 +1,22 @@
-from typing import Any
+from typing import Any, Optional
 from fastapi import APIRouter, HTTPException, Query, status
 from app.schemas.fundamental_schema import XAUUSDFundamentalData
+from app.schemas.council_schema import (
+    EconomicCalendarResponse,
+    CalendarSyncResponse,
+    CouncilArgumentsResponse,
+    WhatIfMatrixRequest,
+    WhatIfMatrixResponse,
+    CouncilDebateRequest,
+    CouncilDebateResponse,
+    SingleNewsVaultRequest,
+    SingleNewsVaultResponse,
+    CascadeDebateRequest,
+    CascadeDebateResponse,
+)
 from app.services.fundamental_service import FundamentalAIService
 from app.services.xau_service import XAUService
+from app.services.trading_council_service import TradingCouncilService
 from app.utils.logger import get_logger
 
 logger = get_logger("routers.xau")
@@ -10,6 +24,7 @@ logger = get_logger("routers.xau")
 router = APIRouter(prefix="/api/v1/xau", tags=["Gold & Precious Metals Intelligence"])
 fundamental_service = FundamentalAIService()
 xau_service = XAUService()
+council_service = TradingCouncilService()
 
 
 # =====================================================================
@@ -117,8 +132,7 @@ async def broadcast_gold_report(
 
 @router.get("/fundamental", include_in_schema=False)
 async def get_gold_fundamental():
-    overview = await fundamental_service.get_global_macro_fundamental()
-    return overview.gold_xauusd
+    return await fundamental_service.get_xau_fundamental()
 
 
 @router.get("/macro-drivers", include_in_schema=False)
@@ -159,3 +173,170 @@ async def get_gold_proxies():
             {"ticker": "$MDKA", "name": "Merdeka Copper Gold"},
         ],
     }
+
+
+# =====================================================================
+# 3. 🏛️ 15 AI SPECIALIST TRADING COUNCIL & GOLD FUNDAMENTAL ANALYSIS
+# =====================================================================
+
+@router.get(
+    "/calendar",
+    response_model=EconomicCalendarResponse,
+    summary="[Kalender Emas] Kalender berita ekonomi 2+ tahun penggerak Spot Gold",
+    status_code=status.HTTP_200_OK,
+)
+async def get_gold_economic_calendar(
+    date_from: Optional[str] = Query(default=None, description="Filter tanggal awal (YYYY-MM-DD)"),
+    date_to: Optional[str] = Query(default=None, description="Filter tanggal akhir (YYYY-MM-DD)"),
+    date_exact: Optional[str] = Query(default=None, description="Filter tanggal tertentu (YYYY-MM-DD)"),
+    country: Optional[str] = Query(default="USD", description="Filter negara ISO (default USD untuk XAU/USD)"),
+    impact: Optional[int] = Query(default=None, ge=1, le=3, description="Filter dampak minimum (1-3)"),
+    category: Optional[str] = Query(default=None, description="Filter kategori"),
+    query: Optional[str] = Query(default=None, description="Pencarian kata kunci"),
+    limit: int = Query(default=60, ge=1, le=300, description="Batas jumlah peristiwa"),
+):
+    """
+    Fungsi/Tujuan:
+    Menampilkan jadwal kalender ekonomi global 2+ tahun lengkap dengan strip mingguan navigator khusus Spot Gold.
+    Untuk data masa lalu: Menggunakan AI prompt cache (<10ms).
+    Untuk data hari ini / mendatang: Dikorelasikan dengan breaking news TradingView secara real-time.
+    """
+    try:
+        return await council_service.get_economic_calendar(
+            date_from=date_from,
+            date_to=date_to,
+            date_exact=date_exact,
+            country=country,
+            impact_min=impact,
+            category=category,
+            query=query,
+            limit=limit,
+        )
+    except Exception as e:
+        logger.error(f"Error fetching gold economic calendar: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.post(
+    "/calendar/sync",
+    response_model=CalendarSyncResponse,
+    summary="[Sinkronisasi Kalender Emas] Trigger sinkronisasi rilis berita emas TradingView ke kalender",
+    status_code=status.HTTP_200_OK,
+)
+async def sync_gold_economic_calendar():
+    """
+    Fungsi/Tujuan:
+    Memicu proses live scraping TradingView dan menyinkronkan data rilis riil ke berkas kalender emas.
+    """
+    try:
+        return await council_service.sync_calendar_events_with_live_data()
+    except Exception as e:
+        logger.error(f"Error executing gold calendar sync: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.get(
+    "/council/arguments",
+    response_model=CouncilArgumentsResponse,
+    summary="[Meja 15 Spesialis] 15 sudut pandang independen dewan trading untuk Spot Gold",
+    status_code=status.HTTP_200_OK,
+)
+async def get_gold_council_arguments(
+    catalyst: str = Query(default="US Non-Farm Payrolls (NFP)", description="Katalis penggerak emas"),
+    event_date: Optional[str] = Query(default=None, description="Tanggal rilis peristiwa (YYYY-MM-DD)"),
+):
+    """
+    Fungsi/Tujuan:
+    Menyajikan analisis independen dari 15 meja spesialis dewan trading dipimpin Grand Master Vance untuk XAU/USD,
+    lengkap dengan tingkat keyakinan (conviction %), target pips, 4 metrik kuantitatif,
+    playbook SMC, dan distribusi konsensus voting dewan (Bullish, Bearish, Neutral).
+    """
+    try:
+        return await council_service.get_council_arguments(catalyst=catalyst, event_date=event_date)
+    except Exception as e:
+        logger.error(f"Error fetching gold council arguments: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.post(
+    "/council/what-if",
+    response_model=WhatIfMatrixResponse,
+    summary="[Matriks What-If Emas] Skenario 3-tier rilis berita untuk pergerakan Pips XAU/USD",
+    status_code=status.HTTP_200_OK,
+)
+async def generate_gold_what_if_matrix(request: WhatIfMatrixRequest):
+    """
+    Fungsi/Tujuan:
+    Menghitung simulasi skenario 3-tier rilis berita ekonomi khusus pasar emas dalam rentang Pips institusional
+    dan playbook Smart Money Concepts (SMC):
+    - Tier 1: Hot Surprise (Tekanan Jual Emas -180 s/d -320 Pips)
+    - Tier 2: In-Line Consensus (Konsolidasi Choppy ±50 s/d ±90 Pips)
+    - Tier 3: Cool Miss (Reli Emas +220 s/d +380 Pips)
+    """
+    try:
+        return council_service.generate_what_if_matrix(request=request)
+    except Exception as e:
+        logger.error(f"Error generating gold what-if matrix: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.post(
+    "/council/debate",
+    response_model=CouncilDebateResponse,
+    summary="[Debat Emas Hermes :8642] Putusan Supreme Vance untuk XAU/USD via Hermes AI",
+    status_code=status.HTTP_200_OK,
+)
+async def conduct_gold_council_debate(request: CouncilDebateRequest):
+    """
+    Fungsi/Tujuan:
+    Menjalankan proses deliberasi mendalam menggunakan Hermes Agent Gateway (:8642) untuk Spot Gold (XAU/USD)
+    dengan persona Grand Master Vance untuk menghasilkan:
+    - Rekomendasi terstruktur (Format: 🎯 Rekomendasi : <NAMA_KELAS_BERSIH>)
+    - Analisis volatilitas 2-fase dalam rentang PIPS (Knee-Jerk 0-15m vs Absorption 15m-4h)
+    - Playbook eksekusi SMC (Order Block, FVG, Judas Swing, Liquidity Sweep)
+    - Zero-crash fallback ke calibrated simulation jika container Hermes sedang sibuk.
+    """
+    try:
+        return await council_service.conduct_debate(request=request)
+    except Exception as e:
+        logger.error(f"Error conducting gold council debate: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.post(
+    "/council/vault/analyze",
+    response_model=SingleNewsVaultResponse,
+    summary="[Vault Parsial Emas] Analisis dampak berita tunggal terhadap harga emas",
+    status_code=status.HTTP_200_OK,
+)
+async def analyze_gold_vault_single(request: SingleNewsVaultRequest):
+    """
+    Fungsi/Tujuan:
+    Menganalisis dampak parsial dari satu berita rilis secara mandiri di news vault
+    sebelum digabungkan ke dalam evaluasi benturan data simultan untuk emas.
+    """
+    try:
+        return council_service.analyze_vault_single(request=request)
+    except Exception as e:
+        logger.error(f"Error analyzing single news in gold vault: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.post(
+    "/council/cascade",
+    response_model=CascadeDebateResponse,
+    summary="[Arbitrase Multi-News Emas] Resolusi konflik rilis multi-berita terhadap XAU/USD via Hermes",
+    status_code=status.HTTP_200_OK,
+)
+async def arbitrate_gold_cascade(request: CascadeDebateRequest):
+    """
+    Fungsi/Tujuan:
+    Menyelesaikan konflik arah dan benturan data ketika 2 hingga 4 berita berdampak tinggi
+    dirilis bersamaan menggunakan hierarki makro emas Grand Master Vance via Hermes Agent Gateway (:8642).
+    """
+    try:
+        return await council_service.arbitrate_cascade(request=request)
+    except Exception as e:
+        logger.error(f"Error arbitrating gold cascade debate: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+

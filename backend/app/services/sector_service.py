@@ -472,7 +472,9 @@ Tanggal: {today_str} | Sesi: Real-Time Market Update
 Alokasikan portofolio secara terukur pada sektor yang mencatatkan rekomendasi BUY dengan conviction tinggi sebagai langkah mitigasi volatilitas IHSG.
 
 ━━━━━━━━━━━━━━━━━━━━
-⚡ _Powered by © Ternak Automation_""".strip()
+⚡ Powered by © Ternak Automation
+
+Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan transaksi mengikat. Do Your Own Research (DYOR).""".strip()
 
     def format_us_wa_message(self, recs: list[SectorRecommendationItem]) -> str:
         """Formats the official US Intel AI (S&P 500, NASDAQ & US ETFs) WhatsApp alert."""
@@ -505,7 +507,9 @@ Tanggal: {today_str} | Sesi: US Market Outlook
 Fokus pada konstituen sektor berfundamental kuat dengan rekomendasi BUY seperti SPY, QQQ, XLK, SMH dan pertahankan diversifikasi terukur.
 
 ━━━━━━━━━━━━━━━━━━━━
-⚡ _Powered by © Ternak Automation_""".strip()
+⚡ Powered by © Ternak Automation
+
+Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan transaksi mengikat. Do Your Own Research (DYOR).""".strip()
 
     def format_sp500_wa_message(self, recs: list[SectorRecommendationItem]) -> str:
         """Alias for backward compatibility."""
@@ -534,6 +538,7 @@ Fokus pada konstituen sektor berfundamental kuat dengan rekomendasi BUY seperti 
             "Aluminium": {"etf": "$DBB", "us_stock": "$AA", "idx": "$INAI", "sector": "Logam Industri & Aluminium"},
             "Gandum": {"etf": "$WEAT", "us_stock": "$ADM", "idx": "$INDF", "sector": "Agrikultur & Pangan"},
             "Jagung": {"etf": "$CORN", "us_stock": "$ADM", "idx": "$CPIN", "sector": "Agrikultur & Pangan"},
+            "CPO": {"etf": "$DBA", "us_stock": "$ADM", "idx": "$AALI", "sector": "Agrikultur & Kelapa Sawit"},
         }
 
         # Dynamically extract the #1 Top Upside Commodity from live_comm_body
@@ -600,7 +605,9 @@ Tanggal: {today_str} | Sesi: {session_name}
 Pantau rilis data tenaga kerja AS, risalah FOMC The Fed, serta rotasi harga energi dan logam industri.
 
 ━━━━━━━━━━━━━━━━━━━━
-⚡ _Powered by © Ternak Automation_""".strip()
+⚡ Powered by © Ternak Automation
+
+Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan transaksi mengikat. Do Your Own Research (DYOR).""".strip()
 
     def format_weekly_sector_radar(
         self,
@@ -653,7 +660,12 @@ Katalis Utama: {top_pick.get('catalyst', 'Minyak Mentah Brent dan Sektor Energi'
 💡 *Catatan Taktis:*
 {tactical_note}
 
-Sumber Data & Berita: {source_url}""".strip()
+Sumber Data & Berita: {source_url}
+
+━━━━━━━━━━━━━━━━━━━━
+⚡ Powered by © Ternak Automation
+
+Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan transaksi mengikat. Do Your Own Research (DYOR).""".strip()
 
     async def generate_weekly_sector_radar(self) -> str:
         """
@@ -692,6 +704,7 @@ Sumber Data & Berita: {source_url}""".strip()
             "Aluminium": {"etf": "$DBB", "us_stock": "$AA", "idx": "$INAI", "catalyst": "Aluminium dan Logam Manufaktur"},
             "Gandum": {"etf": "$WEAT", "us_stock": "$ADM", "idx": "$INDF", "catalyst": "Gandum dan Pangan Konsumer"},
             "Jagung": {"etf": "$CORN", "us_stock": "$ADM", "idx": "$CPIN", "catalyst": "Jagung dan Agrikultur Unggas"},
+            "CPO": {"etf": "$DBA", "us_stock": "$ADM", "idx": "$AALI", "catalyst": "Mandatori Biodiesel B40 & Permintaan Ekspor CPO"},
             "Bitcoin": {"etf": "$IBIT $FBTC", "us_stock": "$MSTR", "idx": "-", "catalyst": "Bitcoin dan Likuiditas Global"},
         }
 
@@ -809,7 +822,7 @@ Sumber Data & Berita: {source_url}""".strip()
         # 3. Dispatch Global Macro & Commodities to Ternak Saham News Group
         ternak_chat_id = settings.BROADCAST_CHAT_ID_TERNAK_NEWS or settings.BROADCAST_CHAT_ID
         if macro_comm_recs and ternak_chat_id:
-            live_body = await self.get_live_commodities_movement_id()
+            live_body = await self.get_live_commodities_movement_id(force_refresh=True)
             ternak_msg = self.format_ternak_news_wa_message(macro_comm_recs, live_comm_body=live_body)
             try:
                 res = await self.waha_client.send_text(ternak_chat_id, ternak_msg)
@@ -844,7 +857,7 @@ Sumber Data & Berita: {source_url}""".strip()
         if not chat_id:
             return False
         recs = [r for r in self.get_latest_recommendations().recommendations if r.category == "commodity"]
-        live_body = await self.get_live_commodities_movement_id()
+        live_body = await self.get_live_commodities_movement_id(force_refresh=True)
         msg = self.format_ternak_news_wa_message(recs, live_comm_body=live_body)
         return await self.waha_client.send_text(chat_id, msg)
 
@@ -953,8 +966,8 @@ Sumber Data & Berita: {source_url}""".strip()
 
         logger.info(f"Generating daily Ternak Saham News ({session_name})...")
 
-        # 1. Fetch live commodity price movements
-        live_body = await self.get_live_commodities_movement_id()
+        # 1. Fetch live commodity price movements with force live scraping
+        live_body = await self.get_live_commodities_movement_id(force_refresh=True)
 
         # 2. Get latest commodity recommendations (uses cached or fallback)
         recs = [r for r in self.get_latest_recommendations().recommendations if r.category == "commodity"]
@@ -1173,7 +1186,13 @@ Sumber Data & Berita: {source_url}""".strip()
                 if r_client:
                     cached = await r_client.get(redis_key)
                     if cached:
-                        return json.loads(cached)
+                        cached_dict = json.loads(cached)
+                        for c_k, c_v in cached_dict.items():
+                            if isinstance(c_v, dict) and "prev_price" not in c_v:
+                                p = float(c_v.get("price", 0.0))
+                                pc = float(c_v.get("pct", 0.0))
+                                c_v["prev_price"] = round(p / (1.0 + pc / 100.0), 2) if (pc != 0 and (1.0 + pc / 100.0) != 0) else p
+                        return cached_dict
             except Exception as e:
                 logger.debug(f"Redis commodities cache read error: {e}")
 
@@ -1183,9 +1202,17 @@ Sumber Data & Berita: {source_url}""".strip()
             try:
                 disk_data = json.loads(LIVE_COMMODITIES_FILE.read_text(encoding="utf-8"))
                 if isinstance(disk_data, dict) and disk_data:
+                    for c_k, c_v in disk_data.items():
+                        if isinstance(c_v, dict) and "prev_price" not in c_v:
+                            p = float(c_v.get("price", 0.0))
+                            pc = float(c_v.get("pct", 0.0))
+                            c_v["prev_price"] = round(p / (1.0 + pc / 100.0), 2) if (pc != 0 and (1.0 + pc / 100.0) != 0) else p
                     results.update(disk_data)
             except Exception:
                 pass
+
+        # Guarantee CPO baseline in USD is always present in results
+        results.setdefault("CPO", {"price": 1047.50, "pct": -0.68})
 
         if not results:
             results = {
@@ -1201,6 +1228,7 @@ Sumber Data & Berita: {source_url}""".strip()
                 "Aluminium": {"price": 2620.0, "pct": -0.30},
                 "Gandum": {"price": 575.25, "pct": -0.20},
                 "Jagung": {"price": 415.50, "pct": -0.15},
+                "CPO": {"price": 1047.50, "pct": -0.68},
                 "Bitcoin": {"price": 71500.0, "pct": 1.80},
             }
 
@@ -1215,6 +1243,7 @@ Sumber Data & Berita: {source_url}""".strip()
             "Aluminium": "ALI=F",
             "Gandum": "ZW=F",
             "Jagung": "ZC=F",
+            "CPO": "FCPO.KL",
             "Bitcoin": "BTC-USD",
         }
 
@@ -1237,7 +1266,7 @@ Sumber Data & Berita: {source_url}""".strip()
                             prev = float(meta.get("chartPreviousClose") or meta.get("previousClose") or price)
                             pct = round(((price - prev) / prev * 100.0), 2) if prev > 0 else 0.0
                             if price > 0:
-                                return name, {"price": price, "pct": pct}
+                                return name, {"price": price, "prev_price": prev, "pct": pct}
                     except Exception as err:
                         logger.debug(f"Yahoo Finance fetch error for {sym}: {err}")
                     return None
@@ -1248,6 +1277,63 @@ Sumber Data & Berita: {source_url}""".strip()
                     if isinstance(r, tuple) and r is not None:
                         name, data = r
                         results[name] = data
+
+                # Query TradingView Commodity Scanner for LME metals & Coal (100% Free Public API)
+                try:
+                    tv_url = "https://scanner.tradingview.com/commodity/scan"
+                    tv_payload = {
+                        "filter": [
+                            {"left": "name", "operation": "in_range", "right": ["TIN", "NI", "COAL", "NCF", "MTF"]}
+                        ],
+                        "symbols": {"query": {"types": []}, "tickers": []},
+                        "columns": ["name", "close", "change", "change_abs", "description"],
+                        "sort": {"sortBy": "name", "sortOrder": "asc"}
+                    }
+                    tv_resp = await client.post(tv_url, json=tv_payload, timeout=5.0)
+                    if tv_resp.status_code == 200:
+                        tv_json = tv_resp.json()
+                        for row in tv_json.get("data", []):
+                            sym = str(row.get("s", "")).upper()
+                            vals = row.get("d", [])
+                            if len(vals) >= 4:
+                                c_price = float(vals[1]) if vals[1] is not None else 0.0
+                                c_pct = float(vals[2]) if vals[2] is not None else 0.0
+                                if c_price > 0:
+                                    if "TIN" in sym:
+                                        results["Timah"] = {"price": c_price, "pct": round(c_pct, 2)}
+                                    elif "NI" in sym and "NICKEL" in str(vals[4]).upper():
+                                        results["Nikel"] = {"price": c_price, "pct": round(c_pct, 2)}
+                                    elif "COAL" in sym or "MTF" in sym or "NCF" in sym:
+                                        results["Batubara"] = {"price": c_price, "pct": round(c_pct, 2)}
+                except Exception as tv_err:
+                    logger.debug(f"TradingView commodity scanner skipped: {tv_err}")
+
+                # Query Trading Economics table for live physical commodity quotes (Secondary Free Fallback)
+                try:
+                    te_url = "https://tradingeconomics.com/commodities"
+                    te_resp = await client.get(te_url, timeout=5.0)
+                    if te_resp.status_code == 200:
+                        from bs4 import BeautifulSoup
+                        soup = BeautifulSoup(te_resp.text, "html.parser")
+                        for tr in soup.find_all("tr"):
+                            line = tr.get_text(" ", strip=True).lower()
+                            tds = tr.find_all("td")
+                            if len(tds) >= 4:
+                                p_text = tds[1].get_text(strip=True).replace(",", "")
+                                pct_text = tds[3].get_text(strip=True).replace("%", "").replace(",", "")
+                                try:
+                                    p_val = float(p_text)
+                                    pct_val = float(pct_text)
+                                    if "tin" in line and "platinum" not in line and "Timah" not in results:
+                                        results["Timah"] = {"price": p_val, "pct": round(pct_val, 2)}
+                                    elif "nickel" in line and "Nikel" not in results:
+                                        results["Nikel"] = {"price": p_val, "pct": round(pct_val, 2)}
+                                    elif "coal" in line and "coking" not in line and "Batubara" not in results:
+                                        results["Batubara"] = {"price": p_val, "pct": round(pct_val, 2)}
+                                except Exception:
+                                    pass
+                except Exception as te_err:
+                    logger.debug(f"Trading Economics scraper skipped: {te_err}")
 
                 # Query Markets Insider for physical metals / coal if available
                 try:
@@ -1265,12 +1351,13 @@ Sumber Data & Berita: {source_url}""".strip()
                                 try:
                                     p_val = float(p_raw)
                                     pct_val = float(pct_raw)
-                                    if "coal" in line_text and "coking" not in line_text:
-                                        results["Batubara"] = {"price": p_val, "pct": round(pct_val, 2)}
-                                    elif "nickel" in line_text:
-                                        results["Nikel"] = {"price": p_val, "pct": round(pct_val, 2)}
-                                    elif "tin" in line_text and "platinum" not in line_text:
-                                        results["Timah"] = {"price": p_val, "pct": round(pct_val, 2)}
+                                    prev_val = round(p_val / (1.0 + pct_val / 100.0), 2) if (1.0 + pct_val / 100.0) != 0 else p_val
+                                    if "coal" in line_text and "coking" not in line_text and "Batubara" not in results:
+                                        results["Batubara"] = {"price": p_val, "prev_price": prev_val, "pct": round(pct_val, 2)}
+                                    elif "nickel" in line_text and "Nikel" not in results:
+                                        results["Nikel"] = {"price": p_val, "prev_price": prev_val, "pct": round(pct_val, 2)}
+                                    elif "tin" in line_text and "platinum" not in line_text and "Timah" not in results:
+                                        results["Timah"] = {"price": p_val, "prev_price": prev_val, "pct": round(pct_val, 2)}
                                 except Exception:
                                     pass
                 except Exception as mi_err:
@@ -1278,12 +1365,25 @@ Sumber Data & Berita: {source_url}""".strip()
         except Exception as e:
             logger.warning(f"Error executing live commodity price scraping: {e}")
 
-        # Update disk cache
+        # Ensure all entries have prev_price
+        for c_k, c_v in results.items():
+            if isinstance(c_v, dict) and "prev_price" not in c_v:
+                p = float(c_v.get("price", 0.0))
+                pc = float(c_v.get("pct", 0.0))
+                c_v["prev_price"] = round(p / (1.0 + pc / 100.0), 2) if (pc != 0 and (1.0 + pc / 100.0) != 0) else p
+
+        # Update disk cache and save daily historical snapshot
         try:
             LIVE_COMMODITIES_FILE.parent.mkdir(parents=True, exist_ok=True)
             LIVE_COMMODITIES_FILE.write_text(json.dumps(results, indent=2), encoding="utf-8")
+
+            today_ymd = datetime.now().strftime("%Y-%m-%d")
+            snapshot_dir = MACRO_CACHE_DIR / "snapshots"
+            snapshot_dir.mkdir(parents=True, exist_ok=True)
+            snapshot_file = snapshot_dir / f"{today_ymd}.json"
+            snapshot_file.write_text(json.dumps(results, indent=2), encoding="utf-8")
         except Exception as e:
-            logger.debug(f"Failed to write disk commodities cache: {e}")
+            logger.debug(f"Failed to write disk commodities cache/snapshot: {e}")
 
         # Update Redis cache (TTL 300 seconds = 5 minutes as required by market refresh policy)
         try:
@@ -1297,6 +1397,38 @@ Sumber Data & Berita: {source_url}""".strip()
         return results
 
     @classmethod
+    def get_previous_daily_snapshot(cls, target_date_str: str | None = None) -> dict[str, dict[str, float]]:
+        """
+        Reads the most recent daily closing snapshot before target_date (searching up to 7 days back).
+        Snapshots are stored in backend/cache/macro/snapshots/{YYYY-MM-DD}.json.
+        """
+        try:
+            snapshot_dir = MACRO_CACHE_DIR / "snapshots"
+            if not snapshot_dir.exists():
+                return {}
+
+            if target_date_str:
+                base_dt = datetime.strptime(target_date_str, "%Y-%m-%d")
+            else:
+                base_dt = datetime.now()
+
+            # Search backwards from yesterday up to 7 days to account for weekends or market holidays
+            for days_back in range(1, 8):
+                prev_date = (base_dt - timedelta(days=days_back)).strftime("%Y-%m-%d")
+                snap_path = snapshot_dir / f"{prev_date}.json"
+                if snap_path.exists():
+                    try:
+                        data = json.loads(snap_path.read_text(encoding="utf-8"))
+                        if isinstance(data, dict) and len(data) >= 5:
+                            logger.info(f"Loaded previous daily macro snapshot from {snap_path.name}")
+                            return data
+                    except Exception as err:
+                        logger.debug(f"Error parsing snapshot {snap_path}: {err}")
+        except Exception as e:
+            logger.debug(f"get_previous_daily_snapshot error: {e}")
+        return {}
+
+    @classmethod
     async def fetch_newcastle_coal_price(cls) -> tuple[float, float]:
         """Backward-compatible helper returning Newcastle Coal (price, pct)."""
         data = await cls.fetch_trading_economics_commodities()
@@ -1304,51 +1436,71 @@ Sumber Data & Berita: {source_url}""".strip()
         return float(coal["price"]), float(coal["pct"])
 
     @classmethod
-    async def get_live_commodities_movement_id(cls) -> str:
+    async def get_live_commodities_movement_id(cls, force_refresh: bool = False) -> str:
         """
-        Fetches live physical prices for expanded global commodities in Indonesian names
-        via Trading Economics (Emas XAU, Perak XAG, Minyak Mentah WTI, Minyak Mentah Brent,
-        Gas Alam, Batubara Newcastle, Nikel, Timah, Tembaga, Aluminium, Gandum, Jagung)
-        and outputs formatted movement with English Title Case momentum labels and Top Gainers / Losers summary.
-        Token-efficient formatting without unnecessary parentheses.
+        Fetches live physical prices for 13 global benchmark commodities in Indonesian names:
+        Emas, Perak, Minyak Mentah WTI, Minyak Mentah Brent, Gas Alam, Batubara, Nikel,
+        Timah, Tembaga, Aluminium, Gandum, Jagung, and CPO.
+        Pure mathematical calculation of changes vs yesterday:
+        - delta = price_now - price_yesterday
+        - pct = (delta / price_yesterday) * 100
+        - Strict 0% format if price is unchanged from yesterday: '(0%)'
+        - Zero if-else ladder: declarative MOMENTUM_TIERS lookup table.
         """
-        te_data = await cls.fetch_trading_economics_commodities()
+        te_data = await cls.fetch_trading_economics_commodities(force_refresh=force_refresh)
+        yesterday_snapshot = cls.get_previous_daily_snapshot()
 
         ordered_names = [
             "Emas", "Perak", "Minyak Mentah WTI", "Minyak Mentah Brent", "Gas Alam",
-            "Batubara", "Nikel", "Timah", "Tembaga", "Aluminium", "Gandum", "Jagung"
+            "Batubara", "Nikel", "Timah", "Tembaga", "Aluminium", "Gandum", "Jagung", "CPO"
+        ]
+
+        MOMENTUM_TIERS = [
+            (1.0, "📈", "Strong Buyer Momentum"),
+            (0.2, "📈", "Moderate Buying Interest"),
+            (-0.2, "↔️", "Consolidation Range"),
+            (-1.0, "📉", "Minor Seller Pressure"),
+            (-float("inf"), "📉", "Sellers In Control"),
         ]
 
         items = []
         parsed_results = []
         for name in ordered_names:
             info = te_data.get(name, {"price": 100.0, "pct": 0.0})
-            price = float(info["price"])
-            pct = float(info["pct"])
+            price_now = float(info.get("price", 0.0))
 
-            if pct > 1.0:
-                emoji = "📈"
-                trend = "Strong Buyer Momentum"
-            elif pct >= 0.2:
-                emoji = "📈"
-                trend = "Moderate Buying Interest"
-            elif pct > -0.2:
-                emoji = "↔️"
-                trend = "Consolidation Range"
-            elif pct >= -1.0:
-                emoji = "📉"
-                trend = "Minor Seller Pressure"
+            # 1. Determine real yesterday price from historical snapshot SSOT if available
+            if name in yesterday_snapshot and float(yesterday_snapshot[name].get("price", 0.0)) > 0:
+                price_yesterday = float(yesterday_snapshot[name]["price"])
+                delta = price_now - price_yesterday
+                pct = round((delta / price_yesterday) * 100.0, 2) if price_yesterday > 0 else 0.0
+            elif "prev_price" in info and float(info["prev_price"]) > 0:
+                price_yesterday = float(info["prev_price"])
+                delta = price_now - price_yesterday
+                pct = round((delta / price_yesterday) * 100.0, 2) if price_yesterday > 0 else 0.0
             else:
-                emoji = "📉"
-                trend = "Sellers In Control"
+                pct = float(info.get("pct", 0.0))
+                price_yesterday = round(price_now / (1.0 + pct / 100.0), 2) if (pct != 0 and (1.0 + pct / 100.0) != 0) else price_now
+                delta = price_now - price_yesterday
 
-            items.append(f"{emoji} {name}: {price:,.2f} USD ({pct:+.2f}%) — {trend}")
-            parsed_results.append({"name": name, "pct": pct})
+            # Strict 0% condition: price unchanged from yesterday (delta == 0) or pct rounds to 0.0%
+            is_zero = (abs(delta) < 0.0001) or (round(pct, 2) == 0.0)
+            if is_zero:
+                pct = 0.0
+
+            pct_str = "0%" if is_zero else f"{pct:+.2f}%"
+            emoji, trend = ("↔️", "Consolidation Range") if is_zero else next(
+                (e, t) for threshold, e, t in MOMENTUM_TIERS if pct >= threshold
+            )
+
+            unit = "USD"
+            items.append(f"{emoji} {name}: {price_now:,.2f} {unit} ({pct_str}) — {trend}")
+            parsed_results.append({"name": name, "pct": pct, "is_zero": is_zero})
 
         # Calculate Top Kenaikan and Top Penurunan with parentheses
         sorted_by_pct = sorted(parsed_results, key=lambda x: x["pct"], reverse=True)
-        top_gainers = [c for c in sorted_by_pct if c["pct"] > 0][:3]
-        top_losers = [c for c in reversed(sorted_by_pct) if c["pct"] < 0][:3]
+        top_gainers = [c for c in sorted_by_pct if c["pct"] > 0 and not c["is_zero"]][:3]
+        top_losers = [c for c in reversed(sorted_by_pct) if c["pct"] < 0 and not c["is_zero"]][:3]
 
         gainers_str = ", ".join([f"{c['name']} ({c['pct']:+.2f}%)" for c in top_gainers]) if top_gainers else "-"
         losers_str = ", ".join([f"{c['name']} ({c['pct']:+.2f}%)" for c in top_losers]) if top_losers else "-"

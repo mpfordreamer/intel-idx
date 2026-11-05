@@ -1,4 +1,6 @@
 import json
+import hashlib
+from pathlib import Path
 from datetime import datetime, timezone, date
 from typing import Any, Literal
 from app.config import get_settings
@@ -23,6 +25,39 @@ from app.utils.db_session import async_session_factory
 from app.repositories.fundamental_repository import FundamentalRepository
 
 logger = get_logger("services.fundamental")
+
+
+def save_fundamental_disk_cache(ticker: str, market: str, data: dict):
+    """
+    Saves full fundamental snapshot to dedicated disk cache directory:
+    - US: backend/cache/us/fundamental/{TICKER}.json
+    - IDX: backend/cache/idx/fundamental/{TICKER}.json
+    - Macro/XAU: backend/cache/macro/fundamental/XAU.json
+    - Crypto/BTC: backend/cache/crypto/fundamental/BTC.json
+    (Note: CPO is strictly excluded from fundamental cache per user instruction)
+    """
+    try:
+        clean_ticker = ticker.upper().replace("$", "").strip()
+        if clean_ticker == "CPO":
+            return
+
+        m = market.upper()
+        if m in ("US", "SP500"):
+            market_dir = "us"
+        elif m in ("CRYPTO", "BTC"):
+            market_dir = "crypto"
+        elif m in ("MACRO", "XAU", "COMMODITY"):
+            market_dir = "macro"
+        else:
+            market_dir = "idx"
+
+        cache_dir = Path(__file__).resolve().parent.parent.parent / "cache" / market_dir / "fundamental"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        file_path = cache_dir / f"{clean_ticker}.json"
+        with open(file_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+    except Exception as e:
+        logger.debug(f"Failed to write disk cache for {market} {ticker}: {e}")
 settings = get_settings()
 
 
@@ -300,6 +335,12 @@ class FundamentalAIService:
         except Exception as dbe:
             logger.warning(f"Failed to persist fundamental snapshot to DB for IDX {clean_ticker}: {dbe}")
 
+        # Save dedicated disk cache
+        save_fundamental_disk_cache(clean_ticker, "IDX", resp.model_dump(mode="json"))
+
+        # Save dedicated disk cache
+        save_fundamental_disk_cache(clean_ticker, "US", resp.model_dump(mode="json"))
+
         # Cache to Redis (TTL 24 hours = 86400s)
         if r_client:
             try:
@@ -505,42 +546,32 @@ class FundamentalAIService:
         return resp
 
     # =====================================================================
-    # 3. 🌐 GLOBAL MARKET & COMMODITIES INTELLIGENCE FUNDAMENTAL SERVICE
+    # 3. 🪙 SPOT GOLD (XAU/USD) & ₿ BITCOIN DEDICATED FUNDAMENTAL SERVICES
     # =====================================================================
 
-    async def get_global_macro_fundamental(
-        self, session_name: str = "Morning Commodity Briefing"
-    ) -> GlobalMacroFundamentalResponse:
+    async def get_xau_fundamental(self) -> XAUUSDFundamentalData:
         """
-        Retrieves comprehensive global macro fundamental intelligence:
-        - Spot Gold (XAU/USD) with real yield, DXY, & central bank demand.
-        - Bitcoin (BTC/USD) with intuitive user-friendly halving cycle phases & ETF inflows.
-        - 12 Physical Commodities benchmark quotes from Trading Economics.
-        - Dual-output format with ready-to-broadcast WhatsApp copy.
+        Retrieves real-time Spot Gold (XAU/USD) fundamental intelligence.
+        Orchestrates 3-tier enterprise architecture:
+        L1 Redis -> L2 PostgreSQL Database SSOT (stock_fundamental_snapshots) -> L3 Disk Cache (backend/cache/macro/fundamental/XAU.json).
         """
-        redis_key = "cache:fundamental:macro:overview"
-
-        # 1. Try Redis Cache (TTL 6 hours)
+        redis_key = "cache:fundamental:macro:XAU"
         r_client = await self._get_redis()
         if r_client:
             try:
                 cached_raw = await r_client.get(redis_key)
                 if cached_raw:
-                    return GlobalMacroFundamentalResponse.model_validate_json(cached_raw)
+                    return XAUUSDFundamentalData.model_validate_json(cached_raw)
             except Exception as e:
-                logger.debug(f"Cache read error for global macro overview: {e}")
+                logger.debug(f"Redis cache check failed for XAU: {e}")
 
-        today_str = datetime.now().strftime("%d %B %Y")
-
-        # 2. Fetch Live Physical Commodities Quotes
+        # 1. Fetch live Gold price from physical benchmark sources
         comm_data = await SectorIntelligenceService.fetch_trading_economics_commodities()
-
-        # Extract Gold (XAU/USD)
-        gold_raw = comm_data.get("Emas", {"price": 2735.50, "pct": 0.45})
+        gold_raw = comm_data.get("Emas", {"price": 3971.70, "pct": 0.05})
         gold_price = float(gold_raw["price"])
         gold_pct = float(gold_raw["pct"])
 
-        # Real Yield 10Y TIPS & DXY Benchmarks
+        # 2. Macro Real Yield, DXY, Central Bank Demand, & AISC Floor Benchmarks
         tips_yield = 1.62
         dxy = 103.20
         cb_demand_tonnes = 42.0
@@ -553,10 +584,28 @@ class FundamentalAIService:
         )
 
         gold_rec: Literal["STRONG BUY AKUMULASI", "BUY", "HOLD WATCH", "AVOID"] = (
-            "STRONG BUY AKUMULASI" if gold_pct > 1.0 and tips_yield < 1.70 else "BUY"
+            "STRONG BUY AKUMULASI" if gold_pct > 1.0 and tips_yield < 1.70 else ("BUY" if gold_pct >= 0 else "HOLD WATCH")
         )
 
-        gold_obj = XAUUSDFundamentalData(
+        current_hash = hashlib.sha256(f"XAU_{gold_price}_{tips_yield}_{dxy}_{gold_rec}".encode()).hexdigest()
+
+        # 3. Smart Change Detection with L2 PostgreSQL Database SSOT
+        try:
+            async with async_session_factory() as session:
+                repo = FundamentalRepository(session)
+                latest_snapshot = await repo.get_latest_snapshot("XAU", "MACRO")
+                if latest_snapshot and latest_snapshot.fundamental_hash == current_hash:
+                    logger.info(f"Fundamental metrics for XAU unchanged (hash={current_hash[:8]}). Reusing cached DB snapshot.")
+                    if r_client:
+                        try:
+                            await r_client.set(redis_key, json.dumps(latest_snapshot.full_response_json), ex=86400)
+                        except Exception as ce:
+                            logger.debug(f"Failed to refresh Redis cache for XAU: {ce}")
+                    return XAUUSDFundamentalData.model_validate(latest_snapshot.full_response_json)
+        except Exception as dbe:
+            logger.warning(f"Error checking DB snapshot for XAU: {dbe}")
+
+        resp = XAUUSDFundamentalData(
             spot_price_usd=gold_price,
             change_24h_pct=gold_pct,
             us_10y_tips_real_yield_pct=tips_yield,
@@ -568,9 +617,75 @@ class FundamentalAIService:
             thesis=gold_thesis,
         )
 
-        # 3. Evaluate Bitcoin ($BTC) Cycle & Institutional Fundamentals
-        btc_price = 94250.00
-        btc_pct = 2.15
+        # 4. Persist to L2 PostgreSQL Database (ACID Transaction)
+        try:
+            async with async_session_factory() as session:
+                async with session.begin():
+                    repo = FundamentalRepository(session)
+                    await repo.save_snapshot(
+                        ticker="XAU",
+                        market="MACRO",
+                        fundamental_hash=current_hash,
+                        price=gold_price,
+                        eps=None,
+                        bvps=None,
+                        pe_ratio=None,
+                        forward_pe=None,
+                        pbv_ratio=None,
+                        peg_ratio=None,
+                        roe_pct=None,
+                        der_ratio=None,
+                        net_margin_pct=None,
+                        fcf=None,
+                        dividend_yield_pct=None,
+                        piotroski_f_score=None,
+                        altman_z_score=None,
+                        altman_zone=None,
+                        fair_value=4100.0,
+                        margin_of_safety_pct=round(((4100.0 - gold_price) / 4100.0) * 100, 2),
+                        recommendation=gold_rec,
+                        full_response_json=resp.model_dump(mode="json"),
+                        formatted_social_text=gold_thesis,
+                        data_source="CME COMEX / LBMA / Yahoo Finance",
+                    )
+        except Exception as dbe:
+            logger.warning(f"Failed to persist snapshot for XAU to DB: {dbe}")
+
+        # 5. Persist to L3 Dedicated Disk Cache: backend/cache/macro/fundamental/XAU.json
+        save_fundamental_disk_cache("XAU", "MACRO", resp.model_dump(mode="json"))
+
+        # 6. Populate L1 Redis Cache
+        if r_client:
+            try:
+                await r_client.set(redis_key, resp.model_dump_json(), ex=86400)
+            except Exception as ce:
+                logger.debug(f"Failed to cache XAU to Redis: {ce}")
+
+        return resp
+
+    async def get_btc_fundamental(self) -> BitcoinFundamentalData:
+        """
+        Retrieves real-time Bitcoin (BTC/USD) fundamental intelligence.
+        Orchestrates 3-tier enterprise architecture:
+        L1 Redis -> L2 PostgreSQL Database SSOT (stock_fundamental_snapshots) -> L3 Disk Cache (backend/cache/crypto/fundamental/BTC.json).
+        """
+        redis_key = "cache:fundamental:crypto:BTC"
+        r_client = await self._get_redis()
+        if r_client:
+            try:
+                cached_raw = await r_client.get(redis_key)
+                if cached_raw:
+                    return BitcoinFundamentalData.model_validate_json(cached_raw)
+            except Exception as e:
+                logger.debug(f"Redis cache check failed for BTC: {e}")
+
+        # 1. Fetch live Bitcoin price
+        comm_data = await SectorIntelligenceService.fetch_trading_economics_commodities()
+        btc_raw = comm_data.get("Bitcoin", {"price": 94250.00, "pct": 2.15})
+        btc_price = float(btc_raw["price"])
+        btc_pct = float(btc_raw["pct"])
+
+        # 2. Evaluate On-Chain & Institutional Multiples
         days_halving, phase_code, phase_label = self.calculator.evaluate_bitcoin_halving_cycle()
         btc_tech = self.calculator.calculate_btc_technical_sr(spot_price=btc_price)
         etf_inflow_7d = 840.0
@@ -587,7 +702,25 @@ class FundamentalAIService:
             "STRONG BUY AKUMULASI" if btc_pct > 0 and etf_inflow_7d > 500 else "BUY"
         )
 
-        btc_obj = BitcoinFundamentalData(
+        current_hash = hashlib.sha256(f"BTC_{btc_price}_{phase_code}_{btc_rec}".encode()).hexdigest()
+
+        # 3. Smart Change Detection with L2 PostgreSQL Database SSOT
+        try:
+            async with async_session_factory() as session:
+                repo = FundamentalRepository(session)
+                latest_snapshot = await repo.get_latest_snapshot("BTC", "CRYPTO")
+                if latest_snapshot and latest_snapshot.fundamental_hash == current_hash:
+                    logger.info(f"Fundamental metrics for BTC unchanged (hash={current_hash[:8]}). Reusing cached DB snapshot.")
+                    if r_client:
+                        try:
+                            await r_client.set(redis_key, json.dumps(latest_snapshot.full_response_json), ex=86400)
+                        except Exception as ce:
+                            logger.debug(f"Failed to refresh Redis cache for BTC: {ce}")
+                    return BitcoinFundamentalData.model_validate(latest_snapshot.full_response_json)
+        except Exception as dbe:
+            logger.warning(f"Error checking DB snapshot for BTC: {dbe}")
+
+        resp = BitcoinFundamentalData(
             spot_price_usd=btc_price,
             change_24h_pct=btc_pct,
             days_since_halving=days_halving,
@@ -601,13 +734,94 @@ class FundamentalAIService:
             technical_pattern=btc_tech,
         )
 
+        # 4. Persist to L2 PostgreSQL Database (ACID Transaction)
+        try:
+            async with async_session_factory() as session:
+                async with session.begin():
+                    repo = FundamentalRepository(session)
+                    await repo.save_snapshot(
+                        ticker="BTC",
+                        market="CRYPTO",
+                        fundamental_hash=current_hash,
+                        price=btc_price,
+                        eps=None,
+                        bvps=None,
+                        pe_ratio=None,
+                        forward_pe=None,
+                        pbv_ratio=None,
+                        peg_ratio=None,
+                        roe_pct=None,
+                        der_ratio=None,
+                        net_margin_pct=None,
+                        fcf=None,
+                        dividend_yield_pct=None,
+                        piotroski_f_score=None,
+                        altman_z_score=None,
+                        altman_zone=None,
+                        fair_value=105000.0,
+                        margin_of_safety_pct=round(((105000.0 - btc_price) / 105000.0) * 100, 2),
+                        recommendation=btc_rec,
+                        full_response_json=resp.model_dump(mode="json"),
+                        formatted_social_text=btc_thesis,
+                        data_source="Binance / CoinGecko / Yahoo Finance",
+                    )
+        except Exception as dbe:
+            logger.warning(f"Failed to persist snapshot for BTC to DB: {dbe}")
+
+        # 5. Persist to L3 Dedicated Disk Cache: backend/cache/crypto/fundamental/BTC.json
+        save_fundamental_disk_cache("BTC", "CRYPTO", resp.model_dump(mode="json"))
+
+        # 6. Populate L1 Redis Cache
+        if r_client:
+            try:
+                await r_client.set(redis_key, resp.model_dump_json(), ex=86400)
+            except Exception as ce:
+                logger.debug(f"Failed to cache BTC to Redis: {ce}")
+
+        return resp
+
+    # =====================================================================
+    # 4. 🌐 GLOBAL MARKET & COMMODITIES INTELLIGENCE FUNDAMENTAL SERVICE
+    # =====================================================================
+
+    async def get_global_macro_fundamental(
+        self, session_name: str = "Morning Commodity Briefing"
+    ) -> GlobalMacroFundamentalResponse:
+        """
+        Retrieves comprehensive global macro fundamental intelligence:
+        - Spot Gold (XAU/USD) with 3-tier persistence architecture.
+        - Bitcoin (BTC/USD) with 3-tier persistence architecture.
+        - 12 Physical Commodities benchmark quotes (including CPO).
+        - Dual-output format with ready-to-broadcast WhatsApp copy.
+        """
+        redis_key = "cache:fundamental:macro:overview"
+
+        # 1. Try Redis Cache (TTL 5 minutes)
+        r_client = await self._get_redis()
+        if r_client:
+            try:
+                cached_raw = await r_client.get(redis_key)
+                if cached_raw:
+                    return GlobalMacroFundamentalResponse.model_validate_json(cached_raw)
+            except Exception as e:
+                logger.debug(f"Cache read error for global macro overview: {e}")
+
+        today_str = datetime.now().strftime("%d %B %Y")
+
+        # 2. Fetch Live Standardized XAU and BTC Fundamentals (with 3-Tier Persistence)
+        gold_obj = await self.get_xau_fundamental()
+        btc_obj = await self.get_btc_fundamental()
+
+        # 3. Fetch Live Physical Commodities Quotes (Including CPO)
+        comm_data = await SectorIntelligenceService.fetch_trading_economics_commodities()
+
         # 4. Top Gainers & Losers from all assets
         ranking = [
-            ("Bitcoin (BTC/USD)", btc_pct),
-            ("Emas (XAU/USD)", gold_pct),
+            ("Bitcoin (BTC/USD)", btc_obj.change_24h_pct),
+            ("Emas (XAU/USD)", gold_obj.change_24h_pct),
         ]
         for c_name, c_val in comm_data.items():
-            if c_name not in ("Emas",):
+            if c_name not in ("Emas", "Bitcoin"):
                 ranking.append((c_name, float(c_val["pct"])))
 
         sorted_ranking = sorted(ranking, key=lambda x: x[1], reverse=True)
@@ -616,46 +830,75 @@ class FundamentalAIService:
 
         ui_hints = UIHints(
             theme_color="#10B981",
-            mos_badge="DISKON_BESAR" if gold_pct > 0 else "HARGA_WAJAR",
+            mos_badge="DISKON_BESAR" if gold_obj.change_24h_pct > 0 else "HARGA_WAJAR",
             financial_health_status="SANGAT_SEHAT",
             gauge_score=88.0,
         )
 
         # 5. Broadcast-Ready WhatsApp / Social Media Copy for Ternak Saham News
+        MOMENTUM_TIERS = [
+            (1.0, "📈", "Strong Buyer Momentum"),
+            (0.2, "📈", "Moderate Buying Interest"),
+            (-0.2, "↔️", "Consolidation Range"),
+            (-1.0, "📉", "Minor Seller Pressure"),
+            (-float("inf"), "📉", "Sellers In Control"),
+        ]
+
         comm_lines = []
-        comm_lines.append(f"📈 Emas (XAU/USD): {gold_price:,.2f} USD ({gold_pct:+.2f}%) — Moderate Buying Interest")
-        comm_lines.append(f"📈 Bitcoin (BTC/USD): {btc_price:,.2f} USD ({btc_pct:+.2f}%) — Strong Buyer Momentum")
-        for c_name, c_val in comm_data.items():
-            if c_name != "Emas":
-                cp = float(c_val["price"])
-                cpct = float(c_val["pct"])
-                emoji = "📈" if cpct >= 0.2 else ("📉" if cpct <= -0.2 else "↔️")
-                trend = "Moderate Buying Interest" if cpct >= 0.2 else ("Minor Seller Pressure" if cpct <= -0.2 else "Consolidation Range")
-                comm_lines.append(f"{emoji} {c_name}: {cp:,.2f} USD ({cpct:+.2f}%) — {trend}")
+        gold_pct = float(gold_obj.change_24h_pct or 0.0)
+        gold_zero = round(gold_pct, 2) == 0.0
+        gold_pct_str = "0%" if gold_zero else f"{gold_pct:+.2f}%"
+        gold_emoji, gold_trend = ("↔️", "Consolidation Range") if gold_zero else next(
+            (e, t) for thresh, e, t in MOMENTUM_TIERS if gold_pct >= thresh
+        )
+        comm_lines.append(f"{gold_emoji} Emas: {gold_obj.spot_price_usd:,.2f} USD ({gold_pct_str}) — {gold_trend}")
+        
+        ordered_comms = [
+            "Perak", "Minyak Mentah WTI", "Minyak Mentah Brent", "Gas Alam",
+            "Batubara", "Nikel", "Timah", "Tembaga", "Aluminium", "Gandum", "Jagung", "CPO"
+        ]
+        for c_name in ordered_comms:
+            c_val = comm_data.get(c_name)
+            if c_val:
+                cp = float(c_val.get("price", 0.0))
+                cpct = float(c_val.get("pct", 0.0))
+                c_zero = round(cpct, 2) == 0.0
+                c_pct_str = "0%" if c_zero else f"{cpct:+.2f}%"
+                c_emoji, c_trend = ("↔️", "Consolidation Range") if c_zero else next(
+                    (e, t) for thresh, e, t in MOMENTUM_TIERS if cpct >= thresh
+                )
+
+                unit = "USD"
+                label = c_name
+                comm_lines.append(f"{c_emoji} {label}: {cp:,.2f} {unit} ({c_pct_str}) — {c_trend}")
 
         formatted_social = (
-            f"📈 [TERNAK SAHAM NEWS — GLOBAL MACRO, EMAS & BITCOIN] 🌐\n"
+            f"📈 [GLOBAL MACRO & COMMODITIES INTELLIGENCE] 🌐\n"
             f"Tanggal: {today_str} | Sesi: {session_name}\n"
             f"------------------------------------------------\n\n"
-            f"🛢 LIVE PERGERAKAN HARGA KOMODITAS & MAKRO DUNIA:\n"
-            f"{chr(10).join(comm_lines[:8])}\n\n"
+            f"🏛️ GLOBAL MACRO, INFLASI & THE FED:\n"
+            f"* Kebijakan The Fed & Suku Bunga: Arah moneter The Fed menjaga yield Treasury 10-tahun stabil di tengah evaluasi data inflasi terbaru.\n"
+            f"* DXY & Geopolitik: Indeks Dolar AS DXY ({gold_obj.dxy_dollar_index}) bertahan di area konsolidasi seiring respon pasar terhadap dinamika perdagangan global.\n\n"
+            f"🛢️ LIVE PERGERAKAN HARGA KOMODITAS DUNIA:\n"
+            f"{chr(10).join(comm_lines)}\n\n"
             f"🏛️ BEDAH FUNDAMENTAL MAKRO:\n"
             f"1. 🟡 EMAS FISIK (XAU/USD):\n"
-            f"   • US 10Y TIPS Real Yield: {tips_yield}% 🟢 (Katalis Positif Emas)\n"
-            f"   • DXY Dollar Index: {dxy:0.2f} (Tekanan Dolar Melemah)\n"
-            f"   • Cadangan Emas Bank Sentral: Bersih Tambah {cb_demand_tonnes:0.0f} Ton\n"
-            f"   • Biaya Produksi Tambang (AISC Floor): ${aisc_floor:0.0f}/oz\n"
-            f"   🎯 Rekomendasi : {gold_rec}\n\n"
+            f"   • US 10Y TIPS Real Yield: {gold_obj.us_10y_tips_real_yield_pct}% 🟢 (Katalis Positif Emas)\n"
+            f"   • DXY Dollar Index: {gold_obj.dxy_dollar_index:0.2f} (Tekanan Dolar Terkendali)\n"
+            f"   • Cadangan Emas Bank Sentral: Net Pembelian {gold_obj.central_bank_net_accumulation_tonnes:0.0f} Ton\n"
+            f"   • Biaya Produksi Tambang (AISC Floor): ${gold_obj.aisc_mining_floor_usd:0.0f}/oz\n"
+            f"   🎯 Rekomendasi : {gold_obj.recommendation}\n\n"
             f"2. 🟠 BITCOIN (BTC/USD):\n"
-            f"   • Status Siklus: {phase_label}\n"
-            f"   • Hari Pasca-Halving: Hari ke-{days_halving} (Siklus 4 Tahunan)\n"
-            f"   • Aliran Dana ETF Spot 7 Hari: +${etf_inflow_7d:,.0f} Juta USD 🟢\n"
-            f"   • S/R Kunci (SMC): S1 ${btc_tech.support_levels[0]:,.0f} | R1 ${btc_tech.resistance_levels[0]:,.0f}\n"
-            f"   • Struktur & Pola: {btc_tech.current_pattern}\n"
-            f"   🎯 Rekomendasi : {btc_rec}\n\n"
+            f"   • Status Siklus: {btc_obj.halving_phase_label}\n"
+            f"   • Hari Pasca-Halving: Hari ke-{btc_obj.days_since_halving} (Siklus 4 Tahunan)\n"
+            f"   • Aliran Dana ETF Spot 7 Hari: +${btc_obj.etf_net_inflow_7d_usd_million:,.0f} Juta USD 🟢\n"
+            f"   • Struktur & Pola SMC: {btc_obj.technical_pattern.current_pattern if btc_obj.technical_pattern else 'Consolidation Structure'}\n"
+            f"   🎯 Rekomendasi : {btc_obj.recommendation}\n\n"
             f"🔥 Top Kenaikan: {', '.join(top_gainers) if top_gainers else '-'}\n"
             f"🔻 Top Penurunan: {', '.join(top_losers) if top_losers else '-'}\n\n"
-            f"⚠️ Data berbasis harga pasar fisik & laporan resmi — bukan ajakan finansial."
+            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"⚡ Powered by © Ternak Automation\n\n"
+            f"Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan transaksi mengikat. Do Your Own Research (DYOR)."
         ).strip()
 
         resp = GlobalMacroFundamentalResponse(

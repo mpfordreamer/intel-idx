@@ -190,10 +190,17 @@ def _raw_fallback_recommendation(
     )
 
     avoid_keywords = [
-        "gagal bayar", "wanprestasi", "sita", "pailit", "pkpu", "sanksi",
-        "manipulasi harga", "manipulasi saham", "tindak pidana", "periksa",
-        "pemeriksaan", "penyelidikan", "dugaan", "jatah ipo", "kasus manipulasi"
+        "gagal bayar", "wanprestasi", "sita aset", "pailit", "pkpu", "sanksi bursa", "sanksi ojk",
+        "manipulasi harga", "manipulasi saham", "tindak pidana", "pemeriksaan kejaksaan",
+        "pemeriksaan kpk", "pemeriksaan polisi", "penyelidikan pidana", "dugaan manipulasi", "kasus manipulasi"
     ]
+    revenue_keywords = [
+        "raih pendapatan", "pendapatan naik", "pendapatan melonjak", "cetak laba",
+        "laba bersih naik", "laba melonjak", "kinerja keuangan positif", "pendapatan bertumbuh",
+        "kantongi laba", "laba bersih melesat", "torehkan laba", "pertumbuhan laba", "pertumbuhan pendapatan",
+        "pendapatan tembus", "laba bersih tumbuh", "pendapatan rp", "laba rp"
+    ]
+    is_revenue_positive = any(kw in content_lower for kw in revenue_keywords)
     transaction_keywords = [
         "crossing", "akuisisi", "takeover", "tender offer", "standby buyer",
         "pembelian saham", "rights issue", "injeksi aset", "penambahan modal",
@@ -201,6 +208,9 @@ def _raw_fallback_recommendation(
     ]
 
     is_avoid = any(w in content_lower for w in avoid_keywords)
+    # Fundamental Protection: Positive earnings & revenue growth reports must NOT trigger AVOID on routine audit terms
+    if is_revenue_positive and not any(k in content_lower for k in ["gagal bayar", "wanprestasi", "pailit", "pkpu", "sanksi bursa", "sanksi ojk"]):
+        is_avoid = False
     has_real_transaction = any(tk in content_lower for tk in transaction_keywords)
 
     if is_avoid:
@@ -224,6 +234,13 @@ def _raw_fallback_recommendation(
             f"Masuknya smart money dan dukungan kelompok usaha besar menjadi sinyal positif penguatan ekosistem perseroan."
         )
         action_plan = "Lakukan akumulasi bertahap di area konsolidasi harga didukung oleh kehadiran smart money."
+    elif category == "SURPRISE_FUNDAMENTAL" or is_revenue_positive:
+        rec_class = "BUY"
+        dynamic_narrative = (
+            f"Pertumbuhan pendapatan dan penguatan fundamental operasional ${ticker.upper() if ticker else 'EMITEN'} "
+            f"mempertegas tren perbaikan kinerja perseroan, memberikan bantalan valuasi yang lebih menarik bagi investor institusi."
+        )
+        action_plan = "Manfaatkan momentum perbaikan kinerja fundamental perseroan untuk akumulasi bertahap dengan horizon investasi menengah-panjang."
     elif has_real_transaction:
         if is_price_weakness(title=title, text=text):
             rec_class = "ACCUMULATE_ON_WEAKNESS"

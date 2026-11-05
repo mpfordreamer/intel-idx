@@ -103,7 +103,9 @@ class XAUService:
             f"• $BRMS: Pertumbuhan produksi emas Grup Salim/Bakrie\n"
             f"• $MDKA: Potensi jumbo deposit Proyek Pani\n\n"
             f"💡 *Tesis AI:* {thesis}\n\n"
-            f"⚠️ *Disclaimer:* Analisis data objektif pasar komoditas. Bukan ajakan transaksi."
+            f"━━━━━━━━━━━━━━━━━━━━\n"
+            f"⚡ _Powered by © Ternak Automation_\n\n"
+            f"_Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan transaksi mengikat. Do Your Own Research (DYOR)._"
         ).strip()
 
         return {
@@ -130,7 +132,7 @@ class XAUService:
     async def get_news(self) -> Dict[str, Any]:
         """
         Returns real-time Gold and precious metals news headlines.
-        Loads from dedicated GoldNewsScraper cache (cache/xau/) or fetches live.
+        Loads from dedicated GoldNewsScraper cache (cache/macro/) or fetches live.
         Guarantees zero cross-contamination with domestic/Indonesian news.
         """
         from app.scrapers.gold_news_scraper import GoldNewsScraper

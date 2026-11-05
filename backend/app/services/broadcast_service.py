@@ -33,9 +33,260 @@ class BroadcastService:
 
     # In-memory storage for website broadcast feed items (recent 100)
     _WEBSITE_FEED_STORE: List[BroadcastWebsiteFeedItem] = []
+    _CHANNELS_CONFIG_CACHE: Optional[Dict[str, Dict[str, Any]]] = None
 
     def __init__(self):
         self.waha_client = WAHAClient()
+
+    # =========================================================================
+    # 0. DYNAMIC MULTICHANNEL ROUTING REGISTRY PERSISTENCE & RESOLUTION
+    # =========================================================================
+
+    @staticmethod
+    def _normalize_targets(val: Any) -> List[str]:
+        """Normalizes single string, comma-separated string, or list into clean List[str]."""
+        if not val:
+            return []
+        if isinstance(val, list):
+            res = []
+            for item in val:
+                if isinstance(item, str):
+                    for sub in item.split(","):
+                        s = sub.strip()
+                        if s and s not in res:
+                            res.append(s)
+            return res
+        if isinstance(val, str):
+            res = []
+            for sub in val.split(","):
+                s = sub.strip()
+                if s and s not in res:
+                    res.append(s)
+            return res
+        return []
+
+    async def get_active_channels_config(self) -> Dict[str, Dict[str, Any]]:
+        """
+        Retrieves the active multi-channel routing registry mapping:
+        category -> platform -> list of targets.
+        Priority:
+        1. In-memory cache (_CHANNELS_CONFIG_CACHE)
+        2. Redis key 'config:broadcast_channels'
+        3. Local file 'backend/cache/broadcast_channels.json'
+        4. Environment variable settings.BROADCAST_CHANNELS_CONFIG
+        5. Default fallback configuration from environment variables
+        """
+        if self._CHANNELS_CONFIG_CACHE is not None:
+            return self._CHANNELS_CONFIG_CACHE
+
+        # 1. Try Redis
+        try:
+            r = await get_redis_client()
+            if r:
+                raw_redis = await r.get("config:broadcast_channels")
+                if raw_redis:
+                    data = json.loads(raw_redis)
+                    if isinstance(data, dict):
+                        self._CHANNELS_CONFIG_CACHE = data
+                        return data
+        except Exception as e:
+            logger.debug(f"Failed to read channels config from Redis: {e}")
+
+        # 2. Try Local File
+        from pathlib import Path
+        cache_file = Path("backend/cache/broadcast_channels.json")
+        if cache_file.exists():
+            try:
+                data = json.loads(cache_file.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    self._CHANNELS_CONFIG_CACHE = data
+                    return data
+            except Exception as e:
+                logger.debug(f"Failed to read broadcast_channels.json: {e}")
+
+        # 3. Try settings.BROADCAST_CHANNELS_CONFIG
+        raw_env = getattr(settings, "BROADCAST_CHANNELS_CONFIG", None)
+        if raw_env and raw_env.strip():
+            try:
+                data = json.loads(raw_env.strip())
+                if isinstance(data, dict):
+                    self._CHANNELS_CONFIG_CACHE = data
+                    return data
+            except Exception as e:
+                logger.warning(f"Failed to parse BROADCAST_CHANNELS_CONFIG from env: {e}")
+
+        # 4. Default Seed Configuration from environment variables
+        default_config: Dict[str, Dict[str, Any]] = {
+            "idx": {
+                "whatsapp": [settings.BROADCAST_CHAT_ID] if settings.BROADCAST_CHAT_ID else [],
+                "telegram": [settings.TELEGRAM_CHAT_ID_IDX] if settings.TELEGRAM_CHAT_ID_IDX else [],
+                "discord": [settings.DISCORD_WEBHOOK_URL_IDX] if settings.DISCORD_WEBHOOK_URL_IDX else [],
+            },
+            "us": {
+                "whatsapp": [settings.BROADCAST_CHAT_ID_SP500] if settings.BROADCAST_CHAT_ID_SP500 else [],
+                "telegram": [settings.TELEGRAM_CHAT_ID_US] if settings.TELEGRAM_CHAT_ID_US else [],
+                "discord": [settings.DISCORD_WEBHOOK_URL_US] if settings.DISCORD_WEBHOOK_URL_US else [],
+            },
+            "macro": {
+                "whatsapp": [settings.BROADCAST_CHAT_ID_TERNAK_NEWS] if settings.BROADCAST_CHAT_ID_TERNAK_NEWS else [],
+                "telegram": [settings.TELEGRAM_CHAT_ID_MACRO] if settings.TELEGRAM_CHAT_ID_MACRO else [],
+                "discord": [settings.DISCORD_WEBHOOK_URL_MACRO] if settings.DISCORD_WEBHOOK_URL_MACRO else [],
+            },
+            "crypto": {
+                "whatsapp": [settings.BROADCAST_CHAT_ID_CRYPTO] if getattr(settings, "BROADCAST_CHAT_ID_CRYPTO", None) else [],
+                "telegram": [getattr(settings, "TELEGRAM_CHAT_ID_CRYPTO", None)] if getattr(settings, "TELEGRAM_CHAT_ID_CRYPTO", None) else [],
+                "discord": [getattr(settings, "DISCORD_WEBHOOK_URL_CRYPTO", None)] if getattr(settings, "DISCORD_WEBHOOK_URL_CRYPTO", None) else [],
+            },
+            "xau": {
+                "whatsapp": [getattr(settings, "BROADCAST_CHAT_ID_XAU", None)] if getattr(settings, "BROADCAST_CHAT_ID_XAU", None) else [],
+                "telegram": [getattr(settings, "TELEGRAM_CHAT_ID_GOLD", None)] if getattr(settings, "TELEGRAM_CHAT_ID_GOLD", None) else [],
+                "discord": [getattr(settings, "DISCORD_WEBHOOK_URL_GOLD", None)] if getattr(settings, "DISCORD_WEBHOOK_URL_GOLD", None) else [],
+            },
+            "commodity": {
+                "whatsapp": [getattr(settings, "BROADCAST_CHAT_ID_COMMODITY", None)] if getattr(settings, "BROADCAST_CHAT_ID_COMMODITY", None) else [],
+                "telegram": [getattr(settings, "TELEGRAM_CHAT_ID_MACRO", None)] if getattr(settings, "TELEGRAM_CHAT_ID_MACRO", None) else [],
+                "discord": [getattr(settings, "DISCORD_WEBHOOK_URL_MACRO", None)] if getattr(settings, "DISCORD_WEBHOOK_URL_MACRO", None) else [],
+            },
+        }
+        self._CHANNELS_CONFIG_CACHE = default_config
+        return default_config
+
+    async def save_channels_config(self, new_config: Dict[str, Dict[str, Any]]) -> bool:
+        """
+        Updates and persists the channels config in-memory, to Redis, and to disk.
+        """
+        cleaned: Dict[str, Dict[str, Any]] = {}
+        for cat, plat_map in new_config.items():
+            if not isinstance(plat_map, dict):
+                continue
+            cat_clean = cat.lower().strip()
+            cleaned[cat_clean] = {}
+            for plat, val in plat_map.items():
+                plat_clean = plat.lower().strip()
+                targets = self._normalize_targets(val)
+                cleaned[cat_clean][plat_clean] = targets
+
+        self._CHANNELS_CONFIG_CACHE = cleaned
+
+        # Persist to Redis
+        try:
+            r = await get_redis_client()
+            if r:
+                await r.set("config:broadcast_channels", json.dumps(cleaned))
+        except Exception as e:
+            logger.warning(f"Failed to persist channels config to Redis: {e}")
+
+        # Persist to disk
+        try:
+            from pathlib import Path
+            cache_dir = Path("backend/cache")
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            cache_file = cache_dir / "broadcast_channels.json"
+            cache_file.write_text(json.dumps(cleaned, indent=2), encoding="utf-8")
+        except Exception as e:
+            logger.warning(f"Failed to persist channels config to disk: {e}")
+
+        logger.info(f"Updated dynamic multichannel routing config: {list(cleaned.keys())}")
+        return True
+
+    async def _resolve_targets(
+        self,
+        platform: str,
+        category: str,
+        explicit_override: Optional[Any] = None,
+    ) -> List[str]:
+        """
+        Resolves multi-targets for a platform ('whatsapp', 'telegram', 'discord') and category:
+        1. If explicit_override is provided, returns normalized explicit_override.
+        2. Checks get_active_channels_config().
+        3. If not found or empty, checks legacy environment variables.
+        4. Category isolation rule: if category is specialized (crypto, xau, commodity, custom)
+           and no target is configured, returns [] (safe skip - ZERO leakage).
+        """
+        if explicit_override:
+            normalized = self._normalize_targets(explicit_override)
+            if normalized:
+                return normalized
+
+        cat_lower = category.lower().strip()
+        config = await self.get_active_channels_config()
+
+        alias_map = {
+            "btc": "crypto",
+            "whale": "crypto",
+            "whale_signal": "crypto",
+            "screener": "crypto",
+            "crypto_screener": "crypto",
+            "crypto_signal": "crypto",
+            "commodities": "commodity",
+            "macro_commodity": "commodity",
+            "gold": "xau",
+        }
+        canonical_cat = alias_map.get(cat_lower, cat_lower)
+
+        # Check in dynamic config
+        if canonical_cat in config and platform in config[canonical_cat]:
+            targets = self._normalize_targets(config[canonical_cat][platform])
+            if targets:
+                return targets
+
+        # Fallback to legacy environment variables
+        if platform == "whatsapp":
+            if canonical_cat == "crypto":
+                val = getattr(settings, "BROADCAST_CHAT_ID_CRYPTO", None)
+                return [val] if val else []
+            elif canonical_cat == "xau":
+                val = getattr(settings, "BROADCAST_CHAT_ID_XAU", None)
+                return [val] if val else []
+            elif canonical_cat == "commodity":
+                val = getattr(settings, "BROADCAST_CHAT_ID_COMMODITY", None)
+                return [val] if val else []
+            elif canonical_cat == "us":
+                val = getattr(settings, "BROADCAST_CHAT_ID_SP500", None)
+                return [val] if val else []
+            elif canonical_cat == "macro":
+                val = getattr(settings, "BROADCAST_CHAT_ID_TERNAK_NEWS", None)
+                return [val] if val else []
+            elif canonical_cat == "idx":
+                val = getattr(settings, "BROADCAST_CHAT_ID", None)
+                return [val] if val else []
+            else:
+                return []
+
+        elif platform == "telegram":
+            if canonical_cat == "crypto":
+                val = getattr(settings, "TELEGRAM_CHAT_ID_CRYPTO", None)
+                return [val] if val else []
+            elif canonical_cat == "xau":
+                val = getattr(settings, "TELEGRAM_CHAT_ID_GOLD", None)
+                return [val] if val else []
+            elif canonical_cat == "commodity":
+                val = getattr(settings, "TELEGRAM_CHAT_ID_MACRO", None)
+                return [val] if val else []
+            else:
+                val = getattr(settings, f"TELEGRAM_CHAT_ID_{canonical_cat.upper()}", None) or (
+                    getattr(settings, "TELEGRAM_CHAT_ID_IDX", None) if canonical_cat == "idx" else None
+                )
+                return [val] if val else []
+
+        elif platform == "discord":
+            if canonical_cat == "crypto":
+                val = getattr(settings, "DISCORD_WEBHOOK_URL_CRYPTO", None)
+                return [val] if val else []
+            elif canonical_cat == "xau":
+                val = getattr(settings, "DISCORD_WEBHOOK_URL_GOLD", None)
+                return [val] if val else []
+            elif canonical_cat == "commodity":
+                val = getattr(settings, "DISCORD_WEBHOOK_URL_MACRO", None)
+                return [val] if val else []
+            else:
+                val = getattr(settings, f"DISCORD_WEBHOOK_URL_{canonical_cat.upper()}", None) or (
+                    getattr(settings, "DISCORD_WEBHOOK_URL_IDX", None) if canonical_cat == "idx" else None
+                )
+                return [val] if val else []
+
+        return []
+
 
     @staticmethod
     def _clean_phone_to_chat_id(phone_or_chat: str) -> str:
@@ -71,14 +322,15 @@ class BroadcastService:
         clean_text = re.sub(r"\[TERNAK SAHAM NEWS[^\]]*\]", "[GLOBAL MACRO & COMMODITIES INTELLIGENCE]", text, flags=re.I)
         clean_text = re.sub(r"Ternak Saham News\s*—\s*", "", clean_text, flags=re.I)
 
-        if "Powered by" in clean_text:
+        if "Ternak Automation" in clean_text:
             return clean_text
 
         divider = "━━━━━━━━━━━━━━━━━━━━"
+        disclaimer = "_Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan transaksi mengikat. Do Your Own Research (DYOR)._"
         if platform == "discord":
-            footer = f"{divider}\n⚡ *Powered by © Ternak Automation*"
+            footer = f"{divider}\n⚡ *Powered by © Ternak Automation*\n\n{disclaimer}"
         else:
-            footer = f"{divider}\n⚡ _Powered by © Ternak Automation_"
+            footer = f"{divider}\n⚡ _Powered by © Ternak Automation_\n\n{disclaimer}"
 
         return f"{clean_text.rstrip()}\n\n{footer}"
 
@@ -121,6 +373,32 @@ class BroadcastService:
             }
             return rec, title, text, metrics
 
+        elif cat_lower in ("crypto_screener", "screener", "whale"):
+            from app.services.crypto_screener_service import CryptoScreenerService
+            rec, title, text, metrics = CryptoScreenerService.format_crypto_screener_broadcast()
+            return rec, title, text, metrics
+
+        elif cat_lower in ("crypto_signal", "signal", "whale_signal"):
+            from app.services.crypto_screener_service import CryptoScreenerService, LIVE_SIGNALS_FEED
+            latest_signal = LIVE_SIGNALS_FEED[0] if LIVE_SIGNALS_FEED else {}
+            rec, title, text, metrics = CryptoScreenerService.format_big_transaction_alert(latest_signal)
+            return rec, title, text, metrics
+
+        elif cat_lower in ("commodity", "commodities", "macro_commodity"):
+            from app.services.sector_service import SectorIntelligenceService
+            sec_svc = SectorIntelligenceService()
+            live_comm_body = await sec_svc.get_live_commodities_movement_id()
+            recs_resp = sec_svc.get_latest_recommendations(category="commodity")
+            text = sec_svc.format_ternak_news_wa_message(
+                recs=recs_resp.recommendations,
+                live_comm_body=live_comm_body,
+                session_name="Daily Commodity Briefing",
+            )
+            rec = "BUY"
+            title = "📈 [GLOBAL MACRO & COMMODITIES INTELLIGENCE] 🌐"
+            metrics = {"commodities_count": 12}
+            return rec, title, text, metrics
+
         elif cat_lower == "macro":
             from app.services.sector_service import SectorIntelligenceService
             sec_svc = SectorIntelligenceService()
@@ -159,74 +437,114 @@ class BroadcastService:
             return rec, title, text, metrics
 
     # =========================================================================
-    # 1. WHATSAPP DISPATCH (WAHA)
+    # 1. WHATSAPP DISPATCH (WAHA) — VECTORIZED MULTI-TARGET
     # =========================================================================
+
+    async def _send_single_whatsapp(self, dest: str, text: str, active_session: str) -> tuple[str, bool, str]:
+        """Dispatches text to a single WhatsApp target via WAHA."""
+        chat_id = self._clean_phone_to_chat_id(dest)
+        try:
+            ok = await self.waha_client.send_text(
+                chat_id=chat_id,
+                text=text,
+                session_id=active_session,
+            )
+            return chat_id, ok, "Delivered via WAHA" if ok else "WAHA sendText returned false"
+        except Exception as e:
+            return chat_id, False, str(e)
 
     async def send_whatsapp(
         self,
         text: str,
-        target: Optional[str] = None,
+        target: Optional[Any] = None,
         category: str = "idx",
     ) -> BroadcastChannelResult:
         """
-        Dispatches formatted alert to WhatsApp via WAHA.
-        Defaults to configured group IDs or DEFAULT_WHATSAPP_PHONE.
+        Dispatches formatted alert to WhatsApp via WAHA with support for multi-targets.
         """
         text = self.append_branding_footer(text, platform="whatsapp")
-        cat_lower = category.lower().strip()
+        dest_targets = await self._resolve_targets("whatsapp", category, explicit_override=target)
+        if not dest_targets:
+            msg = f"WhatsApp broadcast skipped: No destination target configured for category '{category}' (strictly isolated)."
+            logger.info(msg)
+            return BroadcastChannelResult(delivered=False, target=None, detail=msg)
 
-        # Resolve destination chat_id
-        if target:
-            dest_chat_id = self._clean_phone_to_chat_id(target)
-        else:
-            if cat_lower == "us" and settings.BROADCAST_CHAT_ID_SP500:
-                dest_chat_id = settings.BROADCAST_CHAT_ID_SP500
-            elif cat_lower == "macro" and settings.BROADCAST_CHAT_ID_TERNAK_NEWS:
-                dest_chat_id = settings.BROADCAST_CHAT_ID_TERNAK_NEWS
-            elif settings.BROADCAST_CHAT_ID:
-                dest_chat_id = settings.BROADCAST_CHAT_ID
-            else:
-                dest_chat_id = self._clean_phone_to_chat_id(settings.DEFAULT_WHATSAPP_PHONE)
+        active_session = settings.WAHA_SESSION
+        session_status = await self.waha_client.get_session_status(active_session)
+        current_state = session_status.get("state", "UNKNOWN")
+        if current_state == "SCAN_QR_CODE":
+            detail_msg = f"WAHA session '{active_session}' is in state 'SCAN_QR_CODE'. Perangkat belum ditautkan. Scan QR di /api/v1/waha/qr/view"
+            return BroadcastChannelResult(delivered=False, target=", ".join(dest_targets), detail=detail_msg)
 
-        try:
-            active_session = settings.WAHA_SESSION
-            session_status = await self.waha_client.get_session_status(active_session)
-            current_state = session_status.get("state", "UNKNOWN")
+        import asyncio
+        results = await asyncio.gather(
+            *[self._send_single_whatsapp(dest=t, text=text, active_session=active_session) for t in dest_targets],
+            return_exceptions=True,
+        )
 
-            success = await self.waha_client.send_text(
-                chat_id=dest_chat_id,
-                text=text,
-                session_id=active_session,
-            )
-            if success:
-                logger.info(f"WhatsApp alert successfully dispatched to {dest_chat_id}")
-                return BroadcastChannelResult(delivered=True, target=dest_chat_id, detail="Delivered via WAHA")
-            else:
-                if current_state == "SCAN_QR_CODE":
-                    detail_msg = f"WAHA session '{active_session}' is in state 'SCAN_QR_CODE'. Perangkat belum ditautkan. Scan QR di http://localhost:8045/api/v1/waha/qr/view"
-                elif current_state == "WORKING":
-                    detail_msg = "WAHA sendText failed (check recipient number formatting or network connectivity)"
+        delivered_targets: List[str] = []
+        failed_targets: List[str] = []
+        details: List[str] = []
+
+        for item in results:
+            if isinstance(item, tuple):
+                cid, ok, detail = item
+                if ok:
+                    delivered_targets.append(cid)
                 else:
-                    detail_msg = f"WAHA session inactive or starting up (status: {current_state})"
-                return BroadcastChannelResult(
-                    delivered=False, target=dest_chat_id, detail=detail_msg
-                )
-        except Exception as e:
-            logger.error(f"WhatsApp broadcast error: {e}")
-            return BroadcastChannelResult(delivered=False, target=dest_chat_id, detail=str(e))
+                    failed_targets.append(cid)
+                    details.append(f"{cid}: {detail}")
+            elif isinstance(item, Exception):
+                details.append(str(item))
+
+        is_delivered = len(delivered_targets) > 0
+        summary_detail = (
+            f"Delivered to {len(delivered_targets)}/{len(dest_targets)} WhatsApp targets"
+            if is_delivered
+            else f"Failed all targets: {'; '.join(details)}"
+        )
+        return BroadcastChannelResult(
+            delivered=is_delivered,
+            target=", ".join(dest_targets),
+            targets_delivered=delivered_targets,
+            targets_failed=failed_targets,
+            detail=summary_detail,
+        )
 
     # =========================================================================
-    # 2. TELEGRAM DISPATCH (TELEGRAM BOT API)
+    # 2. TELEGRAM DISPATCH (TELEGRAM BOT API) — VECTORIZED MULTI-TARGET
     # =========================================================================
+
+    async def _send_single_telegram(self, client: httpx.AsyncClient, token: str, chat_id: str, text: str) -> tuple[str, bool, str]:
+        """Dispatches message to a single Telegram chat or channel."""
+        telegram_api_url = f"https://api.telegram.org/bot{token}/sendMessage"
+        payload = {
+            "chat_id": chat_id,
+            "text": text,
+            "parse_mode": "Markdown",
+            "disable_web_page_preview": True,
+        }
+        try:
+            res = await client.post(telegram_api_url, json=payload)
+            if res.status_code == 200:
+                return chat_id, True, "Delivered via Telegram"
+            elif res.status_code == 400 and "can't parse" in res.text:
+                payload.pop("parse_mode", None)
+                res_retry = await client.post(telegram_api_url, json=payload)
+                if res_retry.status_code == 200:
+                    return chat_id, True, "Delivered as plain text fallback"
+            return chat_id, False, f"HTTP {res.status_code}: {res.text}"
+        except Exception as e:
+            return chat_id, False, str(e)
 
     async def send_telegram(
         self,
         text: str,
-        chat_id: Optional[str] = None,
+        chat_id: Optional[Any] = None,
         category: str = "idx",
     ) -> BroadcastChannelResult:
         """
-        Dispatches alert to Telegram via official Bot API.
+        Dispatches alert to Telegram via official Bot API with support for multi-targets.
         """
         text = self.append_branding_footer(text, platform="telegram")
         token = settings.TELEGRAM_BOT_TOKEN
@@ -236,100 +554,115 @@ class BroadcastService:
                 delivered=False, target=None, detail="TELEGRAM_BOT_TOKEN not configured in environment"
             )
 
-        cat_lower = category.lower().strip()
-        dest_chat_id = (
-            chat_id
-            or getattr(settings, f"TELEGRAM_CHAT_ID_{cat_lower.upper()}", None)
-            or getattr(settings, "TELEGRAM_CHAT_ID_IDX", None)
-        )
+        dest_targets = await self._resolve_targets("telegram", category, explicit_override=chat_id)
+        if not dest_targets:
+            msg = f"Telegram broadcast skipped: No destination chat ID configured for category '{category}'"
+            logger.debug(msg)
+            return BroadcastChannelResult(delivered=False, target=None, detail=msg)
 
-        if not dest_chat_id:
-            return BroadcastChannelResult(
-                delivered=False, target=None, detail=f"No Telegram chat ID configured for category {category}"
+        import asyncio
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            results = await asyncio.gather(
+                *[self._send_single_telegram(client=client, token=token, chat_id=t, text=text) for t in dest_targets],
+                return_exceptions=True,
             )
 
-        telegram_api_url = f"https://api.telegram.org/bot{token}/sendMessage"
-
-        payload = {
-            "chat_id": dest_chat_id,
-            "text": text,
-            "parse_mode": "Markdown",
-            "disable_web_page_preview": True,
-        }
-
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                res = await client.post(telegram_api_url, json=payload)
-                if res.status_code == 200:
-                    logger.info(f"Telegram alert successfully dispatched to {dest_chat_id}")
-                    return BroadcastChannelResult(delivered=True, target=dest_chat_id, detail="Delivered via Telegram")
+        delivered_targets: List[str] = []
+        failed_targets: List[str] = []
+        details: List[str] = []
+        for item in results:
+            if isinstance(item, tuple):
+                cid, ok, detail = item
+                if ok:
+                    delivered_targets.append(cid)
                 else:
-                    # Retry as plain text if markdown formatting caused 400 error
-                    if res.status_code == 400 and "can't parse" in res.text:
-                        payload.pop("parse_mode", None)
-                        res_retry = await client.post(telegram_api_url, json=payload)
-                        if res_retry.status_code == 200:
-                            return BroadcastChannelResult(
-                                delivered=True, target=dest_chat_id, detail="Delivered as plain text fallback"
-                            )
-                    return BroadcastChannelResult(
-                        delivered=False, target=dest_chat_id, detail=f"HTTP {res.status_code}: {res.text}"
-                    )
-        except Exception as e:
-            logger.error(f"Telegram broadcast error: {e}")
-            return BroadcastChannelResult(delivered=False, target=dest_chat_id, detail=str(e))
+                    failed_targets.append(cid)
+                    details.append(f"{cid}: {detail}")
+            elif isinstance(item, Exception):
+                details.append(str(item))
+
+        is_delivered = len(delivered_targets) > 0
+        summary_detail = (
+            f"Delivered to {len(delivered_targets)}/{len(dest_targets)} Telegram targets"
+            if is_delivered
+            else f"Failed: {'; '.join(details)}"
+        )
+        return BroadcastChannelResult(
+            delivered=is_delivered,
+            target=", ".join(dest_targets),
+            targets_delivered=delivered_targets,
+            targets_failed=failed_targets,
+            detail=summary_detail,
+        )
 
     # =========================================================================
-    # 3. DISCORD DISPATCH (WEBHOOKS)
+    # 3. DISCORD DISPATCH (WEBHOOKS) — VECTORIZED MULTI-TARGET
     # =========================================================================
+
+    async def _send_single_discord(self, client: httpx.AsyncClient, webhook_url: str, text: str) -> tuple[str, bool, str]:
+        """Dispatches message chunks to a single Discord webhook."""
+        discord_text = self._convert_wa_markdown_to_discord(text)
+        chunks = [discord_text[i : i + 1900] for i in range(0, len(discord_text), 1900)] or [discord_text]
+        try:
+            for idx, chunk in enumerate(chunks):
+                payload = {"content": chunk}
+                res = await client.post(webhook_url, json=payload)
+                if res.status_code not in (200, 204):
+                    return webhook_url[:35], False, f"Chunk {idx+1} failed HTTP {res.status_code}"
+            return webhook_url[:35], True, "Delivered via Discord Webhook"
+        except Exception as e:
+            return webhook_url[:35], False, str(e)
 
     async def send_discord(
         self,
         text: str,
-        webhook_url: Optional[str] = None,
+        webhook_url: Optional[Any] = None,
         category: str = "idx",
     ) -> BroadcastChannelResult:
         """
-        Dispatches alert to Discord via Webhook URL.
-        Auto-chunks text if length exceeds Discord 2000 character limit.
+        Dispatches alert to Discord via Webhook URL with support for multi-targets.
         """
         text = self.append_branding_footer(text, platform="discord")
-        cat_lower = category.lower().strip()
-        dest_url = (
-            webhook_url
-            or getattr(settings, f"DISCORD_WEBHOOK_URL_{cat_lower.upper()}", None)
-            or getattr(settings, "DISCORD_WEBHOOK_URL_IDX", None)
-        )
+        dest_targets = await self._resolve_targets("discord", category, explicit_override=webhook_url)
+        if not dest_targets:
+            msg = f"Discord broadcast skipped: No webhook URL configured for category '{category}'"
+            logger.debug(msg)
+            return BroadcastChannelResult(delivered=False, target=None, detail=msg)
 
-        if not dest_url:
-            logger.debug("Discord broadcast skipped: DISCORD_WEBHOOK_URL not configured")
-            return BroadcastChannelResult(
-                delivered=False, target=None, detail="Discord webhook URL not configured in environment"
+        import asyncio
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            results = await asyncio.gather(
+                *[self._send_single_discord(client=client, webhook_url=t, text=text) for t in dest_targets],
+                return_exceptions=True,
             )
 
-        discord_text = self._convert_wa_markdown_to_discord(text)
+        delivered_targets: List[str] = []
+        failed_targets: List[str] = []
+        details: List[str] = []
+        for item in results:
+            if isinstance(item, tuple):
+                url_snippet, ok, detail = item
+                if ok:
+                    delivered_targets.append(url_snippet)
+                else:
+                    failed_targets.append(url_snippet)
+                    details.append(f"{url_snippet}: {detail}")
+            elif isinstance(item, Exception):
+                details.append(str(item))
 
-        # Discord limit is 2000 chars; safe chunk size 1900
-        chunks = [discord_text[i : i + 1900] for i in range(0, len(discord_text), 1900)] or [discord_text]
-
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                for idx, chunk in enumerate(chunks):
-                    payload = {"content": chunk}
-                    res = await client.post(dest_url, json=payload)
-                    if res.status_code not in (200, 204):
-                        return BroadcastChannelResult(
-                            delivered=False,
-                            target=dest_url[:35] + "...",
-                            detail=f"Chunk {idx+1} failed HTTP {res.status_code}: {res.text}",
-                        )
-                logger.info("Discord alert successfully dispatched")
-                return BroadcastChannelResult(
-                    delivered=True, target=dest_url[:35] + "...", detail="Delivered via Discord Webhook"
-                )
-        except Exception as e:
-            logger.error(f"Discord broadcast error: {e}")
-            return BroadcastChannelResult(delivered=False, target=dest_url[:35] + "...", detail=str(e))
+        is_delivered = len(delivered_targets) > 0
+        summary_detail = (
+            f"Delivered to {len(delivered_targets)}/{len(dest_targets)} Discord webhooks"
+            if is_delivered
+            else f"Failed: {'; '.join(details)}"
+        )
+        return BroadcastChannelResult(
+            delivered=is_delivered,
+            target=", ".join(dest_targets),
+            targets_delivered=delivered_targets,
+            targets_failed=failed_targets,
+            detail=summary_detail,
+        )
 
     # =========================================================================
     # 4. WEBSITE FEED DISPATCH (JSON SCHEMA FOR FRONTEND)
@@ -457,7 +790,7 @@ class BroadcastService:
         category: str = "idx",
         channels: Optional[List[str]] = None,
         message: Optional[str] = None,
-        target_overrides: Optional[Dict[str, str]] = None,
+        target_overrides: Optional[Dict[str, Any]] = None,
         title: Optional[str] = None,
         headline_recommendation: Optional[str] = None,
     ) -> BroadcastResponse:

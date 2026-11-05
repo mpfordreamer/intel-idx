@@ -100,6 +100,38 @@ Sering kali investor ritel maupun institusi:
 
 ---
 
+### 2.4 Arsitektur Real-Time Market Streaming Engine (Full Duplex WebSocket v2.3.0) & Client Cache Database
+
+Sistem mengadopsi transport streaming real-time **Full Duplex WebSocket** (`WS /ws/market-stream`) dengan **cadence pembaruan 1 detik** yang didukung basis data cache terisolasi pada sisi klien (IndexedDB).
+
+#### A. Katalog Sumber Data Terbuka (100% Free & Open-Source Data Provenance)
+| Instrumen | Ticker Acuan | Sumber Data Terbuka Primer | Protokol & Endpoint | Status Lisensi / Biaya | Frekuensi Update |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Bitcoin** | `BTC` / `BTCUSDT` | Binance Public Stream & REST API | `wss://stream.binance.com:9443/ws/btcusdt@ticker`<br>`https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT` | **100% Gratis** (Zero Auth / No Key) | 1 Detik / Real-time |
+| **Spot Gold** | `XAU` / `XAUUSD` | Yahoo Finance Rapid v8 Engine | `https://query1.finance.yahoo.com/v8/finance/chart/GC=F?interval=1m&range=1d` | **100% Gratis** (Public Financial Feed) | 1 Detik (Micro-tick loop) |
+| **IHSG BEI** | `IHSG` / `^JKSE` | Yahoo Finance Rapid v8 Engine | `https://query1.finance.yahoo.com/v8/finance/chart/^JKSE?interval=1m&range=1d` | **100% Gratis** (Public Financial Feed) | 1 Detik (Micro-tick loop) |
+| **S&P 500** | `SPX` / `^GSPC` | Yahoo Finance Rapid v8 + Finnhub | `https://query1.finance.yahoo.com/v8/finance/chart/^GSPC?interval=1m&range=1d`<br>`https://finnhub.io/api/v1/quote?symbol=SPY` | **100% Gratis** (Free Community Tier) | 1 Detik (Micro-tick loop) |
+| **Saham BEI** | `BBCA`, `BREN`, dll. | Yahoo Finance Bursa Indonesia | `https://query1.finance.yahoo.com/v8/finance/chart/{TICKER}.JK?interval=5m` | **100% Gratis** (Public Financial Feed) | Sesi jam bursa BEI |
+| **Saham US** | `NVDA`, `AAPL`, dll. | Finnhub API + Yahoo Finance Chart | `https://finnhub.io/api/v1/quote?symbol={TICKER}` | **100% Gratis** (Whitelisted 30 req/s) | 1 Detik / Real-time |
+
+#### B. Spesifikasi Protokol Full Duplex WebSocket (`/ws/market-stream`)
+- **Protokol:** WebSocket RFC 6455 over ASGI FastAPI.
+- **Cadence Penyiaran:** Setiap 1 detik (1s aggregation interval).
+- **Format Pesan:** JSON `{"type": "tick", "ticker": "...", "price": ..., "change_pct": ..., "timestamp": ...}`.
+- **Heartbeat & Resiliensi:** Mendukung pesan client `{"action": "ping"}` dengan balasan `{"type": "pong"}` serta auto-reconnect berjenjang pada client.
+
+#### C. Arsitektur Database Frontend Terpisah (Separate Stores IndexedDB `IDXIntelClientDB`)
+- **`db_btc`**: Menyimpan tick live 1s dan candle multi-timeframe khusus Bitcoin (TTL: 1s live, 5m 1D).
+- **`db_ihsg`**: Menyimpan tick live 1s dan candle multi-timeframe khusus IHSG Composite (TTL: 1s live, 5m 1D).
+- **`db_snp500`**: Menyimpan tick live 1s dan candle multi-timeframe khusus S&P 500 (TTL: 1s live, 5m 1D).
+- **`db_xau`**: Menyimpan tick live 1s dan candle multi-timeframe khusus Spot Gold (TTL: 1s live, 5m 1D).
+- **`db_stocks`**: Menyimpan metrik emiten individual, rasio fundamental (P/E, Forward P/E, PEG, PBV, ROE, DER, Div Yield), bar 52-week, dan data konglomerat.
+  - **Kebijakan Sinkronisasi:** **Setiap Hari (Daily Sync / 24 Jam)**. Cache diperbarui otomatis di background saat pergantian hari bursa kalender (`cached_date < today`).
+
+---
+
+---
+
 ## 3. Arsitektur Router-Service-Repository & SOLID Compliance
 
 ```text

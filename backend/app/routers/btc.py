@@ -118,8 +118,7 @@ async def broadcast_bitcoin_report(
 
 @router.get("/fundamental", include_in_schema=False)
 async def get_bitcoin_fundamental():
-    overview = await fundamental_service.get_global_macro_fundamental()
-    return overview.bitcoin_btcusd
+    return await fundamental_service.get_btc_fundamental()
 
 @router.get("/halving", include_in_schema=False)
 async def get_bitcoin_halving_cycle():

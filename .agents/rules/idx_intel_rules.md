@@ -35,3 +35,9 @@ Format headline output rekomendasi: `🎯 Rekomendasi : <NAMA_KELAS_BERSIH>` (no
 - **Command Hand-off Invariant:** Setiap pengujian fungsional/integrasi/live probe jaringan WAJIB diserahkan perintahnya kepada pengguna di chat untuk dijalankan secara manual di terminal native, diawali dengan Implementation Plan, menghasilkan output laporan terstruktur di terminal, dan disertai perintah cleanup file sementara.
 - **Testing Cleanup Invariant:** Setiap file sementara atau skrip yang dibuat HANYA untuk kebutuhan pengujian (unit/integration test/scratch script) WAJIB dihapus setelah proses pengujian selesai dijalankan.
 - **Container Sync:** Pastikan container backend direstart (`docker compose restart backend`) bila ada perubahan kode backend sebelum pengujian dijalankan.
+
+## 6. Implementation Plan First Invariant (Pre-Execution Gate)
+- **Mandatory Plan Artifact:** Sebelum melakukan modifikasi kode sumber (backend/frontend), pembuatan file baru, refaktorisasi arsitektur, atau perubahan skema database PostgreSQL, agent WAJIB menyusun dokumen **Implementation Plan** formal terlebih dahulu dalam bentuk Artifact Markdown (`.md`) dengan `RequestFeedback: true`.
+- **Zero Premature Code Writes:** DILARANG KERAS langsung mengedit atau membuat berkas produksi sebelum rencana terstruktur disajikan dan pengguna memberikan konfirmasi atau persetujuan.
+- **Artifact Standard:** Implementation Plan wajib memuat Ringkasan Eksekutif, Analisis Dampak & Matriks File Terdampak (NEW/EDIT), Rencana Eksekusi Bertahap (Fase 1..N), Strategi Pengujian (Command Hand-off), dan User Sign-Off.
+

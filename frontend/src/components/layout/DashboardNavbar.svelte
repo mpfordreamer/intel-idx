@@ -1,0 +1,147 @@
+<script lang="ts">
+  import { t, language, toggleLanguage } from '../../lib/i18n';
+  import { List, X, House, Translate } from 'phosphor-svelte';
+
+  export let currentMarket: string = 'all';
+
+  let mobileOpen = false;
+
+  $: navLinks = [
+    {
+      key: "home",
+      label: "Home",
+      href: "/",
+      isHome: true,
+      colorDot: null,
+    },
+    {
+      key: "idx",
+      label: "IHSG",
+      href: "/market-system?market=idx",
+      isHome: false,
+      colorDot: "bg-[#E1242E]",
+    },
+    {
+      key: "us",
+      label: "S&P 500",
+      href: "/market-system?market=us",
+      isHome: false,
+      colorDot: "bg-blue-400",
+    },
+    {
+      key: "btc",
+      label: "Crypto",
+      href: "/market-system?market=btc",
+      isHome: false,
+      colorDot: "bg-amber-400",
+    },
+    {
+      key: "all",
+      label: $t("nav.macro"),
+      href: "/market-system?market=all",
+      isHome: false,
+      colorDot: "bg-emerald-400",
+    },
+  ];
+</script>
+
+<header class="sticky top-0 z-50 backdrop-blur-md bg-[#0F172A]/90 border-b border-[#E1242E]/35 px-4 md:px-8 py-2.5">
+  <div class="max-w-7xl mx-auto flex items-center justify-between">
+    <!-- Brand Logo Stacked -->
+    <a href="/" class="flex flex-col group text-decoration-none">
+      <div class="flex items-center gap-2">
+        <span class="font-outfit font-extrabold text-base md:text-xl text-white tracking-tight group-hover:text-[#E1242E] transition-colors">
+          IDX-Intel AI
+        </span>
+        <span class="bg-[#E1242E] text-white text-[9px] md:text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
+          IHSG
+        </span>
+      </div>
+      <div class="flex items-center gap-2 -mt-1">
+        <span class="font-outfit font-semibold text-[11px] md:text-xs text-slate-400">
+          US-Intel AI
+        </span>
+        <span class="bg-[#2563EB] text-white text-[8px] md:text-[9px] font-bold px-1.5 py-0.2 rounded-full uppercase tracking-wider">
+          S&P 500 & NASDAQ
+        </span>
+      </div>
+    </a>
+
+    <!-- Desktop Nav Links -->
+    <nav class="hidden lg:flex items-center gap-4">
+      {#each navLinks as link}
+        {@const isActive = currentMarket === link.key}
+        <a
+          href={link.href}
+          class={`text-xs font-semibold px-3 py-1.5 rounded-xl transition-all flex items-center gap-2 ${
+            isActive
+              ? "bg-[#E1242E] text-white shadow-sm font-bold"
+              : "text-slate-300 hover:text-white hover:bg-slate-800/70"
+          }`}
+        >
+          {#if link.isHome}
+            <House size={15} />
+          {/if}
+          {#if link.colorDot}
+            <span class={`w-1.5 h-1.5 rounded-full ${link.colorDot}`}></span>
+          {/if}
+          <span>{link.label}</span>
+        </a>
+      {/each}
+    </nav>
+
+    <!-- Right Action Controls -->
+    <div class="flex items-center gap-2.5">
+      <!-- Top Corner Language Switcher -->
+      <button
+        on:click={toggleLanguage}
+        type="button"
+        class="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900/90 hover:bg-slate-800 text-white hover:border-[#E1242E] transition-all shadow-sm cursor-pointer"
+        title="Ganti Bahasa / Switch Language"
+      >
+        <Translate size={14} class="text-[#E1242E]" />
+        <span>{$language === "id" ? "🇮🇩 ID" : "🇺🇸 EN"}</span>
+      </button>
+
+      <!-- Mobile Hamburger Button -->
+      <button
+        on:click={() => (mobileOpen = !mobileOpen)}
+        class="p-1.5 text-slate-300 hover:text-white lg:hidden"
+        aria-label="Toggle menu"
+      >
+        {#if mobileOpen}
+          <X size={24} />
+        {:else}
+          <List size={24} />
+        {/if}
+      </button>
+    </div>
+  </div>
+
+  <!-- Mobile Drawer -->
+  {#if mobileOpen}
+    <div class="lg:hidden mt-3 pt-3 border-t border-slate-800 flex flex-col gap-2.5 bg-slate-950/95 p-4 rounded-xl">
+      <div class="text-[10px] uppercase font-bold text-slate-500 tracking-wider">
+        Menu Pasar & Instrumen
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        {#each navLinks as link}
+          <a
+            href={link.href}
+            on:click={() => (mobileOpen = false)}
+            class="text-xs font-semibold text-slate-200 bg-slate-900 p-2.5 rounded-lg border border-slate-800 flex items-center gap-2"
+          >
+            {#if link.isHome}
+              <House size={15} />
+            {/if}
+            {#if link.colorDot}
+              <span class={`w-1.5 h-1.5 rounded-full ${link.colorDot}`}></span>
+            {/if}
+            <span>{link.label}</span>
+          </a>
+        {/each}
+      </div>
+    </div>
+  {/if}
+</header>
+

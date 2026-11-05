@@ -122,6 +122,10 @@ class Settings(BaseSettings):
     BROADCAST_CHAT_ID: str = Field(description="Target WhatsApp Group ID for alerts")
     BROADCAST_CHAT_ID_SP500: str | None = Field(default="120363433329604841@g.us", description="Target WhatsApp Group ID for S&P 500 & Global alerts")
     BROADCAST_CHAT_ID_TERNAK_NEWS: str | None = Field(default="120363410893963015@g.us", description="Target WhatsApp Group ID for Global Macro & Ternak Saham News")
+    BROADCAST_CHAT_ID_CRYPTO: str | None = Field(default=None, description="Dedicated Target WhatsApp Group ID for Crypto & WhaleAlpha alerts")
+    BROADCAST_CHAT_ID_XAU: str | None = Field(default=None, description="Dedicated Target WhatsApp Group ID for Gold / Bullion alerts")
+    BROADCAST_CHAT_ID_COMMODITY: str | None = Field(default=None, description="Dedicated Target WhatsApp Group ID for Global Commodity alerts (separate from Ternak News)")
+    BROADCAST_CHANNELS_CONFIG: str | None = Field(default=None, description="JSON string mapping categories to multi-target platforms (WhatsApp, Telegram, Discord)")
     ALWAYS_NOTIFY_WA: bool = Field(default=False, description="Send all events to WA regardless of category for testing")
 
     # Telegram Bot API Configuration

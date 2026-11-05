@@ -204,6 +204,32 @@ scheduler.add_job(log_heartbeat, 'interval', minutes=1)
 scheduler.add_job(run_all_scrapers, 'cron', minute='*/5')
 
 
+async def scheduled_realtime_market_quotes_sync():
+    """
+    Background cronjob executing every 60 seconds.
+    Fetches latest multi-asset quotes and synchronizes them into PostgreSQL table
+    `realtime_market_quotes` using ACID upserts, followed by Redis L1 cache refresh.
+    """
+    try:
+        from app.services.realtime_market_sync_service import RealtimeMarketSyncService
+        service = RealtimeMarketSyncService()
+        count = await service.sync_all_quotes()
+        logger.debug(f"Cronjob: Synchronized {count} market quotes to PostgreSQL.")
+    except Exception as e:
+        logger.warning(f"Cronjob failed to sync market quotes to PostgreSQL: {e}")
+
+
+scheduler.add_job(
+    scheduled_realtime_market_quotes_sync,
+    'interval',
+    seconds=60,
+    id="sync_realtime_market_quotes",
+    replace_existing=True,
+    misfire_grace_time=30,
+)
+
+
+
 async def scheduled_commodity_price_refresh():
     """
     Refreshes real-time world commodity prices (Yahoo Finance API + Markets Insider) every 5 minutes.
@@ -225,6 +251,34 @@ scheduler.add_job(
     id="refresh_live_commodity_prices",
     replace_existing=True,
 )
+
+
+async def scheduled_whale_big_transactions_monitor():
+    """
+    Background cronjob executing every 5 minutes.
+    Monitors all tracked institutional crypto whales for new big transactions (>= $100k).
+    Deduplicates via Redis (zero-spam) and dispatches multi-channel alerts to WhatsApp,
+    Telegram, Discord, and Website feed when a new large transaction occurs.
+    """
+    logger.debug("Executing 5-minute WhaleAlpha Big Transactions Monitor...")
+    try:
+        from app.services.crypto_screener_service import CryptoScreenerService
+        count = await CryptoScreenerService.detect_and_dispatch_new_big_whale_transactions(min_amount_usd=100000.0)
+        if count > 0:
+            logger.info(f"WhaleAlpha 5-min cron: Dispatched {count} new big transaction alert(s).")
+    except Exception as e:
+        logger.warning(f"WhaleAlpha 5-min cron monitor error: {e}")
+
+
+scheduler.add_job(
+    scheduled_whale_big_transactions_monitor,
+    'cron',
+    minute='*/5',
+    id="whale_big_transactions_monitor",
+    replace_existing=True,
+    misfire_grace_time=60,
+)
+logger.info("Scheduled 5-minute WhaleAlpha Big Transactions Cronjob (minute='*/5')")
 
 from app.config import get_settings
 _settings = get_settings()
@@ -271,3 +325,86 @@ scheduler.add_job(
     misfire_grace_time=36000,
 )
 logger.info("Scheduled Sunday Weekly Ternak Saham News Sector Radar at 19:30 WIB (12:30 UTC)")
+
+
+async def scheduled_monthly_fundamentals_sync():
+    """
+    Monthly background job executing on the 1st of every month at 02:00 WIB (19:00 UTC on previous day).
+    Synchronizes fundamental multiples (P/E, forward P/E, PEG, PBV, ROE, DER, net margin, div yield, market cap)
+    for US and IDX equities using Yahoo Finance v10 API into PostgreSQL table realtime_market_quotes.
+    """
+    logger.info("Executing scheduled monthly stock fundamentals sync from Yahoo Finance...")
+    try:
+        from app.services.yahoo_fundamental_service import YahooFundamentalService
+        service = YahooFundamentalService()
+        count = await service.sync_all_stock_fundamentals()
+        logger.info(f"Monthly fundamental sync complete: {count} stocks updated.")
+    except Exception as e:
+        logger.error(f"Failed to execute monthly fundamental sync: {e}")
+
+
+# Schedule monthly fundamental sync on Day 1 of each month at 02:00 WIB (19:00 UTC)
+scheduler.add_job(
+    scheduled_monthly_fundamentals_sync,
+    'cron',
+    day=1,
+    hour=16,
+    minute=0,
+    id="monthly_fundamentals_sync",
+    replace_existing=True,
+    misfire_grace_time=86400,
+)
+logger.info("Scheduled Monthly Stock Fundamentals Sync on Day 1 at 00:00 UTC+8 (16:00 UTC)")
+
+
+async def scheduled_daily_market_rollover():
+    """
+    Automated daily market day-change rollover job.
+    Executes at 00:01 WIB (17:01 UTC) at the start of each calendar trading day.
+    """
+    logger.info("Executing scheduled daily market day-change rollover...")
+    try:
+        from app.services.realtime_market_sync_service import RealtimeMarketSyncService
+        service = RealtimeMarketSyncService()
+        result = await service.execute_daily_rollover()
+        logger.info(f"Daily market rollover completed successfully: {result}")
+    except Exception as e:
+        logger.error(f"Failed to execute daily market rollover: {e}")
+
+
+scheduler.add_job(
+    scheduled_daily_market_rollover,
+    'cron',
+    hour=17,
+    minute=1,
+    id="daily_market_day_change_rollover",
+    replace_existing=True,
+    misfire_grace_time=3600,
+)
+logger.info("Scheduled Daily Market Day-Change Rollover at 00:01 WIB (17:01 UTC)")
+
+
+async def scheduled_calendar_live_sync():
+    """
+    Automated periodic economic calendar sync.
+    Runs every 15 minutes to synchronize live TradingView releases into calendar_events.json.
+    """
+    logger.info("Executing scheduled periodic economic calendar sync from TradingView...")
+    try:
+        from app.services.trading_council_service import TradingCouncilService
+        service = TradingCouncilService()
+        result = await service.sync_calendar_events_with_live_data()
+        logger.info(f"Periodic calendar sync completed: {result.events_updated} events updated, {result.news_scraped} news items.")
+    except Exception as e:
+        logger.error(f"Failed to execute scheduled calendar sync: {e}")
+
+
+scheduler.add_job(
+    scheduled_calendar_live_sync,
+    'cron',
+    minute='*/15',
+    id="calendar_live_sync_job",
+    replace_existing=True,
+    misfire_grace_time=300,
+)
+logger.info("Scheduled Periodic Economic Calendar Live Sync every 15 minutes (*/15)")

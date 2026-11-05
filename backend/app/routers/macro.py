@@ -1,3 +1,5 @@
+import asyncio
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Query, status
 from app.schemas.sector_schema import (
     SectorRecommendationsResponse,
@@ -9,6 +11,23 @@ from app.schemas.fundamental_schema import (
 from app.services.sector_service import SectorIntelligenceService
 from app.services.fundamental_service import FundamentalAIService
 from app.services.macro_service import MacroService
+from app.services.trading_council_service import TradingCouncilService
+from app.schemas.council_schema import (
+    EconomicCalendarResponse,
+    CalendarSyncResponse,
+    CouncilArgumentsResponse,
+    WhatIfMatrixRequest,
+    WhatIfMatrixResponse,
+    CouncilDebateRequest,
+    CouncilDebateResponse,
+    SingleNewsVaultRequest,
+    SingleNewsVaultResponse,
+    CascadeDebateRequest,
+    CascadeDebateResponse,
+    MacroAnalyzeRequest,
+    MacroAnalyzeResponse,
+    MacroRegimeResponse,
+)
 from app.utils.logger import get_logger
 
 logger = get_logger("routers.macro")
@@ -17,6 +36,7 @@ router = APIRouter(prefix="/api/v1/macro", tags=["Global Macro and Commodities"]
 sector_service = SectorIntelligenceService()
 fundamental_service = FundamentalAIService()
 macro_service = MacroService()
+council_service = TradingCouncilService()
 
 
 # =====================================================================
@@ -42,6 +62,77 @@ async def get_macro_overview(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to generate macro overview: {str(e)}",
+        )
+
+
+@router.get(
+    "/barometer",
+    summary="Get real-time 4-asset benchmark barometer (IHSG, SPX, BTC, XAU) directly from PostgreSQL",
+    status_code=status.HTTP_200_OK,
+)
+async def get_realtime_barometer():
+    """
+    Returns live benchmark prices, 24h change %, and sparkline history for the 4 core assets:
+    IHSG (IDX Composite), SPX (S&P 500), BTC (Bitcoin), and XAU (Spot Gold).
+    Read directly from PostgreSQL `realtime_market_quotes` table with sub-millisecond latency.
+    """
+    from app.services.unified_stock_service import UnifiedStockService
+    unified_svc = UnifiedStockService()
+    try:
+        data = await unified_svc.get_barometer_quotes()
+        return {"status": "success", "barometer": data}
+    except Exception as e:
+        logger.error(f"Error fetching real-time barometer: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to fetch real-time barometer: {str(e)}",
+        )
+
+
+@router.get(
+    "/commodities/charts",
+    summary="Get real-time quotes, momentum badges, and visual chart points for 11 global benchmark commodities",
+    status_code=status.HTTP_200_OK,
+)
+async def get_commodities_charts(
+    timeframe: str = Query(default="1D", description="Timeframe: '1D', '1W', '1M', 'YTD', '1Y', '3Y', or '5Y'"),
+):
+    """
+    Returns live prices in USD, % change, momentum badges, and SVG chart point series
+    for the 11 key commodities: Perak, WTI, Brent, Gas Alam, Batubara, Nikel, Timah,
+    Tembaga, Aluminium, Gandum, and Jagung.
+    """
+    try:
+        return await macro_service.get_commodities_charts(timeframe=timeframe)
+    except Exception as e:
+        logger.error(f"Error fetching commodities charts: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to fetch commodities charts: {str(e)}",
+        )
+
+
+@router.get(
+    "/charts/{ticker}",
+    summary="Get multi-timeframe chart points (1D, 1W, 1M, YTD, 1Y, 3Y, 5Y) from open-source feeds",
+    status_code=status.HTTP_200_OK,
+)
+async def get_multi_timeframe_chart(
+    ticker: str,
+    timeframe: str = Query(default="1D", description="Timeframe: '1D', '1W', '1M', 'YTD', '1Y', '3Y', or '5Y'"),
+):
+    """
+    Returns time series close points and metadata for interactive SVG charts.
+    Sourced from 100% free, open-source Binance Klines and Yahoo Finance v8 Rapid API.
+    """
+    from app.services.market_data_service import MarketDataService
+    try:
+        return await MarketDataService.get_chart_data(ticker=ticker, timeframe=timeframe)
+    except Exception as e:
+        logger.error(f"Error fetching chart data for {ticker}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to fetch chart data: {str(e)}",
         )
 
 
@@ -133,8 +224,61 @@ async def get_macro_news():
 
 
 # =====================================================================
-# 4. 📢 TERNAK SAHAM NEWS BROADCASTING
+# 4. 📢 TERNAK SAHAM NEWS BROADCASTING & FUNDAMENTAL SYNC
 # =====================================================================
+
+@router.post(
+    "/fundamentals/sync",
+    summary="Trigger on-demand synchronization of stock fundamental multiples (US & IDX)",
+    status_code=status.HTTP_200_OK,
+)
+async def trigger_stock_fundamentals_sync(
+    background: bool = Query(default=True, description="Run sync in background task or wait synchronously"),
+):
+    """
+    Triggers institutional fundamental multiples sync (P/E, PBV, PEG, ROE, DER, NPM, Dividend Yield, Market Cap)
+    for US and IDX equities using Yahoo Finance with session crumb & TradingView scanner dual fallback.
+    Updates PostgreSQL SSOT table `realtime_market_quotes` and writes local cache files.
+    """
+    from app.services.yahoo_fundamental_service import YahooFundamentalService
+    yfs = YahooFundamentalService()
+    if background:
+        asyncio.create_task(yfs.sync_all_stock_fundamentals())
+        return {
+            "status": "success",
+            "message": "Stock fundamentals synchronization initiated in background task.",
+            "mode": "background",
+        }
+    else:
+        updated_count = await yfs.sync_all_stock_fundamentals()
+        return {
+            "status": "success",
+            "message": f"Stock fundamentals sync complete: {updated_count} equities updated.",
+            "updated_count": updated_count,
+            "mode": "synchronous",
+        }
+
+
+@router.post(
+    "/commodities/broadcast",
+    summary="Broadcast Global Commodities Intelligence to dedicated Commodity group (isolated from Ternak News)",
+    status_code=status.HTTP_200_OK,
+)
+async def broadcast_commodities_report(
+    channel: str = Query(default="all", description="Target platform: 'all', 'whatsapp', 'telegram', 'discord', or 'website'"),
+    target: str | None = Query(default=None, description="Optional target override (single phone/groupId or comma-separated)"),
+):
+    """
+    Triggers formatted Global Commodities intelligence dispatch across selected broadcast channels.
+    Routes strictly to dedicated Commodity groups (configured in BROADCAST_CHANNELS_CONFIG or BROADCAST_CHAT_ID_COMMODITY).
+    Zero Cross-Domain Leakage: Strictly isolated from Ternak Saham Community and IDX Intel AI groups.
+    """
+    from app.services.broadcast_service import BroadcastService
+    b_svc = BroadcastService()
+    channels = [channel] if channel != "all" else ["whatsapp", "telegram", "discord", "website"]
+    overrides = {"whatsapp": target} if target else None
+    return await b_svc.broadcast_multichannel(category="commodity", channels=channels, target_overrides=overrides)
+
 
 @router.post(
     "/broadcast",
@@ -216,3 +360,251 @@ async def get_schedule_status():
         "last_dispatch_state": state,
         "active_scheduler_jobs": jobs_info,
     }
+@router.post(
+    "/sync-monthly-fundamentals",
+    summary="Trigger on-demand monthly stock fundamentals sync from Yahoo Finance",
+    status_code=status.HTTP_200_OK,
+)
+async def sync_monthly_fundamentals_endpoint(force: bool = Query(default=False)):
+    """
+    Executes on-demand fundamental sync from Yahoo Finance for US and IDX equities,
+    updating PostgreSQL SSOT, Redis L1 cache, and dedicated disk cache (cache/us/fundamental & cache/idx/fundamental).
+    """
+    try:
+        from app.services.yahoo_fundamental_service import YahooFundamentalService
+        svc = YahooFundamentalService()
+        count = await svc.sync_all_stock_fundamentals()
+        return {
+            "status": "success",
+            "message": f"Synchronized fundamentals for {count} stocks.",
+            "stocks_updated": count,
+        }
+    except Exception as e:
+        logger.error(f"Failed to execute manual monthly fundamental sync: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Monthly fundamental sync failed: {str(e)}",
+        )
+
+
+# =====================================================================
+# 6. 🏛️ 15 AI SPECIALIST TRADING COUNCIL & INSTITUTIONAL CALENDAR
+# =====================================================================
+
+@router.get(
+    "/calendar",
+    response_model=EconomicCalendarResponse,
+    summary="[Kalender Ekonomi] Jadwal rilis berita ekonomi 2+ tahun (Past, Today, Upcoming)",
+    status_code=status.HTTP_200_OK,
+)
+async def get_macro_economic_calendar(
+    date_from: Optional[str] = Query(default=None, description="Filter tanggal awal (YYYY-MM-DD)"),
+    date_to: Optional[str] = Query(default=None, description="Filter tanggal akhir (YYYY-MM-DD)"),
+    date_exact: Optional[str] = Query(default=None, description="Filter tanggal tertentu (YYYY-MM-DD)"),
+    country: Optional[str] = Query(default=None, description="Filter negara ISO (USD, EUR, GBP, JPY, CNY, AUD, DEU)"),
+    impact: Optional[int] = Query(default=None, ge=1, le=3, description="Filter dampak minimum: 1 (Low), 2 (Medium), 3 (High)"),
+    category: Optional[str] = Query(default=None, description="Filter kategori (Employment, Inflation, Central Bank, Growth)"),
+    query: Optional[str] = Query(default=None, description="Pencarian kata kunci"),
+    limit: int = Query(default=60, ge=1, le=300, description="Batas jumlah peristiwa"),
+):
+    """
+    Fungsi/Tujuan:
+    Menampilkan jadwal kalender ekonomi global 2+ tahun lengkap dengan strip mingguan navigator.
+    Untuk data masa lalu: Menggunakan AI analysis / prompt cache (<10ms).
+    Untuk data hari ini / mendatang: Dikorelasikan dengan breaking news TradingView secara real-time.
+    """
+    try:
+        return await council_service.get_economic_calendar(
+            date_from=date_from,
+            date_to=date_to,
+            date_exact=date_exact,
+            country=country,
+            impact_min=impact,
+            category=category,
+            query=query,
+            limit=limit,
+        )
+    except Exception as e:
+        logger.error(f"Error fetching economic calendar: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.post(
+    "/calendar/sync",
+    response_model=CalendarSyncResponse,
+    summary="[Sinkronisasi Kalender] Trigger pembaruan dinamis kalender ekonomi dari berita rilis TradingView",
+    status_code=status.HTTP_200_OK,
+)
+async def sync_macro_economic_calendar(
+    force_live: bool = Query(default=False, description="Paksa live scrape TradingView langsung (default: False / Cache-First <50ms)"),
+):
+    """
+    Fungsi/Tujuan:
+    Menyinkronkan angka rilis aktual (actual release) ekonomi terbaru secara otomatis
+    menggunakan arsitektur Cache-First (<50ms) dari breaking news TradingView
+    ke dalam berkas disk calendar_events.json dan me-reload memori runtime.
+    """
+    try:
+        return await council_service.sync_calendar_events_with_live_data(force_live=force_live)
+    except Exception as e:
+        logger.error(f"Error executing calendar sync: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.get(
+    "/council/arguments",
+    response_model=CouncilArgumentsResponse,
+    summary="[Meja 15 Spesialis] Argumen independen 15 meja dewan AI dan bar konsensus suara",
+    status_code=status.HTTP_200_OK,
+)
+async def get_macro_council_arguments(
+    catalyst: str = Query(default="US Non-Farm Payrolls (NFP)", description="Nama katalis ekonomi / peristiwa"),
+    event_date: Optional[str] = Query(default=None, description="Tanggal rilis peristiwa (YYYY-MM-DD)"),
+):
+    """
+    Fungsi/Tujuan:
+    Menyajikan analisis independen dari 15 meja spesialis dewan trading dipimpin Grand Master Vance
+    lengkap dengan tingkat keyakinan (conviction %), estimasi dampak pips, 4 metrik kuantitatif,
+    playbook taktis SMC, dan distribusi konsensus voting dewan (Bullish, Bearish, Neutral).
+    """
+    try:
+        return await council_service.get_council_arguments(catalyst=catalyst, event_date=event_date)
+    except Exception as e:
+        logger.error(f"Error fetching council arguments: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.post(
+    "/council/what-if",
+    response_model=WhatIfMatrixResponse,
+    summary="[Matriks What-If] Simulasi skenario 3-tier rilis berita (Hot Surprise, In-Line, Cool Miss)",
+    status_code=status.HTTP_200_OK,
+)
+async def generate_macro_what_if_matrix(request: WhatIfMatrixRequest):
+    """
+    Fungsi/Tujuan:
+    Menghitung simulasi skenario 3-tier rilis berita ekonomi dalam rentang target Pips institusional
+    dan playbook Smart Money Concepts (SMC):
+    - Tier 1: Hot Surprise (Hawkish Dollar / Bearish Bullion)
+    - Tier 2: In-Line Consensus (Choppy / Neutral Consolidation)
+    - Tier 3: Cool Miss (Dovish Dollar / Bullish Bullion Rally)
+    """
+    try:
+        return council_service.generate_what_if_matrix(request=request)
+    except Exception as e:
+        logger.error(f"Error generating what-if matrix: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.post(
+    "/council/debate",
+    response_model=CouncilDebateResponse,
+    summary="[Debat Hermes :8642] Putusan resmi Grand Master Vance dan sintesis 15 meja via AI Hermes",
+    status_code=status.HTTP_200_OK,
+)
+async def conduct_macro_council_debate(request: CouncilDebateRequest):
+    """
+    Fungsi/Tujuan:
+    Menjalankan proses deliberasi mendalam menggunakan Hermes Agent Gateway (:8642) dengan persona
+    Grand Master Vance (50-Yr Master Trader) untuk menghasilkan:
+    - Rekomendasi terstruktur (Format: 🎯 Rekomendasi : <NAMA_KELAS_BERSIH>)
+    - Analisis volatilitas 2-fase dalam rentang PIPS (Knee-Jerk 0-15m vs Absorption 15m-4h)
+    - Playbook eksekusi SMC (Order Block, FVG, Judas Swing, Liquidity Sweep)
+    - Zero-crash fallback ke calibrated simulation jika container Hermes sedang sibuk.
+    """
+    try:
+        return await council_service.conduct_debate(request=request)
+    except Exception as e:
+        logger.error(f"Error conducting council debate: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.post(
+    "/council/vault/analyze",
+    response_model=SingleNewsVaultResponse,
+    summary="[Vault Parsial] Analisis terisolasi untuk satu berita dalam klaster berita simultan",
+    status_code=status.HTTP_200_OK,
+)
+async def analyze_macro_vault_single(request: SingleNewsVaultRequest):
+    """
+    Fungsi/Tujuan:
+    Menganalisis dampak parsial dari satu berita rilis secara mandiri di news vault
+    sebelum digabungkan ke dalam evaluasi benturan data simultan.
+    """
+    try:
+        return council_service.analyze_vault_single(request=request)
+    except Exception as e:
+        logger.error(f"Error analyzing single news in vault: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.post(
+    "/council/cascade",
+    response_model=CascadeDebateResponse,
+    summary="[Arbitrase Multi-News] Penyelesaian konflik saat banyak berita rilis bersamaan via Hermes",
+    status_code=status.HTTP_200_OK,
+)
+async def arbitrate_macro_cascade(request: CascadeDebateRequest):
+    """
+    Fungsi/Tujuan:
+    Menyelesaikan konflik arah dan benturan data ketika 2 hingga 4 berita berdampak tinggi
+    dirilis pada detik/jam yang sama (split-data) menggunakan arbitrase hierarki makro
+    Grand Master Vance via Hermes Agent Gateway (:8642).
+    """
+    try:
+        return await council_service.arbitrate_cascade(request=request)
+    except Exception as e:
+        logger.error(f"Error arbitrating cascade debate: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+# =====================================================================
+# 7. 🌐 COMPREHENSIVE MACRO STANCE & REGIME INTELLIGENCE
+# =====================================================================
+
+@router.post(
+    "/analyze",
+    response_model=MacroAnalyzeResponse,
+    summary="[Sintesis Makro Terpadu] Analisis komprehensif makro global (Yields, DXY, Komoditas) via Hermes AI",
+    status_code=status.HTTP_200_OK,
+)
+async def analyze_macro_stance(request: MacroAnalyzeRequest):
+    """
+    Fungsi/Tujuan:
+    Menganalisis kondisi fundamental makroekonomi global secara on-demand:
+    - Imbal hasil obligasi AS (2Y/10Y spread & TIPS real yield)
+    - Momentum Indeks Dolar AS (DXY)
+    - Indeks komoditas fisik dunia (CRB)
+    - Menghasilkan Stance Makro resmi (🎯 Rekomendasi : <NAMA_KELAS_BERSIH>)
+    - Sintesis mendalam lintas instrumen (Saham, Emas, Komoditas, Kripto) via Hermes Reasoning Engine (:8642).
+    """
+    try:
+        return await macro_service.analyze_macro_stance(request=request)
+    except Exception as e:
+        logger.error(f"Error analyzing macro stance: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.get(
+    "/regime",
+    response_model=MacroRegimeResponse,
+    summary="[Rezim Makro 4-Kuadran] Model All-Weather ekonomi global dan matriks alokasi aset institusional",
+    status_code=status.HTTP_200_OK,
+)
+async def get_macro_regime():
+    """
+    Fungsi/Tujuan:
+    Menghitung klasifikasi siklus makroekonomi global dalam 4 kuadran institusional:
+    1. Reflation (Pelonggaran & Pertumbuhan Organik)
+    2. Overheat / Inflationary Boom
+    3. Stagflation (Pertumbuhan Melambat, Inflasi Tinggi)
+    4. Deflationary Contraction (Resesi / Pengetatan)
+    Lengkap dengan persentase alokasi aset optimal (Equities, Bullion, Crypto, Bonds, Commodities, Cash).
+    """
+    try:
+        return macro_service.get_macro_regime()
+    except Exception as e:
+        logger.error(f"Error calculating macro regime: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+

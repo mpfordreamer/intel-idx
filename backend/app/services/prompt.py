@@ -163,13 +163,20 @@ def format_wa_alert_message(
             summary = raw_text[:300].strip() + ("..." if len(raw_text) > 300 else "")
 
         source_display = f"Sumber: {source_url}" if source_url else ""
+        footer = (
+            "━━━━━━━━━━━━━━━━━━━━\n"
+            "⚡ _Powered by © Ternak Automation_\n\n"
+            "_Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan transaksi mengikat. Do Your Own Research (DYOR)._"
+        )
         return f"""[BERITA HARIAN]
 Emiten: {ticker.upper()}
 Judul: {title}
 
 {summary}
 
-{source_display}""".strip()
+{source_display}
+
+{footer}""".strip()
 
     # Brand and Category label mapping
     brand_prefix = "INTEL US AI" if is_us else "INTEL IDX AI"
@@ -177,7 +184,7 @@ Judul: {title}
     if event_type == "BACKDOOR_LISTING":
         category_label = "Backdoor Listing / Injeksi Aset"
     elif event_type == "SURPRISE_FUNDAMENTAL":
-        category_label = "Laporan Keuangan / Fundamental"
+        category_label = "Laporan Keuangan & Fundamental"
     elif event_type == "BIG_CONTRACT":
         category_label = "Big Contract / Proyek Jumbo"
 
@@ -221,6 +228,13 @@ Judul: {title}
 *Panduan Aksi:*
 💡 {action_plan}"""
 
+    # Official Institutional WhatsApp Footer (Zero Links, Clean & Dignified - 100% Identical for IDX & US)
+    footer = (
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "⚡ _Powered by © Ternak Automation_\n\n"
+        "_Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan transaksi mengikat. Do Your Own Research (DYOR)._"
+    )
+
     message = f"""🚨 *[{brand_prefix}] {category_label.upper()}* 🚨
 Emiten: ${ticker.upper()}
 
@@ -232,7 +246,9 @@ Emiten: ${ticker.upper()}
 *🎯 Rekomendasi : {rec_clean}*
 {rec_display}{action_section}
 
-{source_display}""".strip()
+{source_display}
+
+{footer}""".strip()
 
     return message
 

@@ -14,10 +14,12 @@ from app.routers import (
     us_router,
     macro_router,
     btc_router,
+    crypto_router,
     xau_router,
     waha_router,
     broadcast_router,
 )
+from app.routers.websocket_router import router as websocket_router
 from app.utils.db_session import engine
 
 from app.utils.logger import get_logger, setup_logging
@@ -40,6 +42,60 @@ async def lifespan(app: FastAPI):
         debug=settings.DEBUG,
     )
     
+    # Ensure database schema is up-to-date
+    try:
+        from app.models import Base
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        logger.info("Base metadata tables checked.")
+    except Exception as dbe:
+        logger.warning(f"Database schema auto-creation check: {dbe}")
+
+    try:
+        from sqlalchemy import text
+        async with engine.begin() as conn:
+            await conn.execute(text("ALTER TABLE IF EXISTS realtime_market_quotes ADD COLUMN IF NOT EXISTS custom_metrics JSONB DEFAULT '[]'::jsonb;"))
+            await conn.execute(text("ALTER TABLE IF EXISTS realtime_market_quotes ALTER COLUMN market_cap TYPE VARCHAR(100);"))
+        logger.info("realtime_market_quotes custom_metrics and market_cap columns verified.")
+    except Exception as dbe:
+        logger.warning(f"realtime_market_quotes schema patch check: {dbe}")
+
+    # Seed/sync real-time quotes to PostgreSQL SSOT, then start 1-second WebSocket broadcaster
+    async def _init_realtime_data_pipeline():
+        try:
+            from app.services.realtime_market_sync_service import RealtimeMarketSyncService
+            svc = RealtimeMarketSyncService()
+            count = await svc.sync_all_quotes()
+            logger.info(f"Initial real-time quotes sync to PostgreSQL SSOT completed ({count} records).")
+        except Exception as se:
+            logger.warning(f"Initial real-time sync failed: {se}")
+
+        # Start 1-second WebSocket real-time market broadcaster loop after DB is hydrated
+        from app.services.realtime_stream_service import start_1s_broadcaster_loop
+        app.state.broadcaster_task = asyncio.create_task(start_1s_broadcaster_loop())
+        logger.info("1-Second WebSocket market broadcaster started.")
+
+        # Initial boot fundamental cache check: if disk cache has 0 files, trigger async background sync
+        async def _startup_fundamental_check():
+            await asyncio.sleep(5)  # Wait for main event loop & DB connection pool stabilization
+            try:
+                from pathlib import Path
+                root_cache = Path(__file__).resolve().parent.parent / "cache"
+                us_cache = list((root_cache / "us" / "fundamental").glob("*.json")) if (root_cache / "us" / "fundamental").exists() else []
+                idx_cache = list((root_cache / "idx" / "fundamental").glob("*.json")) if (root_cache / "idx" / "fundamental").exists() else []
+                if len(us_cache) == 0 or len(idx_cache) == 0:
+                    logger.info("Stock fundamental cache is empty on startup. Triggering initial boot background sync...")
+                    from app.services.yahoo_fundamental_service import YahooFundamentalService
+                    yfs = YahooFundamentalService()
+                    await yfs.sync_all_stock_fundamentals()
+                    logger.info("Initial boot stock fundamentals sync completed.")
+            except Exception as fe:
+                logger.warning(f"Initial boot fundamental sync failed: {fe}")
+
+        asyncio.create_task(_startup_fundamental_check())
+
+    asyncio.create_task(_init_realtime_data_pipeline())
+
     # Start the dedicated queue worker
     from app.scheduler import _document_queue_worker
     app.state.queue_worker_task = asyncio.create_task(_document_queue_worker())
@@ -71,6 +127,8 @@ async def lifespan(app: FastAPI):
         logger.warning(f"Error during fast scheduler shutdown: {se}")
     if hasattr(app.state, "queue_worker_task"):
         app.state.queue_worker_task.cancel()
+    if hasattr(app.state, "broadcaster_task"):
+        app.state.broadcaster_task.cancel()
     if hasattr(app.state, "catchup_task"):
         app.state.catchup_task.cancel()
     logger.info("Background scheduler stopped")
@@ -165,9 +223,11 @@ def create_app() -> FastAPI:
     application.include_router(us_router)
     application.include_router(macro_router)
     application.include_router(btc_router)
+    application.include_router(crypto_router)
     application.include_router(xau_router)
     application.include_router(waha_router)
     application.include_router(broadcast_router)
+    application.include_router(websocket_router)
 
     # Resolve robust absolute path for frontend directory
     FRONTEND_DIR = Path("/frontend")
@@ -198,9 +258,9 @@ def create_app() -> FastAPI:
 
     @application.get("/chat", include_in_schema=False)
     async def serve_chat():
-        chat_file = FRONTEND_DIR / "out" / "chat" / "index.html"
-        if chat_file.exists():
-            return FileResponse(chat_file, headers=NO_CACHE_HEADERS)
+        for p in [FRONTEND_DIR / "out" / "chat.html", FRONTEND_DIR / "out" / "chat" / "index.html"]:
+            if p.exists():
+                return FileResponse(p, headers=NO_CACHE_HEADERS)
         out_index = FRONTEND_DIR / "out" / "index.html"
         if out_index.exists():
             return FileResponse(out_index, headers=NO_CACHE_HEADERS)
@@ -208,23 +268,46 @@ def create_app() -> FastAPI:
 
     @application.get("/demo", include_in_schema=False)
     async def serve_demo():
-        demo_file = FRONTEND_DIR / "out" / "demo" / "index.html"
-        if demo_file.exists():
-            return FileResponse(demo_file, headers=NO_CACHE_HEADERS)
+        for p in [FRONTEND_DIR / "out" / "demo.html", FRONTEND_DIR / "out" / "demo" / "index.html"]:
+            if p.exists():
+                return FileResponse(p, headers=NO_CACHE_HEADERS)
         out_index = FRONTEND_DIR / "out" / "index.html"
         if out_index.exists():
             return FileResponse(out_index, headers=NO_CACHE_HEADERS)
         return JSONResponse(status_code=404, content={"detail": "Demo page building or not found"})
 
+    @application.get("/stocks", include_in_schema=False)
+    async def serve_stocks():
+        for p in [FRONTEND_DIR / "out" / "stocks.html", FRONTEND_DIR / "out" / "stocks" / "index.html"]:
+            if p.exists():
+                return FileResponse(p, headers=NO_CACHE_HEADERS)
+        for p in [FRONTEND_DIR / "out" / "market-system.html", FRONTEND_DIR / "out" / "market-system" / "index.html"]:
+            if p.exists():
+                return FileResponse(p, headers=NO_CACHE_HEADERS)
+        out_index = FRONTEND_DIR / "out" / "index.html"
+        if out_index.exists():
+            return FileResponse(out_index, headers=NO_CACHE_HEADERS)
+        return JSONResponse(status_code=404, content={"detail": "Stocks page building or not found"})
+
     @application.get("/connect", include_in_schema=False)
     async def serve_connect():
-        connect_file = FRONTEND_DIR / "out" / "connect" / "index.html"
-        if connect_file.exists():
-            return FileResponse(connect_file, headers=NO_CACHE_HEADERS)
+        for p in [FRONTEND_DIR / "out" / "connect.html", FRONTEND_DIR / "out" / "connect" / "index.html"]:
+            if p.exists():
+                return FileResponse(p, headers=NO_CACHE_HEADERS)
         out_index = FRONTEND_DIR / "out" / "index.html"
         if out_index.exists():
             return FileResponse(out_index, headers=NO_CACHE_HEADERS)
         return JSONResponse(status_code=404, content={"detail": "Connect page building or not found"})
+
+    @application.get("/market-system", include_in_schema=False)
+    async def serve_market_system():
+        for p in [FRONTEND_DIR / "out" / "market-system.html", FRONTEND_DIR / "out" / "market-system" / "index.html"]:
+            if p.exists():
+                return FileResponse(p, headers=NO_CACHE_HEADERS)
+        out_index = FRONTEND_DIR / "out" / "index.html"
+        if out_index.exists():
+            return FileResponse(out_index, headers=NO_CACHE_HEADERS)
+        return JSONResponse(status_code=404, content={"detail": "Market System page building or not found"})
 
     @application.get("/favicon.ico", include_in_schema=False)
     async def serve_favicon():
@@ -239,9 +322,13 @@ def create_app() -> FastAPI:
     if FRONTEND_DIR.exists():
         from fastapi.staticfiles import StaticFiles
         out_dir = FRONTEND_DIR / "out"
+        if (out_dir / "_app").exists():
+            application.mount("/_app", StaticFiles(directory=str(out_dir / "_app")), name="svelte_static")
         if (out_dir / "_next").exists():
             application.mount("/_next", StaticFiles(directory=str(out_dir / "_next")), name="next_static")
-        if (FRONTEND_DIR / "public" / "assets").exists():
+        if (FRONTEND_DIR / "static" / "assets").exists():
+            application.mount("/assets", StaticFiles(directory=str(FRONTEND_DIR / "static" / "assets")), name="assets_static")
+        elif (FRONTEND_DIR / "public" / "assets").exists():
             application.mount("/assets", StaticFiles(directory=str(FRONTEND_DIR / "public" / "assets")), name="assets_public")
         elif (FRONTEND_DIR / "assets").exists():
             application.mount("/assets", StaticFiles(directory=str(FRONTEND_DIR / "assets")), name="assets_legacy")

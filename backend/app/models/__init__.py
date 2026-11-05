@@ -5,6 +5,7 @@ from app.models.alert_log_model import AlertLog
 from app.models.ihsg_model import EmitenProfile
 from app.models.fundamental_model import FundamentalSnapshot
 from app.models.snapshot_model import MarketIntelligenceSnapshot
+from app.models.realtime_quote_model import RealtimeMarketQuote
 
 __all__ = [
     "Base",
@@ -15,4 +16,5 @@ __all__ = [
     "EmitenProfile",
     "FundamentalSnapshot",
     "MarketIntelligenceSnapshot",
+    "RealtimeMarketQuote",
 ]

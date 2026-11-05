@@ -1,0 +1,447 @@
+[
+  {
+    "group_id": "musk-empire",
+    "group_name": "Musk Empire (Elon Musk)",
+    "lead_figure": "Elon Musk",
+    "net_worth_estimate": "$250 Billion",
+    "country": "US",
+    "description": "Portofolio korporasi teknologi revolusioner: mobilitas EV, antariksa, robotika, dan kecerdasan buatan.",
+    "primary_tickers": ["TSLA"],
+    "constituents": [
+      {
+        "ticker": "TSLA",
+        "name": "Tesla, Inc.",
+        "sector": "Consumer Discretionary",
+        "sub_industry": "Automobile Manufacturers",
+        "role": "Flagship Public Anchor"
+      }
+    ]
+  },
+  {
+    "group_id": "bezos-group",
+    "group_name": "Bezos Ventures (Jeff Bezos)",
+    "lead_figure": "Jeff Bezos",
+    "net_worth_estimate": "$215 Billion",
+    "country": "US",
+    "description": "Ekosistem e-commerce global, komputasi awan AWS, logistik, dan eksplorasi kedirgantaraan.",
+    "primary_tickers": ["AMZN"],
+    "constituents": [
+      {
+        "ticker": "AMZN",
+        "name": "Amazon.com, Inc.",
+        "sector": "Consumer Discretionary",
+        "sub_industry": "Broadline Retail & Cloud",
+        "role": "Core Holding & Cloud Infrastructure"
+      }
+    ]
+  },
+  {
+    "group_id": "ellison-oracle",
+    "group_name": "Ellison Tech Group (Larry Ellison)",
+    "lead_figure": "Larry Ellison",
+    "net_worth_estimate": "$195 Billion",
+    "country": "US",
+    "description": "Raksasa infrastruktur basis data enterprise, cloud ERP, dan akselerasi data center AI.",
+    "primary_tickers": ["ORCL", "TSLA"],
+    "constituents": [
+      {
+        "ticker": "ORCL",
+        "name": "Oracle Corporation",
+        "sector": "Information Technology",
+        "sub_industry": "Application & Systems Software",
+        "role": "Flagship Enterprise Anchor"
+      },
+      {
+        "ticker": "TSLA",
+        "name": "Tesla, Inc.",
+        "sector": "Consumer Discretionary",
+        "sub_industry": "Automobile Manufacturers",
+        "role": "Major Strategic Equity Stake"
+      }
+    ]
+  },
+  {
+    "group_id": "zuckerberg-meta",
+    "group_name": "Zuckerberg Meta Ecosystem (Mark Zuckerberg)",
+    "lead_figure": "Mark Zuckerberg",
+    "net_worth_estimate": "$185 Billion",
+    "country": "US",
+    "description": "Konglomerasi jejaring sosial terbesar dunia, periklanan digital, kacamata AR/VR, dan open-source AI (Llama).",
+    "primary_tickers": ["META"],
+    "constituents": [
+      {
+        "ticker": "META",
+        "name": "Meta Platforms, Inc.",
+        "sector": "Communication Services",
+        "sub_industry": "Interactive Media & Services",
+        "role": "Flagship Corporate Anchor"
+      }
+    ]
+  },
+  {
+    "group_id": "berkshire-buffett",
+    "group_name": "Berkshire Hathaway (Warren Buffett)",
+    "lead_figure": "Warren Buffett",
+    "net_worth_estimate": "$145 Billion",
+    "country": "US",
+    "description": "Konglomerasi investasi terbesar Wall Street: asuransi, kereta api, energi, konsumer, dan kas tunai jumbo.",
+    "primary_tickers": ["BRK.A", "BRK.B", "AAPL", "AXP", "KO", "BAC"],
+    "constituents": [
+      {
+        "ticker": "BRK.B",
+        "name": "Berkshire Hathaway Inc.",
+        "sector": "Financials",
+        "sub_industry": "Multi-Sector Holdings & Insurance",
+        "role": "Holding Company Parent"
+      },
+      {
+        "ticker": "AAPL",
+        "name": "Apple Inc.",
+        "sector": "Information Technology",
+        "sub_industry": "Consumer Electronics",
+        "role": "Largest Public Stock Portfolio Position"
+      },
+      {
+        "ticker": "AXP",
+        "name": "American Express Company",
+        "sector": "Financials",
+        "sub_industry": "Consumer Finance",
+        "role": "Core Perpetual Holding"
+      },
+      {
+        "ticker": "KO",
+        "name": "The Coca-Cola Company",
+        "sector": "Consumer Staples",
+        "sub_industry": "Beverages",
+        "role": "Core Dividend Stalwart"
+      }
+    ]
+  },
+  {
+    "group_id": "jensen-nvidia",
+    "group_name": "Jensen Huang / NVIDIA Syndicate",
+    "lead_figure": "Jensen Huang",
+    "net_worth_estimate": "$125 Billion",
+    "country": "US",
+    "description": "Tulang punggung komputasi AI global melalui GPU accelerated architecture, CUDA, dan jaringan InfiniBand.",
+    "primary_tickers": ["NVDA", "ARM", "SOUN"],
+    "constituents": [
+      {
+        "ticker": "NVDA",
+        "name": "NVIDIA Corporation",
+        "sector": "Information Technology",
+        "sub_industry": "Semiconductors",
+        "role": "Global AI Hardware Monopoly"
+      },
+      {
+        "ticker": "ARM",
+        "name": "Arm Holdings plc",
+        "sector": "Information Technology",
+        "sub_industry": "Semiconductors",
+        "role": "Strategic Architecture Partnership"
+      }
+    ]
+  },
+  {
+    "group_id": "alphabet-page-brin",
+    "group_name": "Alphabet Syndicate (Larry Page & Sergey Brin)",
+    "lead_figure": "Larry Page & Sergey Brin",
+    "net_worth_estimate": "$280 Billion (Combined)",
+    "country": "US",
+    "description": "Konglomerasi pencarian digital, Google Cloud, video streaming YouTube, autonomous driving Waymo, dan DeepMind AI.",
+    "primary_tickers": ["GOOGL", "GOOG"],
+    "constituents": [
+      {
+        "ticker": "GOOGL",
+        "name": "Alphabet Inc.",
+        "sector": "Communication Services",
+        "sub_industry": "Interactive Media & Services",
+        "role": "Controlling Super-Voting Shares (Class B)"
+      }
+    ]
+  },
+  {
+    "group_id": "ballmer-group",
+    "group_name": "Steve Ballmer Group",
+    "lead_figure": "Steve Ballmer",
+    "net_worth_estimate": "$130 Billion",
+    "country": "US",
+    "description": "Kepemilikan saham individual terbesar di Microsoft serta investasi olahraga profesional dan real estate.",
+    "primary_tickers": ["MSFT"],
+    "constituents": [
+      {
+        "ticker": "MSFT",
+        "name": "Microsoft Corporation",
+        "sector": "Information Technology",
+        "sub_industry": "Systems Software",
+        "role": "Core Equity Holding"
+      }
+    ]
+  },
+  {
+    "group_id": "gates-cascade",
+    "group_name": "Bill Gates / Cascade Investment",
+    "lead_figure": "Bill Gates",
+    "net_worth_estimate": "$115 Billion",
+    "country": "US",
+    "description": "Family office Cascade Investment yang mengendalikan portofolio diversifikasi: perangkat lunak, perhotelan, agrikultur, dan rel kereta.",
+    "primary_tickers": ["MSFT", "WM", "CNI", "ECL", "DE"],
+    "constituents": [
+      {
+        "ticker": "MSFT",
+        "name": "Microsoft Corporation",
+        "sector": "Information Technology",
+        "sub_industry": "Systems Software",
+        "role": "Foundational Anchor"
+      },
+      {
+        "ticker": "WM",
+        "name": "Waste Management, Inc.",
+        "sector": "Industrials",
+        "sub_industry": "Environmental & Facilities Services",
+        "role": "Core Defensive Compounder"
+      },
+      {
+        "ticker": "DE",
+        "name": "Deere & Company",
+        "sector": "Industrials",
+        "sub_industry": "Agricultural Machinery",
+        "role": "Strategic AgTech Holding"
+      }
+    ]
+  },
+  {
+    "group_id": "bloomberg-empire",
+    "group_name": "Bloomberg LP (Michael Bloomberg)",
+    "lead_figure": "Michael Bloomberg",
+    "net_worth_estimate": "$105 Billion",
+    "country": "US",
+    "description": "Monopoli data keuangan dan terminal perdagangan Wall Street (Bloomberg Terminal), media finansial, dan analitik.",
+    "primary_tickers": ["SPY"],
+    "constituents": [
+      {
+        "ticker": "SPY",
+        "name": "SPDR S&P 500 ETF Trust",
+        "sector": "Financials",
+        "sub_industry": "Institutional Benchmark Index",
+        "role": "Market Terminal Benchmark"
+      }
+    ]
+  },
+  {
+    "group_id": "dell-technologies",
+    "group_name": "Michael Dell / DFO Management",
+    "lead_figure": "Michael Dell",
+    "net_worth_estimate": "$110 Billion",
+    "country": "US",
+    "description": "Infrastruktur server enterprise AI, penyimpanan komputasi awan, dan perangkat keras komersial.",
+    "primary_tickers": ["DELL", "VMW"],
+    "constituents": [
+      {
+        "ticker": "DELL",
+        "name": "Dell Technologies Inc.",
+        "sector": "Information Technology",
+        "sub_industry": "Technology Hardware & Storage",
+        "role": "Controlling Shareholder Anchor"
+      }
+    ]
+  },
+  {
+    "group_id": "walton-family",
+    "group_name": "Walton Family Empire (Jim, Rob, Alice Walton)",
+    "lead_figure": "Walton Family",
+    "net_worth_estimate": "$270 Billion (Combined)",
+    "country": "US",
+    "description": "Keluarga pemilik peritel fisik terbesar dunia: jaringan supermarket global Walmart dan perbankan regional.",
+    "primary_tickers": ["WMT"],
+    "constituents": [
+      {
+        "ticker": "WMT",
+        "name": "Walmart Inc.",
+        "sector": "Consumer Staples",
+        "sub_industry": "Consumer Staples Merchandise",
+        "role": "Family Controlling Ownership (>45%)"
+      }
+    ]
+  },
+  {
+    "group_id": "koch-industries",
+    "group_name": "Koch Industries (Charles & Julia Koch)",
+    "lead_figure": "Charles Koch",
+    "net_worth_estimate": "$135 Billion (Combined)",
+    "country": "US",
+    "description": "Konglomerasi swasta terbesar kedua di AS: petrokimia, penyulingan minyak bumi, pupuk, kertas, dan mineral.",
+    "primary_tickers": ["XOM", "CVX"],
+    "constituents": [
+      {
+        "ticker": "XOM",
+        "name": "Exxon Mobil Corporation",
+        "sector": "Energy",
+        "sub_industry": "Integrated Oil & Gas",
+        "role": "Strategic Commodity Industry Peer"
+      }
+    ]
+  },
+  {
+    "group_id": "griffin-citadel",
+    "group_name": "Ken Griffin / Citadel Empire",
+    "lead_figure": "Ken Griffin",
+    "net_worth_estimate": "$42 Billion",
+    "country": "US",
+    "description": "Market maker kuantitatif terbesar pasar modal AS (Citadel Securities) dan multi-strategy hedge fund raksasa.",
+    "primary_tickers": ["NVDA", "MSFT", "AMZN", "META", "SPY"],
+    "constituents": [
+      {
+        "ticker": "SPY",
+        "name": "SPDR S&P 500 ETF Trust",
+        "sector": "Financials",
+        "sub_industry": "Market Liquidity Anchor",
+        "role": "Primary Liquidity Provision"
+      },
+      {
+        "ticker": "NVDA",
+        "name": "NVIDIA Corporation",
+        "sector": "Information Technology",
+        "sub_industry": "Semiconductors",
+        "role": "Top Long Hedge Fund Position"
+      }
+    ]
+  },
+  {
+    "group_id": "schwarzman-blackstone",
+    "group_name": "Stephen Schwarzman / Blackstone Group",
+    "lead_figure": "Stephen Schwarzman",
+    "net_worth_estimate": "$45 Billion",
+    "country": "US",
+    "description": "Pengelola aset alternatif terbesar dunia: real estate komersial, private equity, credit & data center infrastructure.",
+    "primary_tickers": ["BX"],
+    "constituents": [
+      {
+        "ticker": "BX",
+        "name": "Blackstone Inc.",
+        "sector": "Financials",
+        "sub_industry": "Asset Management & Custody",
+        "role": "Controlling Executive Chairman Anchor"
+      }
+    ]
+  },
+  {
+    "group_id": "tepper-appaloosa",
+    "group_name": "David Tepper / Appaloosa Management",
+    "lead_figure": "David Tepper",
+    "net_worth_estimate": "$22 Billion",
+    "country": "US",
+    "description": "Hedge fund titan spesialisasi distressed debt dan mega-tech equities serta pemilik tim NFL Carolina Panthers.",
+    "primary_tickers": ["BABA", "AMZN", "MSFT", "META", "GOOGL"],
+    "constituents": [
+      {
+        "ticker": "AMZN",
+        "name": "Amazon.com, Inc.",
+        "sector": "Consumer Discretionary",
+        "sub_industry": "Broadline Retail",
+        "role": "Top Conviction Core Position"
+      },
+      {
+        "ticker": "BABA",
+        "name": "Alibaba Group Holding Ltd",
+        "sector": "Consumer Discretionary",
+        "sub_industry": "Broadline Retail",
+        "role": "Contrarian Value Overweight Position"
+      }
+    ]
+  },
+  {
+    "group_id": "dalio-bridgewater",
+    "group_name": "Ray Dalio / Bridgewater All-Weather",
+    "lead_figure": "Ray Dalio",
+    "net_worth_estimate": "$16 Billion",
+    "country": "US",
+    "description": "Arsitek strategi investasi All-Weather dan Pure Alpha pada hedge fund makro terbesar di dunia.",
+    "primary_tickers": ["IVV", "IEMG", "GLD", "PG", "JNJ"],
+    "constituents": [
+      {
+        "ticker": "IVV",
+        "name": "iShares Core S&P 500 ETF",
+        "sector": "Financials",
+        "sub_industry": "Broad Equities Index",
+        "role": "Core Macro Risk Parity Holding"
+      },
+      {
+        "ticker": "GLD",
+        "name": "SPDR Gold Shares",
+        "sector": "Commodities",
+        "sub_industry": "Physical Gold Trust",
+        "role": "All-Weather Inflation Hedge"
+      }
+    ]
+  },
+  {
+    "group_id": "dimon-jpmorgan",
+    "group_name": "Jamie Dimon / JPMorgan Chase",
+    "lead_figure": "Jamie Dimon",
+    "net_worth_estimate": "$2.5 Billion",
+    "country": "US",
+    "description": "Institusi perbankan komersial dan investasi terbesar Amerika Serikat dengan total aset lebih dari $4 Triliun.",
+    "primary_tickers": ["JPM"],
+    "constituents": [
+      {
+        "ticker": "JPM",
+        "name": "JPMorgan Chase & Co.",
+        "sector": "Financials",
+        "sub_industry": "Diversified Banks",
+        "role": "Flagship Global Banking Fortress"
+      }
+    ]
+  },
+  {
+    "group_id": "icahn-enterprises",
+    "group_name": "Carl Icahn / Icahn Enterprises",
+    "lead_figure": "Carl Icahn",
+    "net_worth_estimate": "$6 Billion",
+    "country": "US",
+    "description": "Pelopor strategi aktivis korporasi Wall Street: restrukturisasi radikal emiten, spin-off, dan buyback saham.",
+    "primary_tickers": ["IEP", "CVI"],
+    "constituents": [
+      {
+        "ticker": "IEP",
+        "name": "Icahn Enterprises L.P.",
+        "sector": "Financials",
+        "sub_industry": "Multi-Sector Holdings",
+        "role": "Activist Public Holding Vehicle"
+      },
+      {
+        "ticker": "CVI",
+        "name": "CVR Energy, Inc.",
+        "sector": "Energy",
+        "sub_industry": "Oil & Gas Refining",
+        "role": "Core Refining Subsidiary"
+      }
+    ]
+  },
+  {
+    "group_id": "fink-blackrock",
+    "group_name": "Larry Fink / BlackRock Aladdin",
+    "lead_figure": "Larry Fink",
+    "net_worth_estimate": "$1.5 Billion",
+    "country": "US",
+    "description": "Pengelola dana investasi konvensional terbesar di dunia dengan AUM melampaui $11 Triliun dan platform risiko Aladdin.",
+    "primary_tickers": ["BLK", "IBIT"],
+    "constituents": [
+      {
+        "ticker": "BLK",
+        "name": "BlackRock, Inc.",
+        "sector": "Financials",
+        "sub_industry": "Asset Management & Custody",
+        "role": "Global Asset Management Colossus"
+      },
+      {
+        "ticker": "IBIT",
+        "name": "iShares Bitcoin Trust",
+        "sector": "Financials",
+        "sub_industry": "Digital Asset ETF",
+        "role": "Institutional Digital Asset Vehicle"
+      }
+    ]
+  }
+]
+

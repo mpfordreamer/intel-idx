@@ -15,7 +15,7 @@ class GoldNewsScraper(BaseRSSScraper):
     Dedicated scraper for Spot Gold (XAU/USD), Silver, Central Bank reserves,
     and precious metals headlines.
     Aggregates official RSS feeds from Kitco News (Gold category).
-    Caches historical documents strictly to backend/cache/xau/gold_news_history.jsonl.
+    Caches historical documents strictly to backend/cache/macro/gold_news_history.jsonl.
     Zero cross-domain contamination with Indonesian equity or foreign noise.
     """
 
@@ -38,7 +38,7 @@ class GoldNewsScraper(BaseRSSScraper):
         super().__init__(
             source_name="GOLD_NEWS",
             endpoint=self.RSS_ENDPOINTS[0][1],
-            category="xau",
+            category="macro",
         )
 
     def _extract_metal_symbol(self, text: str) -> str:
@@ -87,7 +87,7 @@ class GoldNewsScraper(BaseRSSScraper):
     async def scrape(self) -> list[ScrapedRawDocument]:
         """
         Scrapes concurrent global precious metals RSS feeds.
-        Deduplicates by title and persists strictly into backend/cache/xau/.
+        Deduplicates by title and persists strictly into backend/cache/macro/.
         """
         all_docs: list[ScrapedRawDocument] = []
         try:
@@ -112,6 +112,6 @@ class GoldNewsScraper(BaseRSSScraper):
                 unique_docs.append(doc)
 
         self.save_to_cache(unique_docs)
-        logger.info(f"Gold news scrape completed: {len(unique_docs)} unique articles cached in cache/xau/")
+        logger.info(f"Gold news scrape completed: {len(unique_docs)} unique articles cached in cache/macro/")
         return unique_docs
 

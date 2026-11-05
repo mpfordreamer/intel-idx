@@ -1,0 +1,1718 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Trading Council - 15 Specialist Institutional Terminal</title>
+    <meta name="description"
+        content="Terminal trading institusional XAU/USD berbasis TradingView 1-Year Calendar, 15 AI Specialist Council, Supreme Dean Vance 50-Yr Master Trader, dan Engineering Directorate.">
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        darkbg: '#06090f',
+                        panelbg: '#0d1322',
+                        panelborder: '#1e293b',
+                        progold: '#f59e0b'
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- FontAwesome Icons & Google Fonts -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet">
+
+    <!-- Custom Terminal CSS -->
+    <link rel="stylesheet" href="css/terminal.css">
+</head>
+
+<body
+    class="min-h-screen flex flex-col bg-darkbg text-slate-100 antialiased selection:bg-amber-500 selection:text-black">
+
+    <!-- Top Navigation Header -->
+    <header class="border-b border-panelborder bg-[#06090f]/95 backdrop-blur-md sticky top-0 z-40 shadow-2xl">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+
+            <!-- Left Branding -->
+            <div class="flex items-center space-x-3">
+                <div
+                    class="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-600 via-amber-500 to-yellow-400 flex items-center justify-center text-black font-black text-xl shadow-lg shadow-amber-500/20 shrink-0">
+                    <i class="fa-solid fa-scale-balanced"></i>
+                </div>
+                <div>
+                    <div class="flex items-center space-x-2">
+                        <h1
+                            class="text-base sm:text-lg font-black tracking-tight text-white flex items-center space-x-1.5">
+                            <span>AI Trading Council</span>
+                        </h1>
+                        <span
+                            class="px-2 py-0.5 text-[9px] font-black rounded bg-amber-500/20 text-amber-400 border border-amber-500/30 uppercase tracking-wider mono-font">INSTITUTIONAL
+                            TERMINAL</span>
+                    </div>
+                    <p class="text-[11px] text-slate-400 hidden sm:block">TradingView 1-Yr Calendar • 15 AI Council •
+                        Supreme Dean Vance (50-Yr Master)</p>
+                </div>
+            </div>
+
+            <!-- Global Market Clocks & Live Session Badges -->
+            <div
+                class="hidden xl:flex items-center space-x-2 bg-slate-950/80 border border-slate-800/90 px-3 py-1.5 rounded-xl text-[11px] mono-font">
+                <div id="sessionLondon"
+                    class="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-[10px] flex items-center space-x-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-slate-600"></span>
+                    <span class="text-slate-500">London: CLSD</span>
+                </div>
+                <div id="sessionNY"
+                    class="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-[10px] flex items-center space-x-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-slate-600"></span>
+                    <span class="text-slate-500">NY: CLSD</span>
+                </div>
+                <div id="sessionTokyo"
+                    class="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-[10px] flex items-center space-x-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-slate-600"></span>
+                    <span class="text-slate-500">Tokyo: CLSD</span>
+                </div>
+                <div id="sessionSydney"
+                    class="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-[10px] flex items-center space-x-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-slate-600"></span>
+                    <span class="text-slate-500">Sydney: CLSD</span>
+                </div>
+                <span class="text-slate-600 font-bold">|</span>
+                <span id="liveMarketClock" class="text-amber-400 font-bold text-xs tracking-wider">00:00:00 UTC</span>
+            </div>
+
+            <!-- Right Controls & Settings -->
+            <div class="flex items-center space-x-2 sm:space-x-3">
+
+                <!-- Supreme Dean Quick Advice Button -->
+                <button onclick="window.UI.showGrandMasterWisdomModal()"
+                    class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-black border border-amber-500/40 text-xs font-bold transition flex items-center space-x-1.5 cursor-pointer shadow-md"
+                    title="Petuah Grand Master Vance (50-Yr Veteran)">
+                    <i class="fa-solid fa-crown text-amber-400"></i>
+                    <span class="hidden lg:inline">50-Yr Master Advice</span>
+                </button>
+
+                <!-- API Status Pill -->
+                <div id="apiStatusBadge" onclick="openSettingsModal()"
+                    class="px-2 py-1 bg-amber-500/10 border border-amber-500/30 rounded-lg text-[10px] flex items-center space-x-1.5 cursor-pointer">
+                    <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                    <span class="text-amber-400 font-bold">SIMULATION / FREE</span>
+                </div>
+
+                <div
+                    class="hidden sm:flex items-center space-x-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl text-xs">
+                    <span class="relative flex h-2 w-2">
+                        <span
+                            class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                        <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                    </span>
+                    <span class="text-slate-400 font-medium hidden md:inline">Acuan:</span>
+                    <span class="text-amber-400 font-bold mono-font">XAU/USD Spot</span>
+                </div>
+
+                <button onclick="window.TechGuardian.openModal()"
+                    class="flex items-center space-x-1.5 text-xs bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-500/40 px-3 py-2 rounded-xl transition font-medium cursor-pointer shadow-lg shadow-emerald-950/40"
+                    title="Direktorat Pengawal Kinerja 24/7 (5 Tech Personas + 1 Master)">
+                    <span class="relative flex h-2 w-2">
+                        <span
+                            class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                        <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                    </span>
+                    <i class="fa-solid fa-shield-halved text-emerald-400"></i>
+                    <span class="hidden md:inline font-bold">Tech Guardian 24/7</span>
+                    <span id="headerSentinelStatus"
+                        class="px-1.5 py-0.2 text-[9px] bg-emerald-500/20 text-emerald-300 rounded border border-emerald-500/30 mono-font font-bold">24/7
+                        SIAGA</span>
+                </button>
+
+                <button onclick="openSettingsModal()"
+                    class="flex items-center space-x-1.5 text-xs bg-slate-900 hover:bg-slate-800 text-slate-200 px-3 py-2 rounded-xl border border-slate-700/80 transition font-medium cursor-pointer"
+                    title="Pengaturan Gemini API & Discord Webhook">
+                    <i class="fa-solid fa-key text-amber-400"></i>
+                    <span class="hidden md:inline">API & Discord</span>
+                </button>
+
+                <button onclick="toggleFullScreen()"
+                    class="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-xl border border-slate-800 transition cursor-pointer"
+                    title="Layar Penuh">
+                    <i class="fa-solid fa-expand text-xs"></i>
+                </button>
+
+                <button onclick="resetAllFields()"
+                    class="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-xl border border-slate-800 transition cursor-pointer"
+                    title="Reset Semua Input">
+                    <i class="fa-solid fa-rotate-right text-xs"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Real-Time Institutional Market Ticker Bar -->
+        <div
+            class="bg-[#04060a] border-t border-b border-slate-900/90 py-1 px-4 text-[11px] mono-font ticker-wrap flex items-center">
+            <div class="flex items-center space-x-2 mr-3 shrink-0 text-amber-400 font-bold text-[10px] uppercase">
+                <i class="fa-solid fa-satellite-dish animate-pulse"></i>
+                <span>FEED:</span>
+            </div>
+            <div class="ticker-content flex items-center space-x-8 text-slate-300">
+                <div class="flex items-center space-x-1.5">
+                    <span class="text-slate-400 font-bold">XAU/USD:</span>
+                    <span id="tick-xau" class="font-bold text-amber-400" data-val="2742.50">$2,742.50</span>
+                    <span class="text-emerald-400 text-[10px]">+0.68%</span>
+                </div>
+                <div class="flex items-center space-x-1.5">
+                    <span class="text-slate-400 font-bold">DXY (USDX):</span>
+                    <span id="tick-dxy" class="font-bold text-slate-200" data-val="104.25">104.25</span>
+                    <span class="text-rose-400 text-[10px]">-0.18%</span>
+                </div>
+                <div class="flex items-center space-x-1.5">
+                    <span class="text-slate-400 font-bold">US10Y YIELD:</span>
+                    <span id="tick-us10y" class="font-bold text-slate-200" data-val="4.24">4.24%</span>
+                    <span class="text-rose-400 text-[10px]">-2.1 bps</span>
+                </div>
+                <div class="flex items-center space-x-1.5">
+                    <span class="text-slate-400 font-bold">VIX INDEX:</span>
+                    <span id="tick-vix" class="font-bold text-purple-300" data-val="17.85">17.85</span>
+                    <span class="text-amber-400 text-[10px]">+1.24%</span>
+                </div>
+                <div class="flex items-center space-x-1.5">
+                    <span class="text-slate-400 font-bold">BRENT CRUDE:</span>
+                    <span id="tick-brent" class="font-bold text-slate-200" data-val="74.30">$74.30</span>
+                    <span class="text-emerald-400 text-[10px]">+0.45%</span>
+                </div>
+                <div class="flex items-center space-x-1.5">
+                    <span class="text-slate-400 font-bold">S&P 500:</span>
+                    <span class="font-bold text-slate-200">5,864.20</span>
+                    <span class="text-emerald-400 text-[10px]">+0.32%</span>
+                </div>
+                <!-- Duplicate items for continuous ticker loop -->
+                <div class="flex items-center space-x-1.5">
+                    <span class="text-slate-400 font-bold">XAU/USD:</span>
+                    <span class="font-bold text-amber-400">$2,742.50</span>
+                    <span class="text-emerald-400 text-[10px]">+0.68%</span>
+                </div>
+                <div class="flex items-center space-x-1.5">
+                    <span class="text-slate-400 font-bold">DXY (USDX):</span>
+                    <span class="font-bold text-slate-200">104.25</span>
+                    <span class="text-rose-400 text-[10px]">-0.18%</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Navigation Tabs Bar -->
+    <div class="border-b border-panelborder bg-[#0a0f1d]/90 sticky top-[95px] z-30 backdrop-blur-md">
+        <div
+            class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center space-x-2 py-2 overflow-x-auto text-xs font-semibold whitespace-nowrap">
+
+            <!-- NEW TAB 0: TRADINGVIEW 1-YEAR ECONOMIC CALENDAR -->
+            <button onclick="window.UI.switchTab('tab-calendar')" id="tabBtn-calendar"
+                class="tab-btn active px-4 py-2 rounded-xl border border-transparent transition flex items-center space-x-2 cursor-pointer">
+                <i class="fa-solid fa-calendar-days text-blue-400"></i>
+                <span>Kalender Berita (1 Thn Full)</span>
+                <span
+                    class="px-1.5 py-0.2 text-[9px] bg-blue-500/20 text-blue-300 rounded border border-blue-500/30 mono-font">TradingView</span>
+            </button>
+
+            <button onclick="window.UI.switchTab('tab-input')" id="tabBtn-input"
+                class="tab-btn px-4 py-2 rounded-xl border border-transparent text-slate-400 hover:text-white transition flex items-center space-x-2 cursor-pointer">
+                <i class="fa-solid fa-sliders text-amber-400"></i>
+                <span>1. Skenario & Web Scanner</span>
+                <span
+                    class="px-1.5 py-0.2 text-[9px] bg-blue-500/20 text-blue-300 rounded border border-blue-500/30 mono-font">RAG</span>
+            </button>
+            <button onclick="window.UI.switchTab('tab-whatif')" id="tabBtn-whatif"
+                class="tab-btn px-4 py-2 rounded-xl border border-transparent text-slate-400 hover:text-white transition flex items-center space-x-2 cursor-pointer">
+                <i class="fa-solid fa-diagram-project text-emerald-400"></i>
+                <span>2. Matriks What-If</span>
+                <span
+                    class="px-1.5 py-0.2 text-[9px] bg-emerald-500/20 text-emerald-300 rounded border border-emerald-500/30 mono-font">JSON
+                    AI</span>
+            </button>
+            <button onclick="window.UI.switchTab('tab-verdict')" id="tabBtn-verdict"
+                class="tab-btn px-4 py-2 rounded-xl border border-transparent text-slate-400 hover:text-white transition flex items-center space-x-2 cursor-pointer">
+                <i class="fa-solid fa-gavel text-amber-400"></i>
+                <span>3. Keputusan 15 AI Council</span>
+                <span
+                    class="px-1.5 py-0.2 text-[9px] bg-amber-500/20 text-amber-300 rounded border border-amber-500/30 mono-font">Debat</span>
+            </button>
+            <button onclick="window.UI.switchTab('tab-arguments')" id="tabBtn-arguments"
+                class="tab-btn px-4 py-2 rounded-xl border border-transparent text-slate-400 hover:text-white transition flex items-center space-x-2 cursor-pointer">
+                <i class="fa-solid fa-comments text-amber-400"></i>
+                <span>4. Argumen 15 AI Agent</span>
+                <span
+                    class="px-1.5 py-0.2 text-[9px] bg-amber-500/20 text-amber-300 rounded border border-amber-500/30 mono-font">15
+                    Suara</span>
+            </button>
+            <button onclick="window.UI.switchTab('tab-multinews')" id="tabBtn-multinews"
+                class="tab-btn px-4 py-2 rounded-xl border border-transparent text-slate-400 hover:text-white transition flex items-center space-x-2 cursor-pointer">
+                <i class="fa-solid fa-layer-group text-cyan-400"></i>
+                <span>5. Arbitrase Multi-News</span>
+                <span
+                    class="px-1.5 py-0.2 text-[9px] bg-cyan-500/20 text-cyan-300 rounded border border-cyan-500/30 mono-font">2-Tahap</span>
+            </button>
+            <button onclick="window.UI.switchTab('tab-audio')" id="tabBtn-audio"
+                class="tab-btn px-4 py-2 rounded-xl border border-transparent text-slate-400 hover:text-white transition flex items-center space-x-2 cursor-pointer">
+                <i class="fa-solid fa-microphone-lines text-purple-400"></i>
+                <span>6. Audio Briefing Desk</span>
+                <span
+                    class="px-1.5 py-0.2 text-[9px] bg-purple-500/20 text-purple-300 rounded border border-purple-500/30 mono-font">TTS</span>
+            </button>
+            <button onclick="window.UI.switchTab('tab-directory')" id="tabBtn-directory"
+                class="tab-btn px-4 py-2 rounded-xl border border-transparent text-slate-400 hover:text-white transition flex items-center space-x-2 cursor-pointer">
+                <i class="fa-solid fa-users text-amber-300"></i>
+                <span>7. Direktori Persona & SMC Hub</span>
+                <span
+                    class="px-1.5 py-0.2 text-[9px] bg-amber-500/20 text-amber-300 rounded border border-amber-500/30 mono-font">Master
+                    Hub</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Main Container Content -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- TAB 0: TRADINGVIEW 1-YEAR ECONOMIC CALENDAR (PAST, TODAY, UPCOMING) -->
+        <div id="tab-calendar" class="tab-content space-y-6">
+            <div id="tradingViewCalendarContainer" class="space-y-4">
+                <!-- Populated dynamically via window.CalendarController.renderCalendar() -->
+            </div>
+        </div>
+
+        <!-- TAB 1: Skenario & Live Web Intel (Google Search Grounding) -->
+        <div id="tab-input" class="tab-content hidden space-y-6">
+
+            <!-- Google Search Grounding Feature Bar -->
+            <div
+                class="glass-panel rounded-2xl p-4 sm:p-5 border border-blue-500/30 shadow-xl bg-gradient-to-r from-slate-900 via-slate-900 to-blue-950/30">
+                <div
+                    class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+                    <div class="flex items-center space-x-2.5">
+                        <div
+                            class="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/20 flex items-center justify-center">
+                            <i class="fa-brands fa-google text-sm"></i>
+                        </div>
+                        <div>
+                            <h2 class="text-sm sm:text-base font-bold text-white flex items-center space-x-2">
+                                <span>Gemini Live News & Consensus Scanner</span>
+                                <span
+                                    class="text-[9px] bg-blue-500/20 text-blue-300 border border-blue-500/30 px-2 py-0.5 rounded mono-font font-bold">RAG
+                                    Grounding</span>
+                            </h2>
+                            <p class="text-xs text-slate-400">Ketik rilis berita ekonomi apa pun untuk mencari jadwal
+                                pasti, konsensus Wall Street, dan data sebelumnya langsung dari internet.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-3 pt-3">
+                    <div class="md:col-span-9">
+                        <div class="relative">
+                            <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-3 text-slate-500 text-xs"></i>
+                            <input type="text" id="webSearchQuery"
+                                placeholder="Contoh: US Core CPI YoY forecast this week, FOMC rate decision expectation, or NFP consensus..."
+                                class="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500">
+                        </div>
+                    </div>
+                    <div class="md:col-span-3">
+                        <button onclick="window.CouncilEngine.scanLiveWebNews()" id="scanNewsBtn"
+                            class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl text-xs transition flex items-center justify-center space-x-2 shadow-lg shadow-blue-600/20 cursor-pointer">
+                            <i id="scanNewsIcon" class="fa-solid fa-bolt"></i>
+                            <span id="scanNewsText">Scan Web Real-Time</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Web Grounding Results Panel (Hidden by default) -->
+                <div id="groundingResultBox" class="mt-4 pt-3 border-t border-slate-800/80 hidden space-y-3">
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="text-blue-300 font-bold flex items-center space-x-1.5">
+                            <i class="fa-solid fa-newspaper"></i>
+                            <span>Hasil Intelijen Web & Konsensus Terkini:</span>
+                        </span>
+                        <button onclick="window.CouncilEngine.applyScannedDataToForm()"
+                            class="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-black text-[11px] font-bold rounded-lg transition flex items-center space-x-1 cursor-pointer">
+                            <i class="fa-solid fa-arrow-down-long"></i>
+                            <span>Terapkan ke Form Skenario</span>
+                        </button>
+                    </div>
+                    <div id="groundingSummaryText"
+                        class="text-xs text-slate-300 leading-relaxed mono-font bg-slate-950 p-3.5 rounded-xl border border-slate-800/80">
+                    </div>
+                    <div id="groundingSourcesContainer"
+                        class="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400"></div>
+                </div>
+            </div>
+
+            <!-- Single Clean Scenario Input Form -->
+            <div class="glass-panel rounded-2xl p-5 sm:p-7 shadow-2xl space-y-5 border border-slate-800">
+
+                <!-- Scenario Mode Selector Toggle -->
+                <div
+                    class="flex flex-col sm:flex-row items-center justify-between gap-3 p-1.5 bg-slate-950 border border-slate-800 rounded-2xl">
+                    <div class="flex items-center space-x-1.5 w-full sm:w-auto">
+                        <button onclick="window.CouncilEngine.setScenarioMode('single')" id="modeBtnSingle"
+                            class="flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center space-x-2 bg-amber-500 text-black shadow-md cursor-pointer">
+                            <i class="fa-solid fa-file-lines"></i>
+                            <span>Mode 1: Berita Tunggal</span>
+                        </button>
+                        <button onclick="window.CouncilEngine.setScenarioMode('multi')" id="modeBtnMulti"
+                            class="flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center space-x-2 text-slate-400 hover:text-white hover:bg-slate-900 border border-transparent cursor-pointer">
+                            <i class="fa-solid fa-layer-group text-cyan-400"></i>
+                            <span>Mode 2: ⚡ Multi-News Simultan (Rilis Bersamaan)</span>
+                            <span
+                                class="px-1.5 py-0.2 text-[9px] bg-cyan-500/20 text-cyan-300 rounded border border-cyan-500/30">Baru</span>
+                        </button>
+                    </div>
+                    <span class="text-[11px] text-amber-400/90 mono-font px-3 hidden lg:inline">
+                        Solusi Penentu Arah Saat Rilis Data Saling Bertentangan (Split Data)
+                    </span>
+                </div>
+
+                <!-- SINGLE NEWS CONTAINER -->
+                <div id="singleNewsContainer" class="space-y-5">
+                    <div
+                        class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-3 gap-2">
+                        <div class="flex items-center space-x-2.5">
+                            <div
+                                class="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center">
+                                <i class="fa-solid fa-pen-to-square text-sm"></i>
+                            </div>
+                            <div>
+                                <h2 class="font-bold text-white text-base sm:text-lg">Input Skenario Katalis Tunggal
+                                </h2>
+                                <p class="text-xs text-slate-400">Dipandu oleh metodologi Supreme Dean Vance (50-Yr
+                                    Master Trader)</p>
+                            </div>
+                        </div>
+                        <span
+                            class="text-[11px] text-amber-400 mono-font bg-amber-500/10 border border-amber-500/20 px-3 py-1 rounded-lg self-start sm:self-auto">
+                            Tanpa Angka Dolar Statis • SMC Pips Impact Desk
+                        </span>
+                    </div>
+
+                    <!-- Preset Quick Chooser -->
+                    <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
+                        <label class="block text-xs font-semibold text-slate-300">
+                            <i class="fa-solid fa-bolt text-amber-400 mr-1"></i> Pilih Template Acuan Cepat:
+                        </label>
+                        <select id="presetSelector" onchange="window.CouncilEngine.applySinglePreset(this.value)"
+                            class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-amber-300 font-medium focus:outline-none focus:border-amber-500">
+                            <option value="custom">-- Mode Input Manual Murni (Ketik Bebas Sesuai Keinginan) --</option>
+                            <option value="cpi">⚡ US CPI (Consumer Price Index) YoY & MoM</option>
+                            <option value="nfp">💼 US Non-Farm Payrolls (NFP) & Unemployment Rate</option>
+                            <option value="fomc">🏛️ FOMC Fed Interest Rate Decision & Press Conference</option>
+                            <option value="pce">📊 US Core PCE Price Index & Advance GDP QoQ</option>
+                            <option value="ppi">🏭 US Producer Price Index (PPI) MoM & YoY</option>
+                            <option value="retail">🛍️ US Retail Sales MoM (Konsumsi & Daya Beli)</option>
+                            <option value="geopolitik">🌍 Eskalasi Geopolitik Global & Safe-Haven Flight</option>
+                        </select>
+                    </div>
+
+                    <!-- Input Fields Grid -->
+                    <div class="space-y-4 pt-1">
+                        <div class="grid grid-cols-1 md:grid-cols-12 gap-3.5">
+                            <div class="md:col-span-8">
+                                <label class="block text-xs font-medium text-slate-300 mb-1">Nama Catalyst / Berita
+                                    Rilis</label>
+                                <input type="text" id="catalyst" placeholder="Misal: US Core CPI YoY & MoM, US NFP..."
+                                    class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500">
+                            </div>
+
+                            <div class="md:col-span-4">
+                                <label class="block text-xs font-medium text-slate-300 mb-1">Jadwal / Jam Rilis</label>
+                                <input type="text" id="newsTime" placeholder="Misal: Rabu 20:30 WIB / Sesi London"
+                                    class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500">
+                            </div>
+
+                            <div class="md:col-span-4">
+                                <label class="block text-xs font-medium text-slate-300 mb-1">Previous (Data
+                                    Sebelumnya)</label>
+                                <input type="text" id="prevData" placeholder="Misal: 3.4% atau +180K"
+                                    class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500">
+                            </div>
+
+                            <div class="md:col-span-4">
+                                <label class="block text-xs font-medium text-amber-400 mb-1">Consensus (Ekspektasi
+                                    Pasar)</label>
+                                <input type="text" id="consData" placeholder="Misal: 3.6% atau +165K"
+                                    class="w-full bg-slate-900 border border-amber-500/40 rounded-xl px-3.5 py-2.5 text-xs text-amber-300 font-bold placeholder-slate-500 focus:outline-none focus:border-amber-500">
+                            </div>
+
+                            <div class="md:col-span-4">
+                                <label class="block text-xs font-medium text-emerald-400 mb-1">Actual (Data Aktual /
+                                    Status)</label>
+                                <input type="text" id="actData" value="Belum Rilis (Simulasi Pre-News)"
+                                    placeholder="Belum Rilis / Masukkan angka saat rilis"
+                                    class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-emerald-400 font-semibold placeholder-slate-500 focus:outline-none focus:border-amber-500">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                            <div>
+                                <label class="block text-xs font-medium text-slate-300 mb-1">Proyeksi Arah Yield & DXY
+                                    (Indeks Dolar)</label>
+                                <select id="yieldDxy"
+                                    class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500">
+                                    <option value="Naik Tajam (Hawkish / Bullish USD)">Naik Tajam (Hawkish / Bullish
+                                        USD)</option>
+                                    <option value="Turun Drastis (Dovish / Bullish Gold)">Turun Drastis (Dovish /
+                                        Bullish Gold)</option>
+                                    <option value="Choppy / Sideways / Whipsaw Dua Arah">Choppy / Sideways / Whipsaw Dua
+                                        Arah</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-medium text-slate-300 mb-1">Konteks Geopolitik &
+                                    Safe-Haven Demand</label>
+                                <select id="geopolitic"
+                                    class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500">
+                                    <option value="Tinggi (Safe-Haven Bid Kuat)">Tinggi (Safe-Haven Bid Kuat / Penyangga
+                                        Penurunan)</option>
+                                    <option value="Moderat / Normal Market">Moderat / Normal Market</option>
+                                    <option value="Rendah / Risk-On Sentiment">Rendah / Risk-On Sentiment</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Catatan Konteks & Korelasi
+                                Berita Sebelumnya (Cross-News Tracking)</label>
+                            <textarea id="notes" rows="3"
+                                placeholder="Masukkan sentimen pasar, hubungan dengan rilis data sebelumnya (seperti rilis NFP atau CPI kemarin), atau area Order Block / FVG yang sedang dipantau di chart..."
+                                class="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 resize-none"></textarea>
+                        </div>
+                    </div>
+
+                    <!-- Single Action Button Matrix -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                        <button onclick="window.CouncilEngine.generateWhatIfMatrix()" id="whatIfBtn"
+                            class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 px-4 rounded-xl shadow-lg shadow-emerald-600/20 flex items-center justify-center space-x-2 transition transform active:scale-[0.99] cursor-pointer">
+                            <i id="whatIfIcon" class="fa-solid fa-diagram-project text-base"></i>
+                            <span id="whatIfText">GENERATE MATRIKS WHAT-IF (JSON AI)</span>
+                        </button>
+
+                        <button onclick="window.CouncilEngine.runSingleDebate()" id="runBtn"
+                            class="w-full bg-gradient-to-r from-amber-500 via-amber-600 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 text-black font-extrabold py-3 px-4 rounded-xl shadow-lg shadow-amber-500/20 flex items-center justify-center space-x-2 transition transform active:scale-[0.99] cursor-pointer">
+                            <i id="btnIcon" class="fa-solid fa-users-gear text-base"></i>
+                            <span id="btnText">JALANKAN DEBAT 15 AI COUNCIL</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- MULTI-NEWS SIMULTANEOUS CLUSTER CONTAINER -->
+                <div id="multiNewsContainer" class="hidden space-y-5">
+                    <div
+                        class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-3 gap-2">
+                        <div class="flex items-center space-x-2.5">
+                            <div
+                                class="w-8 h-8 rounded-lg bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 flex items-center justify-center">
+                                <i class="fa-solid fa-layer-group text-sm"></i>
+                            </div>
+                            <div>
+                                <h2 class="font-bold text-white text-base sm:text-lg flex items-center space-x-2">
+                                    <span>Arbitrase Multi-News Simultan (2-Tahap)</span>
+                                    <span
+                                        class="text-[9px] bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 px-2 py-0.5 rounded mono-font">Tampung
+                                        & Sintesis</span>
+                                </h2>
+                                <p class="text-xs text-slate-400">Analisis setiap berita mandiri, tampung seluruh
+                                    keputusannya, lalu jalankan debat kelanjutan skenario pasca rilis</p>
+                            </div>
+                        </div>
+                        <button onclick="window.CouncilEngine.addMultiNewsItem()"
+                            class="px-3 py-1.5 bg-cyan-500/20 hover:bg-cyan-500 text-cyan-300 hover:text-black text-xs font-bold rounded-xl border border-cyan-500/30 transition flex items-center space-x-1.5 cursor-pointer">
+                            <i class="fa-solid fa-plus text-xs"></i>
+                            <span>Tambah Berita Simultan</span>
+                        </button>
+                    </div>
+
+                    <!-- Multi-News Preset Cluster Buttons -->
+                    <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <label class="block text-xs font-semibold text-cyan-300">
+                                <i class="fa-solid fa-bolt text-cyan-400 mr-1"></i> Pilih Klaster Rilis Bersamaan
+                                Populer (1-Klik Auto-Fill):
+                            </label>
+                            <span class="text-[10px] text-slate-500 mono-font">Bebas diedit setelah dimuat</span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <button onclick="window.CouncilEngine.applyMultiNewsCluster('cluster_ppi_retail')"
+                                class="p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700/80 hover:border-cyan-500/50 text-left transition text-xs space-y-1 cursor-pointer">
+                                <div class="font-bold text-white flex items-center justify-between">
+                                    <span>⚡ PPI MoM + Retail Sales</span>
+                                    <span class="text-[10px] text-amber-400 mono-font">20:30 WIB</span>
+                                </div>
+                                <p class="text-[10px] text-slate-400">Inflasi Produsen (0.5%) vs Daya Beli Ritel (0.3%)
+                                </p>
+                            </button>
+
+                            <button onclick="window.CouncilEngine.applyMultiNewsCluster('cluster_pce_gdp')"
+                                class="p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700/80 hover:border-cyan-500/50 text-left transition text-xs space-y-1 cursor-pointer">
+                                <div class="font-bold text-white flex items-center justify-between">
+                                    <span>📊 Core PCE + Advance GDP</span>
+                                    <span class="text-[10px] text-amber-400 mono-font">19:30 WIB</span>
+                                </div>
+                                <p class="text-[10px] text-slate-400">Tolok Ukur Inflasi Fed (0.3%) vs Pertumbuhan GDP
+                                    (3.2%)</p>
+                            </button>
+
+                            <button onclick="window.CouncilEngine.applyMultiNewsCluster('cluster_nfp_wages')"
+                                class="p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700/80 hover:border-cyan-500/50 text-left transition text-xs space-y-1 cursor-pointer">
+                                <div class="font-bold text-white flex items-center justify-between">
+                                    <span>💼 NFP + Unemployment + Wages</span>
+                                    <span class="text-[10px] text-amber-400 mono-font">19:30 WIB</span>
+                                </div>
+                                <p class="text-[10px] text-slate-400">Headline Jobless vs Tingkat Pengangguran vs Upah
+                                    Per Jam</p>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Multi-News Cards Builder Area -->
+                    <div id="multiNewsItemsList" class="space-y-3"></div>
+
+                    <!-- General Macro Context for Multi-News -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 pt-1">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Sentimen Awal Yield US10Y & DXY
+                                Sebelum Rilis</label>
+                            <select id="multiYieldDxy"
+                                class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-cyan-500">
+                                <option value="Choppy / Terkompresi Menunggu Rilis">Choppy / Terkompresi Menunggu Rilis
+                                    (Breakout Trap Alert)</option>
+                                <option value="Menguat Tajam Bullish DXY">Menguat Tajam Bullish DXY (Peluang Buy on Dips
+                                    jika data miss)</option>
+                                <option value="Melemah Dovish Yield Turun">Melemah Dovish Yield Turun (Penyangga Kuat
+                                    Emas)</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Konteks Geopolitik & Permintaan
+                                Safe-Haven</label>
+                            <select id="multiGeopolitic"
+                                class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-cyan-500">
+                                <option value="Tinggi (Safe-Haven Bid Aktif Sebagai Penyangga Penurunan)">Tinggi
+                                    (Safe-Haven Bid Aktif Sebagai Penyangga Penurunan)</option>
+                                <option value="Moderat / Sentimen Netral">Moderat / Sentimen Netral</option>
+                                <option value="Rendah / Risk-On Pasar Saham">Rendah / Risk-On Pasar Saham</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Catatan Tambahan & Level Struktur
+                            yang Dipantau</label>
+                        <textarea id="multiNotes" rows="2"
+                            placeholder="Misal: Area FVG H1 sedang diuji, jika Retail Sales jelek namun PPI panas waspadai sweep likuiditas high lokal sebelum dump..."
+                            class="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 resize-none"></textarea>
+                    </div>
+
+                    <!-- Multi-News Action Buttons: 2-Stage Flow -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <button onclick="window.CouncilEngine.analyzeAllNewsIndividually()" id="btnAnalyzeAllIndividual"
+                            class="w-full bg-slate-800 hover:bg-slate-700 text-cyan-300 font-bold py-3.5 px-4 rounded-xl border border-cyan-500/40 shadow-lg flex items-center justify-center space-x-2 transition cursor-pointer">
+                            <i id="analyzeAllIcon" class="fa-solid fa-list-check text-base"></i>
+                            <span id="analyzeAllText">TAHAP 1: ANALISIS & TAMPUNG SETIAP BERITA</span>
+                        </button>
+
+                        <button onclick="window.CouncilEngine.runCascadeDebateFromVault()" id="multiRunBtn"
+                            class="w-full bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-extrabold py-3.5 px-4 rounded-xl shadow-xl shadow-cyan-500/20 flex items-center justify-center space-x-2 transition transform active:scale-[0.99] cursor-pointer">
+                            <i id="multiRunIcon" class="fa-solid fa-scale-balanced text-base"></i>
+                            <span id="multiRunText">TAHAP 2: DEBAT KELANJUTAN SKENARIO AKHIR</span>
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- TAB 2: MATRIKS WHAT-IF SKENARIO (Structured JSON LLM Feature) -->
+        <div id="tab-whatif" class="tab-content hidden space-y-6">
+            <div class="glass-panel rounded-2xl p-5 sm:p-6 shadow-2xl space-y-5 border border-emerald-500/30">
+                <div
+                    class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-3 gap-2">
+                    <div class="flex items-center space-x-2.5">
+                        <div
+                            class="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center justify-center">
+                            <i class="fa-solid fa-diagram-project text-sm"></i>
+                        </div>
+                        <div>
+                            <h2 class="font-bold text-white text-base sm:text-lg">Matriks Reaksi Pasar 3 Skenario
+                                (What-If Matrix)</h2>
+                            <p class="text-xs text-slate-400">Dihasilkan oleh Gemini API Structured Output untuk
+                                memetakan respon instan saat data aktual rilis</p>
+                        </div>
+                    </div>
+                    <button onclick="window.CouncilEngine.generateWhatIfMatrix()"
+                        class="px-3 py-1.5 bg-emerald-600/30 hover:bg-emerald-600 text-emerald-300 hover:text-white text-xs font-bold rounded-xl border border-emerald-500/40 transition flex items-center space-x-1.5 cursor-pointer">
+                        <i class="fa-solid fa-arrows-rotate text-xs"></i>
+                        <span>Re-Generate Matriks</span>
+                    </button>
+                </div>
+
+                <!-- 3 Scenario Cards Container -->
+                <div id="whatIfCardsContainer" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="col-span-full py-12 text-center text-slate-500 text-xs italic">
+                        Klik tombol "Generate Matriks What-If" pada tab 1 atau di sudut kanan atas untuk memetakan
+                        skenario Hawkish, In-Line, dan Dovish secara otomatis.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: KEPUTUSAN 15 AI COUNCIL (Single News Verdict) -->
+        <div id="tab-verdict" class="tab-content hidden space-y-6">
+
+            <!-- Dynamic Bias Gauge & Volatility Expansion Card -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div
+                    class="glass-panel p-4 rounded-2xl border border-slate-800 space-y-2 md:col-span-2 flex flex-col justify-between">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold text-slate-400">PUTUSAN BIAS INSTITUSIONAL:</span>
+                        <span id="meterBiasBadge"
+                            class="px-3 py-1 rounded-lg text-xs font-black border mono-font tracking-wider bg-slate-800 text-slate-400 border-slate-700">MENUNGGU
+                            ANALISIS</span>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-[11px] mono-font mb-1">
+                            <span class="text-slate-400">Tingkat Keyakinan Konsensus:</span>
+                            <span id="meterConfidencePct" class="text-amber-400 font-bold">- % Probabilitas</span>
+                        </div>
+                        <div class="w-full bg-slate-900 h-2 rounded-full overflow-hidden border border-slate-800">
+                            <div id="meterConfidenceBar"
+                                class="h-2 rounded-full bg-slate-700 w-0 transition-all duration-700"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="glass-panel p-4 rounded-2xl border border-slate-800 space-y-1 flex flex-col justify-center">
+                    <span class="text-xs font-bold text-slate-400">ESTIMASI RENTANG VOLATILITAS:</span>
+                    <span class="text-lg font-black text-amber-400 mono-font">180 - 320 Pips</span>
+                    <p class="text-[10px] text-slate-400 leading-tight">Proyeksi ekspansi rata-rata pips di timeframe
+                        M15/H1 pasca rilis berita.</p>
+                </div>
+            </div>
+
+            <!-- Single News Report Panel -->
+            <div class="glass-panel rounded-2xl p-5 sm:p-6 shadow-2xl space-y-5 border border-slate-800">
+                <div
+                    class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-3 gap-3">
+                    <div class="flex items-center space-x-2.5">
+                        <div
+                            class="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center">
+                            <i class="fa-solid fa-gavel text-sm"></i>
+                        </div>
+                        <div>
+                            <h2 class="font-bold text-white text-base">Hasil Keputusan Desk 15 AI Council</h2>
+                            <p class="text-xs text-slate-400">Dipimpin oleh Supreme Dean Vance (50-Yr Master Trader &
+                                Makro-Mikro Maestro)</p>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center space-x-2">
+                        <button onclick="sendSingleReportToDiscord()" id="discordBtn"
+                            class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl transition flex items-center space-x-1.5 shadow-md shadow-indigo-600/20 cursor-pointer">
+                            <i class="fa-brands fa-discord"></i>
+                            <span>Kirim ke Discord</span>
+                        </button>
+                        <button
+                            onclick="window.UI.copyText(window.TerminalState.latestReport, 'Laporan disalin ke clipboard!')"
+                            class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl border border-slate-700 transition flex items-center space-x-1.5 cursor-pointer">
+                            <i class="fa-solid fa-copy"></i>
+                            <span>Salin Laporan</span>
+                        </button>
+                        <button onclick="window.UI.triggerPrintReport()"
+                            class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl border border-slate-700 transition flex items-center space-x-1.5 cursor-pointer"
+                            title="Cetak / PDF">
+                            <i class="fa-solid fa-print"></i>
+                            <span>PDF</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Single News Output Display -->
+                <div id="reportContent"
+                    class="bg-slate-900/90 border border-slate-800 rounded-xl p-5 text-xs text-slate-200 leading-relaxed space-y-4 mono-font overflow-x-auto min-h-[240px]">
+                    <div class="py-12 text-center text-slate-500 text-xs italic">
+                        Belum ada laporan keputusan yang di-generate.<br>
+                        Buka Tab 1, masukkan parameter berita, lalu klik tombol <strong class="text-amber-400">"Jalankan
+                            Debat 15 AI Council"</strong>.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB: MEJA ARGUMEN INDEPENDEN 15 AI AGENT (Individual Stances & SMC Playbooks) -->
+        <div id="tab-arguments" class="tab-content hidden space-y-6">
+
+            <!-- Banner Header & Consensus Vote Summary Bar -->
+            <div
+                class="glass-panel rounded-2xl p-5 sm:p-6 shadow-2xl border border-amber-500/40 bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/20">
+                <div
+                    class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-800">
+                    <div class="flex items-start sm:items-center space-x-3.5">
+                        <div
+                            class="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/30 flex items-center justify-center text-xl shrink-0">
+                            <i class="fa-solid fa-comments"></i>
+                        </div>
+                        <div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h2 class="text-base sm:text-lg font-bold text-white">Meja Argumen Independen 15 AI
+                                    Specialist</h2>
+                                <span id="consensusVerdictBadge"
+                                    class="px-3 py-1 bg-emerald-500/10 border border-emerald-500/30 rounded-full text-xs flex items-center space-x-2">
+                                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                                    <span class="text-emerald-400 font-bold uppercase tracking-wider">KONSENSUS KUAT:
+                                        BULLISH (11/15 Suara)</span>
+                                </span>
+                            </div>
+                            <p class="text-xs text-slate-400 mt-1">
+                                Setiap analis institusional memaparkan analisis sudut pandang mandiri, metrik kunci, dan
+                                taktik SMC secara transparan untuk katalis:
+                                <span id="argumentActiveCatalyst" class="text-amber-300 font-bold mono-font">US CPI
+                                    (Consumer Price Index)</span>
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center space-x-2 shrink-0">
+                        <button onclick="window.CouncilEngine.refreshAgentArguments()" id="btnRefreshArguments"
+                            class="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs rounded-xl shadow-lg shadow-amber-500/20 transition flex items-center space-x-2 cursor-pointer">
+                            <i id="refreshArgumentsIcon" class="fa-solid fa-rotate text-xs"></i>
+                            <span id="refreshArgumentsText">Sintesis Ulang Suara 15 Agent</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Consensus Vote Distribution Bar -->
+                <div class="pt-4 space-y-2">
+                    <div class="flex flex-wrap items-center justify-between text-xs mono-font">
+                        <span class="text-slate-400 font-bold flex items-center space-x-2">
+                            <i class="fa-solid fa-check-to-slot text-amber-400"></i>
+                            <span>DISTRIBUSI SUARA KONSENSUS DEWAN:</span>
+                        </span>
+                        <div class="flex items-center space-x-4">
+                            <span class="text-emerald-400 font-bold flex items-center space-x-1.5">
+                                <span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>
+                                <span>Bullish: <strong id="count-bullish" class="text-white">11</strong></span>
+                            </span>
+                            <span class="text-rose-400 font-bold flex items-center space-x-1.5">
+                                <span class="w-2 h-2 rounded-full bg-rose-400 inline-block"></span>
+                                <span>Bearish: <strong id="count-bearish" class="text-white">1</strong></span>
+                            </span>
+                            <span class="text-amber-400 font-bold flex items-center space-x-1.5">
+                                <span class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span>
+                                <span>Neutral/Choppy: <strong id="count-neutral" class="text-white">3</strong></span>
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Visual Segmented Bar -->
+                    <div class="w-full h-3 bg-slate-950 rounded-full overflow-hidden flex border border-slate-800">
+                        <div id="consensusBarBullish" class="bg-emerald-500 h-full transition-all duration-700"
+                            style="width: 73%;" title="Bullish Consensus"></div>
+                        <div id="consensusBarBearish" class="bg-rose-500 h-full transition-all duration-700"
+                            style="width: 7%;" title="Bearish Consensus"></div>
+                        <div id="consensusBarNeutral" class="bg-amber-500 h-full transition-all duration-700"
+                            style="width: 20%;" title="Neutral/Choppy Consensus"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Controls Bar: Filter Pills & Instant Search -->
+            <div
+                class="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-900/60 p-3 rounded-2xl border border-slate-800">
+                <!-- Filter Pills -->
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-xs text-slate-400 mr-2 font-medium flex items-center space-x-1">
+                        <i class="fa-solid fa-filter text-slate-500 text-[10px]"></i>
+                        <span>Filter Bias:</span>
+                    </span>
+                    <button onclick="window.CouncilEngine.setArgumentFilter('all')" id="filterBtn-all"
+                        class="px-3.5 py-1.5 rounded-xl border text-xs transition flex items-center space-x-1.5 bg-amber-500 text-black border-amber-500 font-bold shadow-md cursor-pointer">
+                        <span>Semua 15 Agent</span>
+                        <span id="count-all" class="px-1.5 py-0.2 text-[9px] bg-black/20 rounded mono-font">15</span>
+                    </button>
+                    <button onclick="window.CouncilEngine.setArgumentFilter('bullish')" id="filterBtn-bullish"
+                        class="px-3.5 py-1.5 rounded-xl border text-xs transition flex items-center space-x-1.5 bg-slate-900/80 text-slate-400 hover:text-white hover:bg-slate-800 border-slate-800 font-medium cursor-pointer">
+                        <i class="fa-solid fa-arrow-trend-up text-emerald-400"></i>
+                        <span>Bullish</span>
+                    </button>
+                    <button onclick="window.CouncilEngine.setArgumentFilter('bearish')" id="filterBtn-bearish"
+                        class="px-3.5 py-1.5 rounded-xl border text-xs transition flex items-center space-x-1.5 bg-slate-900/80 text-slate-400 hover:text-white hover:bg-slate-800 border-slate-800 font-medium cursor-pointer">
+                        <i class="fa-solid fa-arrow-trend-down text-rose-400"></i>
+                        <span>Bearish</span>
+                    </button>
+                    <button onclick="window.CouncilEngine.setArgumentFilter('neutral')" id="filterBtn-neutral"
+                        class="px-3.5 py-1.5 rounded-xl border text-xs transition flex items-center space-x-1.5 bg-slate-900/80 text-slate-400 hover:text-white hover:bg-slate-800 border-slate-800 font-medium cursor-pointer">
+                        <i class="fa-solid fa-arrows-left-right text-amber-400"></i>
+                        <span>Neutral / Choppy</span>
+                    </button>
+                </div>
+
+                <!-- Instant Search Input -->
+                <div class="relative w-full md:w-80">
+                    <i
+                        class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
+                    <input type="text" id="agentSearchInput"
+                        oninput="window.CouncilEngine.searchAgentArguments(this.value)"
+                        placeholder="Cari nama agent, peran, metrik..."
+                        class="w-full bg-slate-950/90 border border-slate-700/80 rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 transition">
+                    <button onclick="window.CouncilEngine.clearArgumentSearch()"
+                        class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white text-xs cursor-pointer"
+                        title="Bersihkan pencarian">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Dynamic 15 Individual Agent Cards Grid -->
+            <div id="agentArgumentsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                <!-- Dynamically rendered via window.CouncilEngine.renderAgentArguments() -->
+            </div>
+        </div>
+
+        <!-- TAB 5: ARBITRASE MULTI-NEWS SIMULTAN (Vault & Cascade Confluence Debate) -->
+        <div id="tab-multinews" class="tab-content hidden space-y-6">
+
+            <!-- Step 1: Tampungan Keputusan Parsial (News Vault) -->
+            <div class="glass-panel rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4 border border-cyan-500/40">
+                <div
+                    class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-3 gap-2">
+                    <div class="flex items-center space-x-2.5">
+                        <div
+                            class="w-8 h-8 rounded-lg bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 flex items-center justify-center font-bold text-xs">
+                            01
+                        </div>
+                        <div>
+                            <h2 class="font-bold text-white text-base flex items-center space-x-2">
+                                <span>Tampungan Keputusan Parsial (News Vault)</span>
+                                <span id="vaultCountBadge"
+                                    class="text-[9px] bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 px-2 py-0.5 rounded mono-font font-bold">0/3
+                                    Teranalisis</span>
+                            </h2>
+                            <p class="text-xs text-slate-400">Keputusan mandiri masing-masing berita ditampung di sini
+                                sebelum diadu dalam debat skenario gabungan</p>
+                        </div>
+                    </div>
+
+                    <button onclick="window.CouncilEngine.analyzeAllNewsIndividually()"
+                        class="px-3.5 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold rounded-xl transition flex items-center space-x-1.5 cursor-pointer shadow-md shadow-cyan-600/20">
+                        <i class="fa-solid fa-arrows-rotate text-xs"></i>
+                        <span>Analisis Ulang Semua Berita</span>
+                    </button>
+                </div>
+
+                <!-- Grid of Stored Partial Decisions -->
+                <div id="newsVaultGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5"></div>
+            </div>
+
+            <!-- Step 2: Arena Debat Kelanjutan & Skenario Akhir (Cascade Debate Desk) -->
+            <div
+                class="glass-panel rounded-2xl p-5 sm:p-6 shadow-2xl space-y-5 border border-amber-500/40 bg-gradient-to-b from-slate-900 via-slate-900 to-amber-950/20">
+                <div
+                    class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-3 gap-3">
+                    <div class="flex items-center space-x-2.5">
+                        <div
+                            class="w-8 h-8 rounded-lg bg-gradient-to-br from-amber-500 to-yellow-500 text-black font-black flex items-center justify-center text-xs shadow-md">
+                            02
+                        </div>
+                        <div>
+                            <h2 class="font-bold text-white text-base flex items-center space-x-2">
+                                <span>Arena Debat Kelanjutan: Skenario Pasca Semua Berita Rilis</span>
+                                <span
+                                    class="text-[9px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded mono-font font-bold">Supreme
+                                    Dean Arbitration</span>
+                            </h2>
+                            <p class="text-xs text-slate-400">Rekonsiliasi split data, benturan bobot institusional, dan
+                                peta gerakan pasar 3-fase</p>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center space-x-2">
+                        <button onclick="sendMultiReportToDiscord()" id="multiDiscordBtn"
+                            class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl transition flex items-center space-x-1.5 shadow-md shadow-indigo-600/20 cursor-pointer">
+                            <i class="fa-brands fa-discord"></i>
+                            <span>Kirim ke Discord</span>
+                        </button>
+                        <button
+                            onclick="window.UI.copyText(window.TerminalState.latestMultiNewsReport, 'Laporan arbitrase disalin!')"
+                            class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl border border-slate-700 transition flex items-center space-x-1.5 cursor-pointer">
+                            <i class="fa-solid fa-copy"></i>
+                            <span>Salin Arbitrase</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Debat Kelanjutan Output Display -->
+                <div id="multiNewsReportContent"
+                    class="bg-slate-950/90 border border-slate-800 rounded-xl p-5 text-xs text-slate-200 leading-relaxed space-y-4 mono-font overflow-x-auto min-h-[300px]">
+                    <div class="py-12 text-center text-slate-500 text-xs italic">
+                        Belum ada debat kelanjutan yang dijalankan.<br>
+                        Klik tombol <strong class="text-cyan-400">"Tahap 1: Analisis & Tampung Setiap Berita"</strong>
+                        untuk mengisi bank keputusan,<br>
+                        lalu klik <strong class="text-amber-400">"Tahap 2: Debat Kelanjutan Skenario Akhir"</strong>
+                        untuk mencari arah pasar sebenarnya.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 5: AUDIO BRIEFING DESK (Gemini 2.5 Flash TTS Feature) -->
+        <div id="tab-audio" class="tab-content hidden space-y-6">
+            <div
+                class="glass-panel rounded-2xl p-5 sm:p-6 shadow-2xl space-y-5 border border-purple-500/30 bg-gradient-to-r from-slate-900 via-slate-900 to-purple-950/30">
+                <div
+                    class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-3 gap-2">
+                    <div class="flex items-center space-x-2.5">
+                        <div
+                            class="w-8 h-8 rounded-lg bg-purple-500/10 text-purple-400 border border-purple-500/20 flex items-center justify-center">
+                            <i class="fa-solid fa-microphone-lines text-sm"></i>
+                        </div>
+                        <div>
+                            <h2 class="font-bold text-white text-base sm:text-lg flex items-center space-x-2">
+                                <span>Institutional Audio Briefing Desk</span>
+                                <span
+                                    class="text-[9px] bg-purple-500/20 text-purple-300 border border-purple-500/30 px-2 py-0.5 rounded mono-font">Gemini
+                                    2.5 TTS</span>
+                            </h2>
+                            <p class="text-xs text-slate-400">Dengarkan ringkasan eksekutif keputusan 15 AI Council
+                                dalam format audio profesional (Suara: Kore)</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Audio Controller Box -->
+                <div class="bg-slate-950 border border-slate-800 rounded-2xl p-5 space-y-4 text-center sm:text-left">
+                    <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
+                        <div class="flex items-center space-x-4">
+                            <button onclick="window.CouncilEngine.toggleAudioPlayback()" id="audioPlayPauseBtn" disabled
+                                class="w-14 h-14 rounded-2xl bg-purple-600 hover:bg-purple-500 text-white flex items-center justify-center text-xl shadow-lg shadow-purple-600/30 transition transform active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
+                                <i id="playPauseIcon" class="fa-solid fa-play"></i>
+                            </button>
+                            <div>
+                                <h3 id="audioStatusTitle" class="text-sm font-bold text-white">Audio Briefing Belum
+                                    Dibuat</h3>
+                                <p id="audioStatusSubtitle" class="text-xs text-slate-400">Generate keputusan debat
+                                    terlebih dahulu lalu klik tombol di bawah</p>
+                            </div>
+                        </div>
+
+                        <!-- Audio Wave Visualizer Animation -->
+                        <div
+                            class="flex items-end space-x-1.5 h-7 px-3 py-1 bg-slate-900 border border-slate-800 rounded-xl">
+                            <div class="audio-visualizer-bar h-2"></div>
+                            <div class="audio-visualizer-bar h-4"></div>
+                            <div class="audio-visualizer-bar h-6"></div>
+                            <div class="audio-visualizer-bar h-3"></div>
+                            <div class="audio-visualizer-bar h-5"></div>
+                            <div class="audio-visualizer-bar h-2"></div>
+                        </div>
+
+                        <div class="flex items-center space-x-2">
+                            <button onclick="window.CouncilEngine.downloadAudioWav()" id="btnDownloadAudio"
+                                class="hidden px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl border border-slate-700 transition flex items-center space-x-1.5 cursor-pointer">
+                                <i class="fa-solid fa-download"></i>
+                                <span>Unduh WAV</span>
+                            </button>
+                            <button onclick="window.CouncilEngine.generateAudioBriefing()" id="btnGenAudioVoice"
+                                class="px-4 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-bold rounded-xl shadow-lg transition flex items-center space-x-2 cursor-pointer">
+                                <i id="genAudioIcon" class="fa-solid fa-wand-magic-sparkles"></i>
+                                <span id="genAudioText">Synthesize Gemini Audio</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Native HTML5 Audio Player -->
+                    <audio id="nativeAudioPlayer" class="w-full mt-3 hidden" controls></audio>
+                </div>
+
+                <!-- Spoken Transcript Box -->
+                <div class="space-y-2">
+                    <h4 class="text-xs font-bold text-slate-300">Naskah Executive Spoken Briefing:</h4>
+                    <div id="audioScriptText"
+                        class="text-xs text-slate-400 leading-relaxed bg-slate-950 p-4 rounded-xl border border-slate-800/80 mono-font min-h-[90px]">
+                        Naskah audio akan muncul di sini saat proses sintesis dimulai...
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 6: DIREKTORI PERSONA, TECHNICAL DIRECTORATE & SMC CHEAT SHEET -->
+        <div id="tab-directory" class="tab-content hidden space-y-6">
+
+            <!-- SECTION 1: SUPREME DEAN SHOWCASE (ACUAN SKILL UTAMA WEB) -->
+            <div id="supremeDeanCardContainer"></div>
+
+            <!-- SECTION 2: 5 TECH PERSONAS (ENGINEERING & SECURITY DIRECTORATE) -->
+            <div
+                class="glass-panel rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4 border border-blue-500/30 bg-gradient-to-r from-slate-900 via-slate-900 to-blue-950/20">
+                <div
+                    class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-3 gap-2">
+                    <div class="flex items-center space-x-2.5">
+                        <div
+                            class="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/20 flex items-center justify-center">
+                            <i class="fa-solid fa-microchip text-sm"></i>
+                        </div>
+                        <div>
+                            <h2 class="font-bold text-white text-base">Direktorat Teknis & Keamanan Sistem (5 Tech
+                                Personas)</h2>
+                            <p class="text-xs text-slate-400">Tim pengontrol stabilitas kode, performa backend, zero-bug
+                                defense, dan proteksi kunci siber</p>
+                        </div>
+                    </div>
+                    <span
+                        class="text-[10px] mono-font px-2.5 py-1 bg-blue-500/10 text-blue-300 border border-blue-500/30 rounded-lg">5
+                        Core Tech Personas Active</span>
+                </div>
+
+                <div id="techDirectorateGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5"></div>
+            </div>
+
+            <!-- SECTION 3: 15 SPECIALISTS COUNCIL DIRECTORY -->
+            <div class="glass-panel rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4 border border-slate-800">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                    <div class="flex items-center space-x-2.5">
+                        <div
+                            class="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center">
+                            <i class="fa-solid fa-users text-sm"></i>
+                        </div>
+                        <div>
+                            <h2 class="font-bold text-white text-base">Dewan 15 Spesialis AI Trading Council</h2>
+                            <p class="text-xs text-slate-400">Komposisi kursi dewan analisis institusional di bawah
+                                kepemimpinan Supreme Dean Vance</p>
+                        </div>
+                    </div>
+                    <span
+                        class="text-[10px] mono-font px-2.5 py-1 bg-amber-500/10 text-amber-300 border border-amber-500/30 rounded-lg">15
+                        Specialists Seats</span>
+                </div>
+
+                <div id="specialistsDirectoryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5"></div>
+            </div>
+
+            <!-- SECTION 4: SMART MONEY CONCEPTS (SMC) & MARKET STRUCTURE CHEAT SHEET -->
+            <div class="glass-panel rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4 border border-slate-800">
+                <div class="flex items-center space-x-2.5 border-b border-slate-800 pb-3">
+                    <div
+                        class="w-8 h-8 rounded-lg bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 flex items-center justify-center">
+                        <i class="fa-solid fa-graduation-cap text-sm"></i>
+                    </div>
+                    <div>
+                        <h2 class="font-bold text-white text-base">Smart Money Concepts (SMC) Execution Hub</h2>
+                        <p class="text-xs text-slate-400">Panduan terminologi institusional yang digunakan oleh AI
+                            Trading Council</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                    <div class="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-1.5">
+                        <div class="font-bold text-amber-400 flex items-center space-x-1.5">
+                            <i class="fa-solid fa-cube"></i>
+                            <span>Order Block (OB)</span>
+                        </div>
+                        <p class="text-slate-400 text-[11px] leading-relaxed">Candle berlawanan terakhir sebelum
+                            ekspansi harga agresif yang menandakan area jejak akumulasi/distribusi dana besar.</p>
+                    </div>
+
+                    <div class="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-1.5">
+                        <div class="font-bold text-cyan-400 flex items-center space-x-1.5">
+                            <i class="fa-solid fa-water"></i>
+                            <span>Fair Value Gap (FVG)</span>
+                        </div>
+                        <p class="text-slate-400 text-[11px] leading-relaxed">Ketidakseimbangan (imbalance) 3 candle di
+                            mana likuiditas hanya terisi satu arah, sering diuji kembali sebagai zona entry diskon.</p>
+                    </div>
+
+                    <div class="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-1.5">
+                        <div class="font-bold text-rose-400 flex items-center space-x-1.5">
+                            <i class="fa-solid fa-magnet"></i>
+                            <span>Judas Swing</span>
+                        </div>
+                        <p class="text-slate-400 text-[11px] leading-relaxed">Gerakan manipulasi palsu sesaat setelah
+                            rilis berita untuk memicu stop-loss ritel sebelum pergerakan tren yang sebenarnya.</p>
+                    </div>
+
+                    <div class="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-1.5">
+                        <div class="font-bold text-emerald-400 flex items-center space-x-1.5">
+                            <i class="fa-solid fa-arrows-to-circle"></i>
+                            <span>Liquidity Pool (BSL/SSL)</span>
+                        </div>
+                        <p class="text-slate-400 text-[11px] leading-relaxed">Konsentrasi order beli/jual di atas High
+                            atau di bawah Low sesi trading (Asia/London) yang menjadi magnet penarikan harga.</p>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </main>
+
+    <!-- Grand Master Vance 50-Year Wisdom Modal -->
+    <div id="wisdomModal" class="fixed inset-0 modal-backdrop z-50 hidden flex items-center justify-center p-4">
+        <div
+            class="bg-panelbg border-2 border-amber-500/40 w-full max-w-2xl rounded-2xl p-6 space-y-5 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div class="flex items-center space-x-3">
+                    <div
+                        class="w-10 h-10 rounded-xl bg-amber-500 text-black flex items-center justify-center text-lg font-black">
+                        <i class="fa-solid fa-chess-king"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-black text-white text-base">Petuah 50 Tahun Grand Master Vance</h3>
+                        <p class="text-xs text-amber-400 font-semibold">Supreme Dean of Council • Acuan Skill Utama
+                            Terminal</p>
+                    </div>
+                </div>
+                <button onclick="window.UI.closeGrandMasterWisdomModal()"
+                    class="text-slate-400 hover:text-white p-1 cursor-pointer">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div class="space-y-4 text-xs text-slate-300 leading-relaxed">
+                <div class="p-3.5 bg-slate-950 rounded-xl border border-amber-500/20 space-y-1">
+                    <h4 class="font-bold text-amber-400 flex items-center space-x-1.5">
+                        <span>📜 Hukum Emas #1:</span>
+                        <span>Jangan Pernah Melawan Arus Neraca Bank Sentral</span>
+                    </h4>
+                    <p class="text-slate-400 text-[11px]">"Data ekonomi harian hanyalah riak ombak, sedangkan neraca
+                        bank sentral dan utang negara adalah arus bawah samudera. Saat bank sentral dunia membeli emas
+                        secara masif, setiap koreksi harga adalah peluang diskon struktural."</p>
+                </div>
+
+                <div class="p-3.5 bg-slate-950 rounded-xl border border-amber-500/20 space-y-1">
+                    <h4 class="font-bold text-amber-400 flex items-center space-x-1.5">
+                        <span>📜 Hukum Emas #2:</span>
+                        <span>Tape Reading Menentukan Waktu, Fundamental Menentukan Arah</span>
+                    </h4>
+                    <p class="text-slate-400 text-[11px]">"Fundamental makro memberi Anda keyakinan ke mana harga akan
+                        pergi dalam 3 bulan ke depan. Namun mikro order flow dan aksi harga di chart menentukan apakah
+                        Anda akan bertahan di 15 menit pertama rilis data."</p>
+                </div>
+
+                <div class="p-3.5 bg-slate-950 rounded-xl border border-amber-500/20 space-y-1">
+                    <h4 class="font-bold text-amber-400 flex items-center space-x-1.5">
+                        <span>📜 Hukum Emas #3:</span>
+                        <span>Manipulasi Judas Swing Selalu Mengintai di 3 Menit Pertama</span>
+                    </h4>
+                    <p class="text-slate-400 text-[11px]">"Ketika data rilis, bot institusional sengaja mendorong harga
+                        ke arah berlawanan untuk memakan stop-loss ritel (false breakout). Jangan pernah menjadi orang
+                        pertama yang menekan tombol. Biarkan candle 15-menit pertama ditutup."</p>
+                </div>
+
+                <div class="p-3.5 bg-slate-950 rounded-xl border border-amber-500/20 space-y-1">
+                    <h4 class="font-bold text-amber-400 flex items-center space-x-1.5">
+                        <span>📜 Hukum Emas #4:</span>
+                        <span>Disiplin Ukuran Posisi Mengalahkan Prediksi Terbaik Apapun</span>
+                    </h4>
+                    <p class="text-slate-400 text-[11px]">"Dalam 50 tahun saya di bursa London dan New York, saya
+                        melihat ratusan analis jenius bangkrut hanya karena satu kesalahan: ukuran posisi (lot) yang
+                        terlalu besar saat volatilitas ekstrem rilis berita ganda."</p>
+                </div>
+            </div>
+
+            <div class="pt-3 border-t border-slate-800 flex justify-end">
+                <button onclick="window.UI.closeGrandMasterWisdomModal()"
+                    class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-black text-xs font-bold rounded-xl transition cursor-pointer">
+                    Pahami & Tutup
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settingsModal" class="fixed inset-0 modal-backdrop z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-panelbg border border-slate-700 w-full max-w-md rounded-2xl p-6 space-y-5 shadow-2xl relative">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div class="flex items-center space-x-2">
+                    <i class="fa-solid fa-key text-amber-400"></i>
+                    <h3 class="font-bold text-white text-base">Pengaturan API & Webhook</h3>
+                </div>
+                <button onclick="closeSettingsModal()" class="text-slate-400 hover:text-white p-1 cursor-pointer">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <p class="text-xs text-slate-300 leading-normal">
+                Aplikasi ini mendukung <strong>Mode Bebas / Simulasi</strong> jika API key belum diisi. Masukkan
+                <strong>Gemini API Key</strong> Anda untuk analisis live web search dan model AI terkini.
+            </p>
+
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">FastAPI Backend API URL (Port 8045)</label>
+                    <input type="text" id="backendUrlInput"
+                        placeholder="http://localhost:8045/api/v1"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-amber-500">
+                    <p class="text-[11px] text-slate-500 mt-1">Default: <code class="text-amber-400">http://localhost:8045/api/v1</code> (Koneksi Live 15 AI Specialist & Kalender Dinamis)</p>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Gemini API Key (Opsional /
+                        Recommended)</label>
+                    <input type="password" id="apiKeyInput"
+                        placeholder="AIzaSy... (kosongkan untuk mode simulasi gratis)"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-amber-500">
+                    <p class="text-[11px] text-slate-500 mt-1">Dapatkan gratis di: <a
+                            href="https://aistudio.google.com/" target="_blank"
+                            class="text-amber-400 underline">aistudio.google.com</a></p>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Discord Webhook URL (Opsional)</label>
+                    <input type="url" id="webhookInput" placeholder="https://discord.com/api/webhooks/..."
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-amber-500">
+                    <p class="text-[11px] text-slate-500 mt-1">Dapatkan di: Channel Discord &gt; Integrations &gt;
+                        Webhooks.</p>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between pt-2">
+                <button onclick="clearTerminalSettings()"
+                    class="text-xs text-rose-400 hover:underline cursor-pointer">Hapus Data</button>
+                <div class="flex space-x-2">
+                    <button onclick="closeSettingsModal()"
+                        class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-xl border border-slate-700 cursor-pointer">Batal</button>
+                    <button onclick="saveTerminalSettings()"
+                        class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-black text-xs font-bold rounded-xl transition cursor-pointer">Simpan
+                        Pengaturan</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TECH DIRECTORATE & SYSTEM PERFORMANCE GUARDIAN MODAL -->
+    <div id="techGuardianModal" class="fixed inset-0 modal-backdrop z-50 hidden flex items-center justify-center p-4">
+        <div
+            class="bg-panelbg border-2 border-emerald-500/50 w-full max-w-4xl rounded-2xl p-6 space-y-5 shadow-2xl relative max-h-[92vh] overflow-y-auto">
+
+            <!-- Modal Header -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-4 gap-3">
+                <div class="flex items-center space-x-3.5">
+                    <div
+                        class="w-12 h-12 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center text-xl shrink-0 shadow-inner">
+                        <i class="fa-solid fa-shield-halved animate-pulse"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center space-x-2">
+                            <h3 class="font-black text-white text-base sm:text-lg">Tech Directorate: Pengawal Kinerja
+                                Pembuatan Web</h3>
+                            <span
+                                class="px-2 py-0.5 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded text-[10px] font-bold mono-font">GUARDIAN
+                                V2.0</span>
+                        </div>
+                        <p class="text-xs text-slate-400">5 Persona Rekayasa Sistem + Grand Master Vance secara aktif
+                            menjaga stabilitas, performa render, dan keamanan web.</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center space-x-2">
+                    <button onclick="window.TechGuardian.runFullAudit()" id="btnFullAudit"
+                        class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-emerald-600/20 transition flex items-center space-x-2 cursor-pointer">
+                        <i id="fullAuditIcon" class="fa-solid fa-play text-xs"></i>
+                        <span id="fullAuditText">Jalankan Audit Penuh (Semua Persona)</span>
+                    </button>
+                    <button onclick="window.TechGuardian.closeModal()"
+                        class="text-slate-400 hover:text-white p-2 rounded-lg hover:bg-slate-800 transition cursor-pointer">
+                        <i class="fa-solid fa-xmark text-lg"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Real-Time System Vitals Bar -->
+            <div
+                class="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-slate-950 p-4 rounded-xl border border-slate-800 text-xs mono-font">
+                <div class="space-y-1">
+                    <span class="text-slate-500 text-[10px] uppercase font-bold block">Status Sistem:</span>
+                    <span class="text-emerald-400 font-bold flex items-center space-x-1.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                        <span>24/7 ACTIVE GUARD</span>
+                    </span>
+                </div>
+                <div class="space-y-1">
+                    <span class="text-slate-500 text-[10px] uppercase font-bold block">Uptime 24/7:</span>
+                    <span id="guardianUptime" class="text-emerald-400 font-bold">00:00:00 (#0)</span>
+                </div>
+                <div class="space-y-1">
+                    <span class="text-slate-500 text-[10px] uppercase font-bold block">Render FPS:</span>
+                    <span id="statFps" class="text-amber-400 font-bold">60 FPS</span>
+                </div>
+                <div class="space-y-1">
+                    <span class="text-slate-500 text-[10px] uppercase font-bold block">DOM Nodes:</span>
+                    <span id="statDomCount" class="text-cyan-400 font-bold">Checking...</span>
+                </div>
+                <div class="space-y-1">
+                    <span class="text-slate-500 text-[10px] uppercase font-bold block">Struktur Modul:</span>
+                    <span id="statScriptCount" class="text-purple-400 font-bold">8 Modul Valid</span>
+                </div>
+            </div>
+
+            <!-- 6 Persona Guardian Cards Grid -->
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+
+                <!-- 1. Backend Master -->
+                <div
+                    class="bg-slate-900/80 border border-blue-500/30 rounded-xl p-4 space-y-3 flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                            <div class="flex items-center space-x-2">
+                                <div
+                                    class="w-7 h-7 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/30 flex items-center justify-center text-xs">
+                                    <i class="fa-solid fa-server"></i>
+                                </div>
+                                <span class="font-bold text-white text-xs">Backend Master</span>
+                            </div>
+                            <span
+                                class="text-[9px] bg-blue-500/20 text-blue-300 px-2 py-0.5 rounded mono-font">ACTIVE</span>
+                        </div>
+                        <p class="text-[11px] text-slate-400 mt-2 leading-relaxed">Mengawal streaming pipeline, failover
+                            retry model Gemini, latensi respons data, dan sinkronisasi state.</p>
+                        <div class="mt-2 text-[10px] mono-font text-slate-300 space-y-0.5">
+                            <div>• Target Latensi: <span class="text-blue-300 font-bold">&lt; 240ms</span></div>
+                            <div>• Pipeline Status: <span class="text-emerald-400 font-bold">STREAMING READY</span>
+                            </div>
+                        </div>
+                    </div>
+                    <button onclick="window.TechGuardian.runPersonaCheck('backend_master')"
+                        class="w-full mt-2 py-1.5 bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 border border-blue-500/40 rounded-lg text-xs font-semibold transition flex items-center justify-center space-x-1.5 cursor-pointer">
+                        <i class="fa-solid fa-bolt text-[10px]"></i>
+                        <span>Uji Latensi & Pipeline</span>
+                    </button>
+                </div>
+
+                <!-- 2. Code Master -->
+                <div
+                    class="bg-slate-900/80 border border-emerald-500/30 rounded-xl p-4 space-y-3 flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                            <div class="flex items-center space-x-2">
+                                <div
+                                    class="w-7 h-7 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center justify-center text-xs">
+                                    <i class="fa-solid fa-code"></i>
+                                </div>
+                                <span class="font-bold text-white text-xs">Code Master</span>
+                            </div>
+                            <span
+                                class="text-[9px] bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded mono-font">OPTIMAL</span>
+                        </div>
+                        <p class="text-[11px] text-slate-400 mt-2 leading-relaxed">Menjaga arsitektur kode bersih, 8
+                            modul terpisah rapi tanpa spaghetti, dan render visual 60 FPS.</p>
+                        <div class="mt-2 text-[10px] mono-font text-slate-300 space-y-0.5">
+                            <div>• Arsitektur: <span class="text-emerald-300 font-bold">MODULAR CLEAN CODE</span></div>
+                            <div>• Syntax Error: <span class="text-emerald-400 font-bold">0 DEFECTS</span></div>
+                        </div>
+                    </div>
+                    <button onclick="window.TechGuardian.runPersonaCheck('code_master')"
+                        class="w-full mt-2 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/40 rounded-lg text-xs font-semibold transition flex items-center justify-center space-x-1.5 cursor-pointer">
+                        <i class="fa-solid fa-microchip text-[10px]"></i>
+                        <span>Audit Performa UI</span>
+                    </button>
+                </div>
+
+                <!-- 3. Bug Hunter -->
+                <div
+                    class="bg-slate-900/80 border border-rose-500/30 rounded-xl p-4 space-y-3 flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                            <div class="flex items-center space-x-2">
+                                <div
+                                    class="w-7 h-7 rounded-lg bg-rose-500/10 text-rose-400 border border-rose-500/30 flex items-center justify-center text-xs">
+                                    <i class="fa-solid fa-bug-slash"></i>
+                                </div>
+                                <span class="font-bold text-white text-xs">Bug Hunter</span>
+                            </div>
+                            <span
+                                class="text-[9px] bg-rose-500/20 text-rose-300 px-2 py-0.5 rounded mono-font">GUARDED</span>
+                        </div>
+                        <p class="text-[11px] text-slate-400 mt-2 leading-relaxed">Melindungi aplikasi dari crash saat
+                            input kosong, error jaringan, format tanggal anomali, dan edge-cases.</p>
+                        <div class="mt-2 text-[10px] mono-font text-slate-300 space-y-0.5">
+                            <div>• Proteksi: <span class="text-rose-300 font-bold">ZERO-CRASH TRAPS</span></div>
+                            <div>• Error Boundary: <span class="text-emerald-400 font-bold">100% SECURE</span></div>
+                        </div>
+                    </div>
+                    <button onclick="window.TechGuardian.runPersonaCheck('bug_hunter')"
+                        class="w-full mt-2 py-1.5 bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/40 rounded-lg text-xs font-semibold transition flex items-center justify-center space-x-1.5 cursor-pointer">
+                        <i class="fa-solid fa-stethoscope text-[10px]"></i>
+                        <span>Jalankan Stress Test</span>
+                    </button>
+                </div>
+
+                <!-- 4. Project Manager (Pengontrol Proyek) -->
+                <div
+                    class="bg-slate-900/80 border border-amber-500/30 rounded-xl p-4 space-y-3 flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                            <div class="flex items-center space-x-2">
+                                <div
+                                    class="w-7 h-7 rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/30 flex items-center justify-center text-xs">
+                                    <i class="fa-solid fa-list-check"></i>
+                                </div>
+                                <span class="font-bold text-white text-xs">Project Manager</span>
+                            </div>
+                            <span class="text-[9px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded mono-font">ON
+                                SCHEDULE</span>
+                        </div>
+                        <p class="text-[11px] text-slate-400 mt-2 leading-relaxed">Mengorkestrasi seluruh alur kerja
+                            proyek, checklist fitur pengguna, dan keselarasan integrasi terminal.</p>
+                        <div class="mt-2 text-[10px] mono-font text-slate-300 space-y-0.5">
+                            <div>• Milestone: <span class="text-amber-300 font-bold">PHASE 4 COMPLETED</span></div>
+                            <div>• Kepatuhan Fitur: <span class="text-emerald-400 font-bold">10/10 TERPENUHI</span>
+                            </div>
+                        </div>
+                    </div>
+                    <button onclick="window.TechGuardian.runPersonaCheck('project_manager')"
+                        class="w-full mt-2 py-1.5 bg-amber-600/20 hover:bg-amber-600/40 text-amber-300 border border-amber-500/40 rounded-lg text-xs font-semibold transition flex items-center justify-center space-x-1.5 cursor-pointer">
+                        <i class="fa-solid fa-clipboard-check text-[10px]"></i>
+                        <span>Audit Kepatuhan Fitur</span>
+                    </button>
+                </div>
+
+                <!-- 5. Saiber Key Master (Cyber Security) -->
+                <div
+                    class="bg-slate-900/80 border border-purple-500/30 rounded-xl p-4 space-y-3 flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                            <div class="flex items-center space-x-2">
+                                <div
+                                    class="w-7 h-7 rounded-lg bg-purple-500/10 text-purple-400 border border-purple-500/30 flex items-center justify-center text-xs">
+                                    <i class="fa-solid fa-user-shield"></i>
+                                </div>
+                                <span class="font-bold text-white text-xs">Saiber Key Master</span>
+                            </div>
+                            <span
+                                class="text-[9px] bg-purple-500/20 text-purple-300 px-2 py-0.5 rounded mono-font">ENCRYPTED</span>
+                        </div>
+                        <p class="text-[11px] text-slate-400 mt-2 leading-relaxed">Menjaga enkripsi API Key di vault
+                            client, sanitasi payload input dari injeksi XSS, dan proteksi webhook.</p>
+                        <div class="mt-2 text-[10px] mono-font text-slate-300 space-y-0.5">
+                            <div>• Cryptovault: <span class="text-purple-300 font-bold">LOCAL ENCRYPTED</span></div>
+                            <div>• XSS Sanitization: <span class="text-emerald-400 font-bold">PASSED</span></div>
+                        </div>
+                    </div>
+                    <button onclick="window.TechGuardian.runPersonaCheck('cyber_key_master')"
+                        class="w-full mt-2 py-1.5 bg-purple-600/20 hover:bg-purple-600/40 text-purple-300 border border-purple-500/40 rounded-lg text-xs font-semibold transition flex items-center justify-center space-x-1.5 cursor-pointer">
+                        <i class="fa-solid fa-lock text-[10px]"></i>
+                        <span>Audit Sanitasi & Key Vault</span>
+                    </button>
+                </div>
+
+                <!-- 6. Grand Master Vance (Supreme Trader Reference) -->
+                <div
+                    class="bg-slate-900/80 border border-yellow-500/40 rounded-xl p-4 space-y-3 flex flex-col justify-between bg-gradient-to-br from-slate-900 via-slate-900 to-yellow-950/20">
+                    <div>
+                        <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                            <div class="flex items-center space-x-2">
+                                <div
+                                    class="w-7 h-7 rounded-lg bg-yellow-500/10 text-yellow-400 border border-yellow-500/30 flex items-center justify-center text-xs">
+                                    <i class="fa-solid fa-chess-king"></i>
+                                </div>
+                                <span class="font-bold text-white text-xs">Grand Master Vance</span>
+                            </div>
+                            <span
+                                class="text-[9px] bg-yellow-500/20 text-yellow-300 px-2 py-0.5 rounded mono-font font-bold">50-YR
+                                BENCHMARK</span>
+                        </div>
+                        <p class="text-[11px] text-slate-400 mt-2 leading-relaxed">Menjadi acuan standar logika
+                            fundamental makro-mikro, penolakan harga nominal dolar, dan struktur SMC.</p>
+                        <div class="mt-2 text-[10px] mono-font text-slate-300 space-y-0.5">
+                            <div>• Standard Rule: <span class="text-yellow-300 font-bold">PIPS ONLY (NO $ PRICES)</span>
+                            </div>
+                            <div>• Tape Reading: <span class="text-emerald-400 font-bold">SMC STRICT</span></div>
+                        </div>
+                    </div>
+                    <button onclick="window.TechGuardian.runPersonaCheck('supreme_master')"
+                        class="w-full mt-2 py-1.5 bg-yellow-600/20 hover:bg-yellow-600/40 text-yellow-300 border border-yellow-500/40 rounded-lg text-xs font-semibold transition flex items-center justify-center space-x-1.5 cursor-pointer">
+                        <i class="fa-solid fa-scale-balanced text-[10px]"></i>
+                        <span>Verifikasi Standar Finansial</span>
+                    </button>
+                </div>
+
+            </div>
+
+            <!-- PUSAT ESKALASI & MANAJEMEN TIKET PROYEK 24/7 (PROJECT MANAGER CENTRAL DISPATCH) -->
+            <div
+                class="glass-panel p-5 rounded-2xl border border-amber-500/40 bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/20 space-y-4">
+                <div
+                    class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-3 gap-2">
+                    <div class="flex items-center space-x-2.5">
+                        <div
+                            class="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/30 flex items-center justify-center text-sm font-bold">
+                            <i class="fa-solid fa-tower-broadcast animate-pulse"></i>
+                        </div>
+                        <div>
+                            <div class="flex items-center space-x-2">
+                                <h3 class="font-bold text-white text-sm sm:text-base">Pusat Eskalasi 24/7: Project
+                                    Manager Central Command</h3>
+                                <span
+                                    class="px-2 py-0.5 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded text-[9px] font-bold mono-font">PINTU
+                                    UTAMA ESKALASI</span>
+                            </div>
+                            <p class="text-xs text-slate-400">Semua persona bekerja 24/7. Seluruh pengajuan proyek baru
+                                atau temuan masalah dialirkan langsung kepada Project Manager.</p>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center space-x-2">
+                        <button onclick="window.TechGuardian.simulateAutonomousIncident()"
+                            class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-semibold rounded-xl border border-amber-500/30 transition flex items-center space-x-1.5 cursor-pointer"
+                            title="Simulasi deteksi masalah otomatis 24/7">
+                            <i class="fa-solid fa-bolt text-xs"></i>
+                            <span>Simulasi 24/7 Alert</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Form Pengajuan Proyek / Laporan Masalah -->
+                <div class="bg-slate-950/90 p-4 rounded-xl border border-slate-800 space-y-3">
+                    <span
+                        class="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center space-x-1.5">
+                        <i class="fa-solid fa-pen-to-square"></i>
+                        <span>Form Pengajuan Proyek Baru / Laporan Masalah:</span>
+                    </span>
+
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-2.5">
+                        <div class="md:col-span-2">
+                            <label class="block text-[11px] text-slate-400 mb-1 font-medium">Judul Pengajuan /
+                                Masalah:</label>
+                            <input type="text" id="escTitle"
+                                placeholder="Contoh: Optimasi cache kalender / Penambahan indikator..."
+                                class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-amber-500">
+                        </div>
+
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1 font-medium">Kategori:</label>
+                            <select id="escCategory"
+                                class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500">
+                                <option value="Pengajuan Proyek Baru">Pengajuan Proyek Baru</option>
+                                <option value="Laporan Masalah / Stabilitas">Laporan Masalah / Stabilitas</option>
+                                <option value="Optimasi Kinerja & Latensi">Optimasi Kinerja & Latensi</option>
+                                <option value="Audit Keamanan Siber">Audit Keamanan Siber</option>
+                                <option value="Kepatuhan Logika Finansial">Kepatuhan Logika Finansial</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1 font-medium">Pelapor (Persona /
+                                User):</label>
+                            <select id="escReporter"
+                                class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500">
+                                <option value="User (Pengguna)">User (Pengguna)</option>
+                                <option value="Bug Hunter">Bug Hunter (QA)</option>
+                                <option value="Backend Master">Backend Master</option>
+                                <option value="Code Master">Code Master</option>
+                                <option value="Saiber Key Master">Saiber Key Master</option>
+                                <option value="Grand Master Vance">Grand Master Vance</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-2.5">
+                        <div class="md:col-span-3">
+                            <label class="block text-[11px] text-slate-400 mb-1 font-medium">Deskripsi & Catatan
+                                Teknis:</label>
+                            <input type="text" id="escDescription"
+                                placeholder="Jelaskan kebutuhan fitur atau detail anomali yang ditemukan..."
+                                class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-amber-500">
+                        </div>
+
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1 font-medium">Tingkat Prioritas:</label>
+                            <div class="flex space-x-2">
+                                <select id="escPriority"
+                                    class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-500">
+                                    <option value="P1 - Tinggi">P1 - Tinggi</option>
+                                    <option value="P0 - Kritis">P0 - Kritis (Segera)</option>
+                                    <option value="P2 - Normal">P2 - Normal</option>
+                                </select>
+                                <button onclick="window.TechGuardian.submitEscalationForm()"
+                                    class="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs rounded-xl transition shrink-0 cursor-pointer shadow-md shadow-amber-500/20">
+                                    <i class="fa-solid fa-paper-plane mr-1"></i> Ajukan
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Daftar Tiket & Antrean Eskalasi Project Manager -->
+                <div class="space-y-2 pt-1">
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="font-bold text-slate-300 flex items-center space-x-2">
+                            <i class="fa-solid fa-list-check text-amber-400"></i>
+                            <span>Daftar Tiket Eskalasi Project Manager (Project & Issue Ledger):</span>
+                        </span>
+                        <div class="flex items-center space-x-3 text-[11px] mono-font">
+                            <span class="text-amber-400 font-bold">Aktif: <strong
+                                    id="ticketCountActive">0</strong></span>
+                            <span class="text-slate-600">|</span>
+                            <span class="text-emerald-400 font-bold">Terselesaikan: <strong
+                                    id="ticketCountResolved">4</strong></span>
+                        </div>
+                    </div>
+
+                    <div id="escalationTicketsList" class="space-y-2 max-h-56 overflow-y-auto pr-1">
+                        <!-- Populated dynamically via window.TechGuardian.renderEscalationTickets() -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Live Diagnostic Terminal Console Log -->
+            <div class="space-y-2 pt-2">
+                <div class="flex items-center justify-between text-xs">
+                    <span class="font-bold text-slate-400 flex items-center space-x-2">
+                        <i class="fa-solid fa-terminal text-emerald-400"></i>
+                        <span>Live Diagnostic Console (Output Pengawal Sistem):</span>
+                    </span>
+                    <button onclick="window.TechGuardian.clearLogs()"
+                        class="text-[11px] text-slate-500 hover:text-white transition cursor-pointer">
+                        Bersihkan Log
+                    </button>
+                </div>
+                <div id="guardianConsoleLogs"
+                    class="bg-black/80 border border-slate-800 rounded-xl p-3.5 max-h-48 overflow-y-auto space-y-1 mono-font select-text">
+                    <!-- Logs dynamically appended via window.TechGuardian.log() -->
+                </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="pt-3 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+                <div class="flex items-center space-x-2">
+                    <i class="fa-solid fa-circle-check text-emerald-400"></i>
+                    <span>Seluruh persona aktif menjaga performa runtime web 100%.</span>
+                </div>
+                <button onclick="window.TechGuardian.closeModal()"
+                    class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-xl border border-slate-700 transition cursor-pointer">
+                    Tutup Guardian Desk
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Notification Toast Container -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 space-y-2 pointer-events-none"></div>
+
+    <!-- Modular Application Scripts -->
+    <script src="js/config.js"></script>
+    <script src="js/mock-data.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/calendar-data.js"></script>
+    <script src="js/calendar.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/council.js"></script>
+    <script src="js/app.js"></script>
+</body>
+
+</html>

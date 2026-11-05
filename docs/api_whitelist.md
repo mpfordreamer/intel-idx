@@ -56,21 +56,32 @@
 
 ---
 
-### 🟠 4. Bitcoin Intelligence (`/api/v1/btc`)
+### 🪙 4. Crypto Intelligence & WhaleAlpha Screener (`/api/v1/crypto`)
 
-| Method | Endpoint | Fungsi | Service Boundary |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/btc` | **All-in-One**: Siklus Halving ke-4 (fase & sisa hari), aliran Spot ETF Wall Street ($IBIT, $FBTC), likuiditas M2 dunia, level teknikal Pivot S/R SMC, dan `social_text` | `CryptoIntelligenceService.get_bitcoin_intelligence()` |
-| `GET` | `/api/v1/btc/news` | Feed berita pasar Bitcoin, regulasi crypto, dan arus likuiditas institusi | `CryptoIntelligenceService.get_news()` |
+| Method | Endpoint | Query / Path Params | Deskripsi & Fungsi | Service Boundary | Output Schema |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/crypto/screener` | `min_win_rate` (float: 75.0), `max_drawdown` (float: 10.0), `chain` (str, opt), `strategy` (str, opt), `search` (str, opt), `anti_wash_trading` (bool: true) | **WhaleAlpha Institutional Screener**: Menyaring dompet whale institusi dengan kontrol risiko ketat (Win Rate $\ge 75\%$, Max Drawdown $\le 10\%$, Multi-chain: ETH, SOL, ARB, BASE), Alpha Score (0-100), dan verifikasi anti-wash trading. | `CryptoScreenerService.get_screener_whales()` | `CryptoScreenerResponse` |
+| `GET` | `/api/v1/crypto/screener/{whale_id}` | `whale_id` (str, required) | **Deep Whale Dossier**: Rasio finansial hedge-fund (Sharpe > 2.5, Sortino, Calmar), kurva ekuitas 90-hari vs benchmark BTC & ETH, underwater drawdown dari ATH, 12-month PnL heatmap (Jan-Des), dan closed trades lengkap dengan Tx Hash. | `CryptoScreenerService.get_whale_detail()` | `WhaleDetailResponse` |
+| `GET` | `/api/v1/crypto/signals` | - | **Live Whale Signals Stream**: Real-time institutional BUY/SELL signals stream across active chains (deteksi eksekusi swap besar nominal $\ge \$100\text{k}$). | `CryptoScreenerService.get_live_signals()` | `list[LiveWhaleSignal]` |
+| `GET` | `/api/v1/crypto/btc` | - | **All-in-One Bitcoin Intelligence**: Siklus Halving ke-4 (fase & sisa hari), aliran dana harian ETF Spot Wall Street ($IBIT, $FBTC), likuiditas M2 dunia, level teknikal Pivot S/R SMC, dan `social_text`. | `CryptoIntelligenceService.get_bitcoin_intelligence()` | `BitcoinFundamentalData` (Dual Schema + `social_text`) |
+| `GET` | `/api/v1/crypto/btc/news` | - | Real-time Bitcoin, crypto market, and ETF inflow news feed. | `CryptoIntelligenceService.get_news()` | `dict[str, list[SectorNewsItem]]` |
+| `GET` | `/api/v1/crypto/btc/forensics` | `context` (str, opt), `engine` (str, opt: 'hermes'/'langgraph') | Deep Bitcoin macro forensic synthesis via Dual-Engine Architecture (Hermes cognitive agent vs LangGraph deterministic). | `EngineOrchestrator.execute_btc_forensics()` | `MacroForensicSynthesisResponse` |
+| `GET` | `/api/v1/crypto/btc/analysis` | `engine` (str, opt), `agent` (str, opt) | Fast selector alias for Bitcoin forensics engine. | `EngineOrchestrator.execute_btc_forensics()` | `MacroForensicSynthesisResponse` |
+| `POST` | `/api/v1/crypto/screener/broadcast` | `channel` (str, default 'all'), `target` (str, opt), `whale_id` (str, opt), `chain` (str, opt) | **WhaleAlpha Radar Multi-Channel Broadcast**: Siaran ringkasan radar institusional whale ke WhatsApp, Telegram, Discord, dan Website. | `BroadcastService.broadcast_multichannel()` | `BroadcastMultichannelResponse` |
+| `POST` | `/api/v1/crypto/signals/broadcast` | `channel` (str, default 'all'), `target` (str, opt), `min_amount_usd` (float: 100000.0) | **Big Whale Transaction Alert Broadcast**: Siaran alert instan on-demand untuk transaksi besar whale $\ge \$100\text{k}$. (Juga dijalankan otomatis via Cron setiap 5 menit). | `BroadcastService.broadcast_multichannel()` | `BroadcastMultichannelResponse` |
+| `POST` | `/api/v1/crypto/btc/broadcast` | `channel` (str, default 'all'), `target` (str, opt) | Multi-channel broadcast dispatch for Bitcoin cycle report (WhatsApp, Telegram, Discord, Web). | `BroadcastService.broadcast_multichannel()` | `BroadcastMultichannelResponse` |
 
 ---
 
 ### 🟡 5. Emas Fisik & Logam Mulia (`/api/v1/xau`)
 
-| Method | Endpoint | Fungsi | Service Boundary |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/xau` | **All-in-One**: Harga Emas Spot (XAU/USD), 4 pendorong makro (TIPS 10Y real yield, DXY, cadangan bank sentral, lantai biaya AISC), rekomendasi ETF Emas US (skema flat sederhana: `$GLD`, `$IAU`, `$GDX`), saham tambang BEI (`ANTM`, `BRMS`, `MDKA`), dan `social_text` | `XAUService.get_gold_intelligence()` |
-| `GET` | `/api/v1/xau/news` | Feed berita pergerakan emas dunia, akumulasi devisa bank sentral, dan lelang US Treasury | `XAUService.get_news()` |
+| Method | Endpoint | Query / Path Params | Deskripsi & Fungsi | Service Boundary | Output Schema |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/xau` | - | **All-in-One Gold Intelligence**: Harga spot XAU/USD, 4 pendorong makro (TIPS 10Y real yield, DXY, devisa emas bank sentral, lantai biaya AISC), proksi ETF US (`$GLD`, `$IAU`), saham tambang BEI (`ANTM`, `BRMS`, `MDKA`), dan `social_text` siap siar WhatsApp. | `XAUService.get_gold_intelligence()` | `XAUUSDFundamentalData` (Dual Schema + `social_text`) |
+| `GET` | `/api/v1/xau/news` | - | Real-time bullion and precious metals news headlines feed. | `XAUService.get_news()` | `dict[str, list[SectorNewsItem]]` |
+| `GET` | `/api/v1/xau/forensics` | `context` (str, opt), `engine` (str, opt: 'hermes'/'langgraph') | Deep cross-asset macro synthesis via Dual-Engine Architecture (Hermes deep dossier vs LangGraph deterministic). | `EngineOrchestrator.execute_xau_forensics()` | `MacroForensicSynthesisResponse` |
+| `GET` | `/api/v1/xau/analysis` | `engine` (str, opt), `agent` (str, opt) | Fast selector alias for Gold forensics engine. | `EngineOrchestrator.execute_xau_forensics()` | `MacroForensicSynthesisResponse` |
+| `POST` | `/api/v1/xau/broadcast` | `channel` (str, default 'all'), `target` (str, opt) | Multi-channel broadcast dispatch (WhatsApp, Telegram, Discord, Web). | `BroadcastService.broadcast_multichannel()` | `BroadcastMultichannelResponse` |
 
 ---
 
@@ -83,16 +94,42 @@
 
 ---
 
-### ⚙️ 7. Operasional Sistem, Pindai QR WAHA & Webhook
+### ⚙️ 7. Operasional Sistem, Pindai QR WAHA, Multi-Channel Config & Webhook
 
 | Method | Endpoint | Fungsi | Keterangan |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/waha/{session_id}/qr` | Pindai QR Code WhatsApp multi-user langsung dari menu *Perangkat Tertaut* WhatsApp | Mengembalikan data URI gambar QR Code untuk frontend UI |
-| `GET` | `/api/v1/waha/{session_id}/status` | Cek status koneksi sesi WhatsApp (`WORKING`, `SCAN_QR_CODE`, `OFFLINE`) | Skalabilitas multi-tenant / multi-session |
+| `GET` | `/api/v1/broadcast/config/view` | **Visual Broadcast Configurator & QR Dashboard** | Buka di browser untuk memindai QR, melihat grup terdeteksi, & mengedit multi-grup XAU/Commodity/Crypto/Saham |
+| `GET` | `/api/v1/broadcast/config` | Mengambil status koneksi WAHA, daftar grup aktif, dan mapping target broadcast saat ini | Output JSON terstruktur |
+| `POST` | `/api/v1/broadcast/config` | Memperbarui mapping routing broadcast secara dinamis (tanpa perlu restart kontainer) | Disimpan persisten di Redis & disk cache |
+| `POST` | `/api/v1/macro/commodities/broadcast` | Siaran intelijen 12 komoditas fisik dunia ke grup khusus Komoditas | Terisolasi mutlak dari grup Ternak Saham |
+| `GET` | `/api/v1/waha/qr` | Pindai QR Code WhatsApp multi-user langsung dari menu *Perangkat Tertaut* WhatsApp | Mengembalikan data URI gambar QR Code untuk frontend UI |
+| `GET` | `/api/v1/waha/qr/view` | Visual QR Scanner HTML page dengan auto-refresh setiap 6 detik | Buka langsung di browser untuk menautkan perangkat WhatsApp |
+| `GET` | `/api/v1/waha/status` | Cek status koneksi sesi WhatsApp (`WORKING`, `SCAN_QR_CODE`, `OFFLINE`) | Skalabilitas multi-tenant / multi-session |
+| `GET` | `/api/v1/waha/chats` | Daftar seluruh chat & grup WhatsApp aktif beserta Group ID (`@g.us`) | Memudahkan penemuan Group ID untuk disalin ke konfigurasi |
 | `POST` | `/api/v1/monitor` | Pemicu manual pengumpulan berita dan pipeline AI (dilindungi `X-Api-Key`) | Memproses aksi korporasi baru |
 | `GET` | `/api/v1/events` | Histori 50 event bursa teranalisis terbaru | Digunakan pada dashboard web demo |
 | `POST` | `/webhook/waha` | Webhook penerima pesan masuk interaktif dari kontainer WAHA (`/cek`, `/summary`) | Integrasi WhatsApp bot |
 | `GET` | `/health` & `/metrics` | Liveness probe aktif PostgreSQL (`SELECT 1`) dan metrik sistem | Kubernetes & Docker healthcheck |
+
+---
+
+### ⚡ 8. Real-Time Streaming (WebSocket) & Multi-Timeframe Chart
+
+| Method | Endpoint | Protokol | Fungsi & Spesifikasi |
+| :--- | :--- | :--- | :--- |
+| `WS` | `/ws/market-stream` | Full Duplex WebSocket (RFC 6455) | Siaran tick data real-time setiap **1 detik** untuk IHSG, S&P 500, BTC, dan XAU. Mendukung subscription `{"action": "subscribe", "assets": [...]}` dan heartbeat `ping/pong`. |
+| `GET` | `/api/v1/macro/charts/{ticker}` | REST (HTTP JSON) | Mengembalikan array titik candle multi-timeframe (`?timeframe=1D|1W|1M|1Y`) untuk grafik interaktif. |
+| `GET` | `/api/v1/macro/barometer` | REST (HTTP JSON) | Snapshot real-time 4 aset barometer langsung dari PostgreSQL `realtime_market_quotes`. |
+
+---
+
+### 🌐 9. Katalog Sumber Data Terbuka (Open-Source / Free Data Provenance)
+
+| Provider / Platform | Endpoint Sumber Data | Ticker yang Dilayani | Kebijakan Biaya / Limit | Keterangan |
+| :--- | :--- | :--- | :--- | :--- |
+| **Binance Public Stream & REST** | `wss://stream.binance.com:9443/ws/btcusdt@ticker`<br>`https://api.binance.com/api/v3/ticker/price` | `BTC` (Bitcoin) | **100% Gratis** (Zero Auth, No Key) | Update sub-detik / 1 detik tanpa rate limit ketat |
+| **Yahoo Finance Rapid v8** | `https://query1.finance.yahoo.com/v8/finance/chart/{SYMBOL}` | `^JKSE` (IHSG), `GC=F` (Gold), `^GSPC` (SPX), `{TICKER}.JK` (BEI) | **100% Gratis** (Open Public Rapid API) | Resolusi tick 1m intraday hingga 1y |
+| **Finnhub Community Tier** | `https://finnhub.io/api/v1/quote?symbol={SYMBOL}` | Saham Wall Street (NVDA, AAPL, MSFT, dll.) | **100% Gratis** (Whitelisted 30 req/s) | Kuota komunitas resmi dengan Redis caching |
 
 ---
 

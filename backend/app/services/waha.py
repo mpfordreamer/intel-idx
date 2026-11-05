@@ -349,3 +349,50 @@ class WAHAClient:
             "qr_image_url": None,
             "message": "WAHA session is initializing. Please wait a few seconds and refresh.",
         }
+
+    async def get_chats(self, session_id: Optional[str] = None) -> list[dict]:
+        """
+        Retrieves list of active WhatsApp chats and groups for the session.
+        Enables easy discovery of group IDs (e.g. 120363xxxxxx@g.us) to set BROADCAST_CHAT_ID_CRYPTO.
+        """
+        active_session = session_id or self.session_name
+        base_url = await self._resolve_api_url()
+        headers = {"X-Api-Key": settings.WAHA_API_KEY}
+
+        candidates = [
+            f"{base_url}/api/{active_session}/chats",
+            f"{base_url}/api/chats?session={active_session}",
+            f"{base_url}/api/chats",
+        ]
+
+        chats_data = []
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                for url in candidates:
+                    try:
+                        resp = await client.get(url, headers=headers)
+                        if resp.status_code == 200:
+                            data = resp.json()
+                            if isinstance(data, list):
+                                chats_data = data
+                                break
+                    except Exception:
+                        continue
+        except Exception as e:
+            logger.error(f"Error fetching chats from WAHA: {e}")
+
+        result = []
+        for chat in chats_data:
+            if isinstance(chat, dict):
+                cid = chat.get("id")
+                if not cid:
+                    continue
+                cname = chat.get("name") or chat.get("subject") or cid
+                is_group = bool(chat.get("isGroup", False) or "@g.us" in str(cid))
+                result.append({
+                    "id": cid,
+                    "name": cname,
+                    "isGroup": is_group,
+                })
+        return result
+

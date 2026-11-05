@@ -217,3 +217,24 @@ async def stop_waha_session(session_id: Optional[str] = Query(default=None, desc
     target = session_id or settings.WAHA_SESSION
     return await waha_client.stop_session(session_id=target)
 
+
+@router.get(
+    "/chats",
+    summary="List active WhatsApp chats and groups (Discover Group IDs for .env)",
+    status_code=status.HTTP_200_OK,
+)
+async def get_waha_chats(session_id: Optional[str] = Query(default=None, description="WAHA session identifier")):
+    """
+    Returns list of active WhatsApp chats and groups for the linked session.
+    Allows easy retrieval of group IDs (e.g. 120363xxxxxx@g.us) to set BROADCAST_CHAT_ID_CRYPTO in .env.
+    """
+    target = session_id or settings.WAHA_SESSION
+    chats = await waha_client.get_chats(session_id=target)
+    return {
+        "status": "success",
+        "session_id": target,
+        "total": len(chats),
+        "data": chats,
+    }
+
+

@@ -56,7 +56,7 @@ htmlcov/
 coverage.xml
 
 # ------------------------------------------------------------------------------
-# 3. NODE.JS & NEXT.JS FRONTEND BUILD DIRECTORIES
+# 3. NODE.JS, SVELTEKIT & FRONTEND BUILD DIRECTORIES
 # ------------------------------------------------------------------------------
 node_modules/
 frontend/node_modules/
@@ -64,12 +64,25 @@ frontend/node_modules/
 frontend/.next/
 out/
 frontend/out/
+.svelte-kit/
+frontend/.svelte-kit/
+build/
+frontend/build/
+.vercel/
+frontend/.vercel/
 *.tsbuildinfo
 frontend/*.tsbuildinfo
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+
+# ------------------------------------------------------------------------------
+# 3B. EXPLICITLY TRACKED ASSETS & REFERENCE TERMINAL (DO NOT IGNORE)
+# ------------------------------------------------------------------------------
+!reference/
+!backend/app/data/
+!backend/app/data/calendar_events.json
 
 # ------------------------------------------------------------------------------
 # 4. LOGS, CACHE, LOCAL STORAGE, DATABASES & HERMES RUNTIME

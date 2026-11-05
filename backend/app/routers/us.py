@@ -1,4 +1,6 @@
 from fastapi import APIRouter, HTTPException, Query, status
+from typing import Optional, Dict, Any
+
 from app.schemas.sector_schema import (
     SectorRecommendationsResponse,
     SectorDetailResponse,
@@ -84,9 +86,9 @@ async def get_us_stock_all_in_one(ticker: str):
 )
 async def get_us_stock_forensics(
     ticker: str,
-    engine: str | None = Query(
+    engine: Optional[str] = Query(
         default=None,
-        description="Analysis engine: 'hermes' (deep cognitive dossier) or 'langgraph' (fast quantitative)"
+        description="Analysis engine: 'hermes' (deep cognitive dossier) or 'langgraph' (fast quantitative)",
     ),
 ):
     """
@@ -107,19 +109,19 @@ async def get_us_stock_forensics(
         )
 
 
-
 @router.get(
     "/stocks",
     summary="Search 503 S&P 500 constituent stocks by ticker, name, or sector",
     status_code=status.HTTP_200_OK,
 )
 async def search_us_stocks(
-    q: str | None = Query(default=None, description="Search keyword (ticker, company name, or sub-industry)"),
-    sector: str | None = Query(default=None, description="Filter by GICS Sector (e.g. Information Technology, Financials)"),
+    q: Optional[str] = Query(default=None, description="Search keyword (ticker, company name, or sub-industry)"),
+    sector: Optional[str] = Query(default=None, description="Filter by GICS Sector (e.g. Information Technology, Financials)"),
     limit: int = Query(default=50, ge=1, le=503, description="Max results to return"),
 ):
     """
     Multi-criteria search over 503 S&P 500 constituents loaded from backend/rag/us.csv.
+    Symmetrically harmonized with IDX search endpoint.
     """
     return await us_stock_service.search_stocks(query=q, sector=sector, limit=limit)
 
@@ -140,38 +142,49 @@ async def suggest_us_stocks(
         "query": q,
         "suggestions": [
             {
-                "symbol": r["ticker"],
-                "name": r["company_name"],
+                "symbol": r.get("ticker", ""),
+                "name": r.get("company_name", ""),
                 "market": "US",
-                "sector": r["sector"],
+                "sector": r.get("sector", "US Equities"),
             }
             for r in res.get("results", [])
         ],
     }
 
 
+# =====================================================================
+# 3. 👑 KONGLOMERASI & STRUKTUR KEPEMILIKAN (Top 20 US Richest Persons)
+# =====================================================================
+
 @router.get(
-    "/stocks/{ticker}/congress",
-    summary="Get US Congressional stock trading disclosures (STOCK Act) for a ticker",
+    "/conglomerates",
+    summary="Get Top 20 US Richest Persons & Institutional Empires (Musk, Bezos, Ellison, Zuckerberg, Buffett, Huang, etc.)",
     status_code=status.HTTP_200_OK,
 )
-async def get_us_stock_congress_trades(ticker: str):
-    """Returns official STOCK Act filings (Senate & House of Representatives) for target ticker."""
-    from app.services.congress_service import CongressService
-    congress_svc = CongressService()
-    return await congress_svc.get_trades_by_ticker(ticker)
+async def get_us_conglomerates():
+    """
+    Returns structured list of Top 20 US Richest Persons and their constituent Wall Street equity tickers.
+    Symmetrically mirrors the IDX /conglomerates endpoint.
+    """
+    return us_stock_service.get_all_conglomerates()
 
 
 @router.get(
-    "/congress/recent",
-    summary="Get recent US Congressional stock trades across all members (STOCK Act)",
+    "/conglomerates/{group_id}",
+    summary="Get detail and constituent tickers of a specific US tycoon/conglomerate group",
     status_code=status.HTTP_200_OK,
 )
-async def get_recent_congress_trades(limit: int = Query(default=15, ge=1, le=50)):
-    """Returns latest disclosed stock transactions across all US Congress members."""
-    from app.services.congress_service import CongressService
-    congress_svc = CongressService()
-    return await congress_svc.get_recent_trades(limit=limit)
+async def get_us_conglomerate_detail(group_id: str):
+    """
+    Retrieves deep dossier and affiliated issuers for a specific US tycoon/conglomerate group.
+    """
+    detail = us_stock_service.get_conglomerate_detail(group_id)
+    if not detail:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"US Conglomerate / Tycoon group '{group_id}' not found.",
+        )
+    return detail
 
 
 @router.get(
@@ -190,6 +203,8 @@ async def get_us_stock_quote(ticker: str):
     return {
         "status": "success",
         "ticker": clean_sym,
+        "market": "US",
+        "currency": "USD",
         "quote": quote,
         "profile": profile,
         "metrics": metrics.get("metric", {}),
@@ -216,6 +231,41 @@ async def get_snp500_dossier(ticker: str):
     return data
 
 
+@router.get(
+    "/stocks/{ticker}/insider",
+    summary="Get US Congressional & Institutional Insider trading disclosures (STOCK Act) for a ticker",
+    status_code=status.HTTP_200_OK,
+)
+async def get_us_stock_insider(ticker: str):
+    """
+    Returns official STOCK Act filings and insider disclosures for target US ticker.
+    Symmetrically mirrors the IDX /stocks/{ticker}/insider endpoint.
+    """
+    return await us_stock_service.get_insider_trades(ticker)
+
+
+@router.get(
+    "/stocks/{ticker}/congress",
+    summary="Get US Congressional stock trading disclosures (STOCK Act) for a ticker (Backwards Compatible)",
+    status_code=status.HTTP_200_OK,
+)
+async def get_us_stock_congress_trades(ticker: str):
+    """Returns official STOCK Act filings (Senate & House of Representatives) for target ticker."""
+    return await us_stock_service.get_insider_trades(ticker)
+
+
+@router.get(
+    "/congress/recent",
+    summary="Get recent US Congressional stock trades across all members (STOCK Act)",
+    status_code=status.HTTP_200_OK,
+)
+async def get_recent_congress_trades(limit: int = Query(default=15, ge=1, le=50)):
+    """Returns latest disclosed stock transactions across all US Congress members."""
+    from app.services.congress_service import CongressService
+    congress_svc = CongressService()
+    return await congress_svc.get_recent_trades(limit=limit)
+
+
 @router.post(
     "/analyze-cache",
     summary="Analyze US cached articles using S&P 500 RAG dossiers",
@@ -223,7 +273,7 @@ async def get_snp500_dossier(ticker: str):
 )
 async def analyze_us_cache_articles(
     limit: int = Query(default=15, ge=1, le=50, description="Max cached articles to analyze"),
-    ticker: str | None = Query(default=None, description="Optional S&P 500 ticker filter (e.g. BX, NVDA, AAPL)"),
+    ticker: Optional[str] = Query(default=None, description="Optional S&P 500 ticker filter (e.g. BX, NVDA, AAPL)"),
 ):
     """
     Scans recent articles in backend/cache/us (CNBC US and TradingView),
@@ -246,7 +296,7 @@ async def get_us_news():
 
 
 # =====================================================================
-# 3. ⚡ SCRAPER PIPELINE & ALERTING
+# 4. ⚡ SCRAPER PIPELINE & ALERTING
 # =====================================================================
 
 @router.post(
@@ -283,7 +333,7 @@ async def run_us_scrapers(broadcast: bool = Query(default=False, description="Br
 )
 async def broadcast_us_report(
     channel: str = Query(default="whatsapp", description="Target platform: 'whatsapp', 'telegram', 'discord', 'website', or 'all'"),
-    target_chat_id: str | None = Query(default=None, description="Optional override WhatsApp Chat ID / target"),
+    target_chat_id: Optional[str] = Query(default=None, description="Optional override WhatsApp Chat ID / target"),
 ):
     """
     Manually triggers formatted alert dispatch to US Intel AI broadcast channels.
@@ -310,7 +360,7 @@ async def broadcast_us_report(
 
 
 # =====================================================================
-# 4. 🏛️ BACKWARDS COMPATIBILITY (Hidden from Swagger /docs)
+# 5. 🏛️ BACKWARDS COMPATIBILITY (Hidden from Swagger /docs)
 # =====================================================================
 
 @router.get("/fundamental/{ticker}", include_in_schema=False)

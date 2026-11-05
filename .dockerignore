@@ -1,0 +1,47 @@
+# Git and Version Control
+.git/
+.gitignore
+
+# Reference terminal is explicitly included and NOT ignored
+!reference/
+
+# Agents & Prompt Docs
+.agents/
+docs/
+PRD.md
+*.md
+
+# Frontend Build & Cache
+frontend/.svelte-kit/
+frontend/node_modules/
+frontend/build/
+frontend/.vercel/
+
+# Python Cache & Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+.venv/
+venv/
+env/
+backend/.venv/
+
+# Testing & Coverage
+.pytest_cache/
+.coverage
+htmlcov/
+*.log
+tests/
+backend/tests/
+
+# IDE & OS Specific Files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Scraper History & Cache
+cache/
+backend/cache/
+

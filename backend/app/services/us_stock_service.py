@@ -383,3 +383,51 @@ Regulated and listed on US exchanges with high institutional liquidity, SEC disc
             "limit": limit,
             "items": matched_items,
         }
+
+    def get_all_conglomerates(self) -> dict[str, Any]:
+        """
+        Returns Top 20 US Richest Persons & Institutional Empires with constituent tickers.
+        Symmetrically mirrors the IDX Conglomerates structure.
+        """
+        conglos_path = Path(__file__).resolve().parent.parent.parent / "rag" / "us_conglomerates.json"
+        if not conglos_path.exists():
+            return {"status": "success", "total_groups": 0, "groups": []}
+        try:
+            with open(conglos_path, mode="r", encoding="utf-8") as f:
+                data = json.load(f)
+            return {
+                "status": "success",
+                "market": "US",
+                "title": "Top 20 US Richest Persons & Institutional Conglomerates",
+                "total_groups": len(data),
+                "groups": data,
+            }
+        except Exception as e:
+            logger.error(f"Failed to load US conglomerates: {e}")
+            return {"status": "error", "message": str(e), "groups": []}
+
+    def get_conglomerate_detail(self, group_id: str) -> Optional[dict[str, Any]]:
+        """
+        Retrieves deep dossier on a specific US tycoon/conglomerate group.
+        """
+        data = self.get_all_conglomerates().get("groups", [])
+        clean_id = group_id.strip().lower()
+        for g in data:
+            if (
+                g.get("group_id") == clean_id
+                or clean_id in g.get("group_name", "").lower()
+                or clean_id in g.get("lead_figure", "").lower()
+                or any(clean_id == t.lower() for t in g.get("primary_tickers", []))
+            ):
+                return g
+        return None
+
+    async def get_insider_trades(self, ticker: str) -> dict[str, Any]:
+        """
+        Returns US Congressional stock trading disclosures (STOCK Act) as insider trades.
+        Symmetrical counterpart to IDX insider transactions.
+        """
+        from app.services.congress_service import CongressService
+        congress_svc = CongressService()
+        return await congress_svc.get_trades_by_ticker(ticker)
+

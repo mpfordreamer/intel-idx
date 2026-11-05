@@ -14,6 +14,7 @@ from app.services.sector_mapping import (
     FOREIGN_EXCHANGE_SUFFIXES,
     NON_US_EXCHANGE_PREFIXES,
 )
+from app.utils.yahoo_rate_limiter import YahooRateLimiterAndCache, TTL_NEWS_SEARCH
 from app.utils.logger import get_logger
 
 logger = get_logger("scraper.yahoo_finance")
@@ -88,6 +89,14 @@ class YahooFinanceScraper(BaseScraper):
         reraise=True,
     )
     async def _fetch_search(self, query: str, client: httpx.AsyncClient) -> dict[str, Any]:
+        cache_key = f"news_search:{query.strip().lower()}"
+        cached = await YahooRateLimiterAndCache.get_cached(cache_key)
+        if cached and isinstance(cached, dict):
+            return cached
+
+        # Enforce human-like pacing delay (~2.0s with natural jitter) before Yahoo request
+        await YahooRateLimiterAndCache.acquire_pacing(min_delay_seconds=2.0)
+
         params = {
             "q": query,
             "quotesCount": 0,
@@ -99,7 +108,9 @@ class YahooFinanceScraper(BaseScraper):
         }
         response = await client.get(self.SEARCH_ENDPOINT, params=params, headers=headers)
         response.raise_for_status()
-        return response.json()
+        data = response.json()
+        await YahooRateLimiterAndCache.set_cached(cache_key, data, ttl_seconds=TTL_NEWS_SEARCH)
+        return data
 
     def _extract_ticker(self, title: str, related_tickers: list[str]) -> str | None:
         # 1. Strictly drop any Indonesian domestic stocks or corporate disclosures
@@ -185,20 +196,19 @@ class YahooFinanceScraper(BaseScraper):
 
     async def scrape(self) -> list[ScrapedRawDocument]:
         """
-        Executes concurrent searches across strategic Indonesian, S&P 500, and commodity queries.
-        Returns deduplicated ScrapedRawDocument list.
+        Executes human-paced searches across strategic Indonesian, S&P 500, and commodity queries.
+        Returns deduplicated ScrapedRawDocument list with Two-Tier Caching.
         """
         all_docs: list[ScrapedRawDocument] = []
         try:
             async with httpx.AsyncClient(timeout=15.0) as client:
-                tasks = [self._fetch_search(q, client) for q in self.SEARCH_QUERIES]
-                results = await asyncio.gather(*tasks, return_exceptions=True)
-
-                for res in results:
-                    if isinstance(res, dict):
-                        all_docs.extend(self._parse_news(res))
-                    elif isinstance(res, Exception):
-                        logger.warning(f"Yahoo Finance search task failed: {res}")
+                for q in self.SEARCH_QUERIES:
+                    try:
+                        res = await self._fetch_search(q, client)
+                        if isinstance(res, dict):
+                            all_docs.extend(self._parse_news(res))
+                    except Exception as qe:
+                        logger.warning(f"Yahoo Finance search failed for query '{q}': {qe}")
 
         except Exception as e:
             logger.error("Failed to scrape Yahoo Finance", error=str(e))

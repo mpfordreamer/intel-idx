@@ -72,7 +72,8 @@ class BaseScraper(ABC):
         recovery_cooldown_seconds: float = 600.0,
     ):
         self.source_name = source_name
-        self.category = category.lower().strip()
+        cat = category.lower().strip()
+        self.category = "macro" if cat == "xau" else cat
         self.root_cache_dir = Path(__file__).resolve().parent.parent.parent / "cache"
         self.cache_dir = self.root_cache_dir / self.category
         self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -88,7 +89,9 @@ class BaseScraper(ABC):
         if not documents:
             return
 
-        target_dir = (self.root_cache_dir / category.lower().strip()) if category else self.cache_dir
+        cat = (category.lower().strip() if category else self.category)
+        cat = "macro" if cat == "xau" else cat
+        target_dir = self.root_cache_dir / cat
         target_dir.mkdir(parents=True, exist_ok=True)
         file_path = target_dir / f"{self.source_name.lower()}_history.jsonl"
 
@@ -97,11 +100,15 @@ class BaseScraper(ABC):
                 doc_dict = doc.model_dump(mode="json")
                 f.write(json.dumps(doc_dict, ensure_ascii=False) + "\n")
 
-    def load_from_cache(self, category: str | None = None) -> list[ScrapedRawDocument]:
+    def load_from_cache(self, category: str | None = None, limit: int | None = 100) -> list[ScrapedRawDocument]:
         """
         Loads cached documents from JSON Lines history file with dual-path fallback.
+        Uses tail-reading via collections.deque(maxlen=limit) to prevent memory spikes
+        and event-loop starvation when history files grow into tens of megabytes.
         """
-        target_dir = (self.root_cache_dir / category.lower().strip()) if category else self.cache_dir
+        cat = (category.lower().strip() if category else self.category)
+        cat = "macro" if cat == "xau" else cat
+        target_dir = self.root_cache_dir / cat
         file_path = target_dir / f"{self.source_name.lower()}_history.jsonl"
 
         # Fallback to root cache if not found in category folder
@@ -112,15 +119,26 @@ class BaseScraper(ABC):
             else:
                 return []
 
+        lines_to_parse = []
+        try:
+            with open(file_path, "r", encoding="utf-8") as f:
+                if limit and limit > 0:
+                    from collections import deque
+                    lines_to_parse = list(deque(f, maxlen=limit))
+                else:
+                    lines_to_parse = f.readlines()
+        except Exception as e:
+            logger.warning(f"Error reading cache file {file_path}: {e}")
+            return []
+
         docs = []
-        with open(file_path, "r", encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if line:
-                    try:
-                        docs.append(ScrapedRawDocument.model_validate_json(line))
-                    except Exception:
-                        pass
+        for line in lines_to_parse:
+            line = line.strip()
+            if line:
+                try:
+                    docs.append(ScrapedRawDocument.model_validate_json(line))
+                except Exception:
+                    pass
         return docs
 
     @abstractmethod

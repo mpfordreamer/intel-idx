@@ -33,12 +33,12 @@ class TradingViewNewsScraper(BaseScraper):
         super().__init__(source_name="TRADINGVIEW_REALTIME", category="us")
 
     @retry(
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=2, max=10),
+        stop=stop_after_attempt(2),
+        wait=wait_exponential(multiplier=0.5, min=1, max=2),
         reraise=True,
     )
     async def _fetch_headlines(self, url: str) -> dict[str, Any]:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=4.0) as client:
             headers = {
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
                 "Accept": "application/json",
@@ -84,7 +84,7 @@ class TradingViewNewsScraper(BaseScraper):
             "Accept": "application/json",
         }
         try:
-            resp = await client.get(url, headers=headers, timeout=12.0)
+            resp = await client.get(url, headers=headers, timeout=3.0)
             if resp.status_code == 200:
                 story_data = resp.json()
                 short_desc = story_data.get("shortDescription", "").strip()
@@ -212,34 +212,35 @@ class TradingViewNewsScraper(BaseScraper):
             documents.append(doc)
         return documents
 
-    async def scrape(self) -> list[ScrapedRawDocument]:
+    async def scrape(self, max_items: int = 15) -> list[ScrapedRawDocument]:
         """
         Fetches real-time US and Global financial market headlines and deep story details.
         Standardizes to ScrapedRawDocument DTOs. Strictly excludes Indonesian local feeds.
+        Default max_items=15 ensures lightning-fast execution (<2s) and prevents connection timeouts.
         """
         documents: list[ScrapedRawDocument] = []
         try:
             res_en = await self._fetch_headlines(self.HEADLINES_ENDPOINT_EN)
             if isinstance(res_en, dict):
                 items = res_en.get("items", [])
-                
+
                 # Pre-filter candidate items to fetch full story details concurrently
                 candidate_items = []
-                for item in items[:50]:
+                for item in items[:max_items]:
                     ticker, _ = self._extract_ticker_and_symbols(item)
                     if ticker and item.get("id"):
                         candidate_items.append(item)
 
                 story_details: dict[str, str] = {}
                 if candidate_items:
-                    async with httpx.AsyncClient(timeout=15.0) as client:
+                    async with httpx.AsyncClient(timeout=4.0) as client:
                         tasks = [self._fetch_story_detail(client, item["id"]) for item in candidate_items]
                         results = await asyncio.gather(*tasks, return_exceptions=True)
                         for item, res in zip(candidate_items, results):
                             if isinstance(res, str) and res:
                                 story_details[item["id"]] = res
 
-                documents.extend(self._parse_items(res_en, max_items=50, story_details=story_details))
+                documents.extend(self._parse_items(res_en, max_items=max_items, story_details=story_details))
         except Exception as e:
             logger.error("Failed to scrape TradingView US headlines with details", error=str(e))
 

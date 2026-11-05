@@ -1,0 +1,152 @@
+<script lang="ts">
+  import { onMount, onDestroy } from 'svelte';
+  import { page } from '$app/stores';
+  import { t } from '../../lib/i18n';
+  import DashboardNavbar from '../../components/layout/DashboardNavbar.svelte';
+  import Footer from '../../components/layout/Footer.svelte';
+  import MarketChartHero from '../../components/stocks/MarketChartHero.svelte';
+  import StockSearchBar from '../../components/stocks/StockSearchBar.svelte';
+  import StockCardGrid from '../../components/stocks/StockCardGrid.svelte';
+  import StockDetailModal from '../../components/stocks/StockDetailModal.svelte';
+
+  import {
+    currentMarket,
+    searchQuery,
+    currentPage,
+    stocksList,
+    totalStocksCount,
+    totalPagesCount,
+    isFetchingStocks,
+    barometerList,
+    selectedBarometer,
+    activeDetailStock,
+    fetchBarometer,
+    fetchStocks,
+    setMarketFilter,
+    setSearchTerm,
+    setGridPage,
+    openStockDetail,
+    closeStockDetail,
+  } from '../../controllers/stockGridController';
+
+  import { initMarketStream, marketTicks } from '../../controllers/marketStreamController';
+  import type { MarketType } from '../../models/stockGrid.types';
+  import { Sparkle, Scales } from 'phosphor-svelte';
+
+  let cleanupWs: () => void = () => {};
+
+  // URL searchParams sync (Defaults to 'idx' - IHSG first when no param provided)
+  $: {
+    const rawMarket = $page.url.searchParams.get("market");
+    const target: MarketType =
+      rawMarket === "macro"
+        ? "all"
+        : (["all", "idx", "us", "btc", "xau", "congress"].includes(rawMarket || "")
+            ? (rawMarket as MarketType)
+            : "idx");
+    if (target !== $currentMarket) {
+      setMarketFilter(target);
+    }
+  }
+
+  onMount(() => {
+    cleanupWs = initMarketStream([
+      "BTC", "IHSG", "SPX", "XAU", "CPO",
+      "NVDA", "AAPL", "MSFT", "GOOGL", "AMZN", "TSLA", "META",
+      "BBCA", "BREN", "BMRI", "BBRI"
+    ]);
+    fetchBarometer();
+    fetchStocks();
+  });
+
+  onDestroy(() => {
+    cleanupWs();
+  });
+
+  // Dynamic live price overlay from WebSocket stream
+  $: liveStocks = $stocksList.map((s) => {
+    const live = $marketTicks[s.ticker];
+    if (live) {
+      return {
+        ...s,
+        price: live.price,
+        change_24h_pct: live.change_pct,
+        change_value: live.change_value,
+      };
+    }
+    return s;
+  });
+</script>
+
+<div class="min-h-screen bg-[#090D16] text-white flex flex-col font-inter">
+  <!-- Dedicated Navbar for Market System -->
+  <DashboardNavbar currentMarket={$currentMarket} />
+
+  <main class="flex-1 max-w-[1400px] w-full mx-auto px-4 md:px-8 py-6 md:py-10">
+    <!-- Page Header -->
+    <div class="mb-8">
+      <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full border border-[#E1242E]/40 bg-[#E1242E]/10 text-xs font-semibold text-white mb-3 backdrop-blur-sm">
+        <Sparkle size={14} class="text-[#E1242E] animate-pulse" />
+        <span>Market Intelligence System</span>
+      </div>
+      <h1 class="font-outfit font-extrabold text-2xl sm:text-3xl md:text-4xl text-white tracking-tight">
+        {$t("stocks.title")}
+      </h1>
+      <p class="text-sm md:text-base text-slate-400 mt-2 max-w-3xl">
+        {$t("stocks.subtitle")}
+      </p>
+    </div>
+
+    <!-- 1. Main Interactive Hero Live Chart with On-Demand Coordinates & Auto Context Filter -->
+    <MarketChartHero
+      barometerItems={$barometerList}
+      selectedTicker={$selectedBarometer}
+    />
+
+    <!-- 2. Integrated Wide Search Bar (with Left Icon/Toggle for US Congress Trades) -->
+    <div class="flex items-center gap-3 mb-6 w-full">
+      {#if $currentMarket === 'us' || $currentMarket === 'congress'}
+        <button
+          type="button"
+          on:click={() => setMarketFilter($currentMarket === 'congress' ? 'us' : 'congress')}
+          class={`shrink-0 flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border cursor-pointer ${
+            $currentMarket === 'congress'
+              ? "bg-[#E1242E] text-white border-[#E1242E] shadow-sm shadow-[#E1242E]/20"
+              : "bg-slate-900/60 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 hover:bg-slate-900"
+          }`}
+          title="Filter US Congress Insider Trades"
+        >
+          <Scales size={16} />
+          <span class="hidden sm:inline">US Congress Trades</span>
+          <span class="text-[9px] px-1.5 py-0.5 rounded-full font-bold bg-black/30 border border-white/20">STOCK Act</span>
+        </button>
+      {/if}
+      <div class="flex-1 w-full">
+        <StockSearchBar
+          value={$searchQuery}
+          onChange={(val) => setSearchTerm(val)}
+        />
+      </div>
+    </div>
+
+    <!-- 3. Multi-Asset Grid Feed with Zero-Lag SWR -->
+    <StockCardGrid
+      stocks={liveStocks}
+      isLoading={$isFetchingStocks}
+      page={$currentPage}
+      totalPages={$totalPagesCount}
+      totalCount={$totalStocksCount}
+      onPageChange={(p) => setGridPage(p)}
+      onOpenDetails={(stock) => openStockDetail(stock)}
+    />
+  </main>
+
+  <!-- Stock Detail Modal -->
+  <StockDetailModal
+    stock={$activeDetailStock}
+    onClose={() => closeStockDetail()}
+  />
+
+  <Footer />
+</div>
+

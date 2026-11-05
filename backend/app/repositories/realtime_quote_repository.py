@@ -1,0 +1,155 @@
+"""
+realtime_quote_repository.py — Repository Layer for Real-Time Market Quotes.
+Encapsulates all PostgreSQL database interactions using SQLAlchemy 2.0 Async (asyncpg).
+Employs atomic ACID upsert (ON CONFLICT DO UPDATE) for sub-2ms write operations.
+"""
+
+from typing import Any, List, Optional
+from datetime import datetime, timezone
+from sqlalchemy import select, or_, func
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.realtime_quote_model import RealtimeMarketQuote
+from app.repositories.base_repository import BaseRepository
+from app.utils.logger import get_logger
+
+logger = get_logger("repositories.realtime_quote")
+
+
+class RealtimeQuoteRepository(BaseRepository[RealtimeMarketQuote]):
+    """
+    Repository for managing real-time market quotes in PostgreSQL.
+    Guarantees ACID transaction semantics and high-speed O(1) lookups.
+    """
+
+    def __init__(self, session: AsyncSession):
+        super().__init__(session, RealtimeMarketQuote)
+
+    async def get_by_unique_key(self, **kwargs: Any) -> Optional[RealtimeMarketQuote]:
+        """Fetch quote by unique ticker symbol."""
+        ticker = kwargs.get("ticker")
+        if not ticker:
+            return None
+        return await self.get_by_ticker(ticker)
+
+    async def get_by_ticker(self, ticker: str) -> Optional[RealtimeMarketQuote]:
+        """Fetch a single quote by its ticker symbol."""
+        stmt = select(RealtimeMarketQuote).where(RealtimeMarketQuote.ticker == ticker.upper())
+        result = await self.session.execute(stmt)
+        return result.scalars().first()
+
+    async def upsert_quote(self, quote_dict: dict[str, Any]) -> RealtimeMarketQuote:
+        """
+        Atomically inserts or updates a single quote using PostgreSQL ON CONFLICT (ticker) DO UPDATE.
+        """
+        ticker = quote_dict["ticker"].upper()
+        payload = {**quote_dict, "ticker": ticker, "updated_at": datetime.now(timezone.utc)}
+
+        insert_stmt = insert(RealtimeMarketQuote).values(**payload)
+        update_cols = {
+            col.name: insert_stmt.excluded[col.name]
+            for col in RealtimeMarketQuote.__table__.columns
+            if col.name not in ("ticker", "created_at")
+        }
+
+        stmt = insert_stmt.on_conflict_do_update(
+            index_elements=[RealtimeMarketQuote.ticker],
+            set_=update_cols,
+        ).returning(RealtimeMarketQuote)
+
+        result = await self.session.execute(stmt)
+        record = result.scalars().one()
+        return record
+
+    async def upsert_batch(self, quotes: List[dict[str, Any]]) -> int:
+        """
+        Atomically upserts a batch of quotes in a single database transaction.
+        """
+        if not quotes:
+            return 0
+
+        now = datetime.now(timezone.utc)
+        normalized_records = []
+        for q in quotes:
+            item = {**q, "ticker": q["ticker"].upper(), "updated_at": now}
+            normalized_records.append(item)
+
+        insert_stmt = insert(RealtimeMarketQuote).values(normalized_records)
+        update_cols = {
+            col.name: insert_stmt.excluded[col.name]
+            for col in RealtimeMarketQuote.__table__.columns
+            if col.name not in ("ticker", "created_at")
+        }
+
+        stmt = insert_stmt.on_conflict_do_update(
+            index_elements=[RealtimeMarketQuote.ticker],
+            set_=update_cols,
+        )
+
+        result = await self.session.execute(stmt)
+        return result.rowcount
+
+    async def get_barometer_quotes(self) -> List[RealtimeMarketQuote]:
+        """
+        Fetches the primary 4 barometer assets (IHSG, SPX, BTC, XAU).
+        """
+        barometer_tickers = ["IHSG", "SPX", "BTC", "XAU"]
+        stmt = (
+            select(RealtimeMarketQuote)
+            .where(RealtimeMarketQuote.ticker.in_(barometer_tickers))
+        )
+        result = await self.session.execute(stmt)
+        records = list(result.scalars().all())
+
+        # Sort in standard display order
+        order_map = {t: i for i, t in enumerate(barometer_tickers)}
+        records.sort(key=lambda r: order_map.get(r.ticker, 99))
+        return records
+
+    async def get_quotes_by_market(
+        self,
+        market: str = "ALL",
+        query: Optional[str] = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[List[RealtimeMarketQuote], int]:
+        """
+        Returns filtered, paginated quotes ordered by market and market cap.
+        """
+        stmt = select(RealtimeMarketQuote)
+        count_stmt = select(func.count(RealtimeMarketQuote.ticker))
+
+        filters = []
+        market_upper = market.upper()
+        if market_upper != "ALL":
+            if market_upper in ("SP500", "US"):
+                filters.append(RealtimeMarketQuote.market.in_(["US", "SP500"]))
+            elif market_upper in ("IDX", "BEI"):
+                filters.append(RealtimeMarketQuote.market.in_(["IDX", "BEI"]))
+            else:
+                filters.append(RealtimeMarketQuote.market == market_upper)
+
+        if query:
+            q_clean = f"%{query.strip().lower()}%"
+            filters.append(
+                or_(
+                    func.lower(RealtimeMarketQuote.ticker).like(q_clean),
+                    func.lower(RealtimeMarketQuote.name).like(q_clean),
+                    func.lower(RealtimeMarketQuote.sector).like(q_clean),
+                )
+            )
+
+        if filters:
+            stmt = stmt.where(*filters)
+            count_stmt = count_stmt.where(*filters)
+
+        # Count total
+        total_count_res = await self.session.execute(count_stmt)
+        total_count = total_count_res.scalar() or 0
+
+        # Execute paginated fetch
+        stmt = stmt.order_by(RealtimeMarketQuote.ticker.asc()).limit(limit).offset(offset)
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all()), total_count
+

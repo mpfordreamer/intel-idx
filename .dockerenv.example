@@ -21,6 +21,13 @@ WAHA_WEBHOOK_SECRET=idx_intel_webhook_secret
 BROADCAST_CHAT_ID=your_broadcast_group_id@g.us
 BROADCAST_CHAT_ID_SP500=your_sp500_group_id@g.us
 BROADCAST_CHAT_ID_TERNAK_NEWS=your_ternak_news_group_id@g.us
+BROADCAST_CHAT_ID_CRYPTO=your_crypto_group_id@g.us
+BROADCAST_CHAT_ID_XAU=your_xau_group_id@g.us
+BROADCAST_CHAT_ID_COMMODITY=your_commodity_group_id@g.us
+
+# Dynamic Multichannel Routing Registry (Supports 1 or multiple targets per platform)
+# BROADCAST_CHANNELS_CONFIG='{"xau": {"whatsapp": ["120363xxxxxx@g.us", "120363yyyyyy@g.us"], "telegram": ["-100xxxxxx"]}, "commodity": {"whatsapp": ["120363zzzzzz@g.us"]}}'
+
 ALWAYS_NOTIFY_WA=True
 
 # Multi-Tier LLM Configurations
@@ -53,3 +60,4 @@ GATEWAY_ALLOW_ALL_USERS=true
 # Finnhub Financial API Configuration
 FINNHUB_API_KEY=your_finnhub_api_key_here
 DEFAULT_ANALYSIS_ENGINE=hermes
+

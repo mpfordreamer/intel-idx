@@ -1,0 +1,268 @@
+<script lang="ts">
+  import { onMount, onDestroy } from 'svelte';
+  import { t } from '../../lib/i18n';
+  import { stockGridService } from '../../services/stockGridService';
+  import type { CommodityChartItem } from '../../models/stockGrid.types';
+  import { TrendUp, TrendDown, Flame } from 'phosphor-svelte';
+
+  export let selectedTimeframe: string = '1D';
+  export let onSelectCommodity: ((symbol: string) => void) | undefined = undefined;
+
+  let commodities: CommodityChartItem[] = [];
+  let isLoading: boolean = true;
+  let pollInterval: any = null;
+
+  async function loadCommodities(tf: string, isSilent: boolean = false) {
+    if (!isSilent) isLoading = true;
+    try {
+      const res = await stockGridService.getCommoditiesCharts(tf);
+      if (res && res.commodities && res.commodities.length > 0) {
+        commodities = res.commodities;
+      }
+    } catch (err) {
+      console.warn("Failed to load commodities charts:", err);
+    } finally {
+      if (!isSilent) isLoading = false;
+    }
+  }
+
+  $: if (selectedTimeframe) {
+    loadCommodities(selectedTimeframe);
+  }
+
+  onMount(() => {
+    loadCommodities(selectedTimeframe);
+    // 20-second active live background polling for real-time market data
+    pollInterval = setInterval(() => {
+      loadCommodities(selectedTimeframe, true);
+    }, 20000);
+  });
+
+  onDestroy(() => {
+    if (pollInterval) clearInterval(pollInterval);
+  });
+
+  function getBadgeClasses(statusType: string): string {
+    switch (statusType) {
+      case 'bullish':
+        return 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30';
+      case 'moderate_bullish':
+        return 'bg-teal-500/15 text-teal-400 border-teal-500/30';
+      case 'moderate_bearish':
+        return 'bg-amber-500/15 text-amber-400 border-amber-500/30';
+      case 'bearish':
+        return 'bg-rose-500/15 text-rose-400 border-rose-500/30';
+      default:
+        return 'bg-slate-700/30 text-slate-300 border-slate-600/30';
+    }
+  }
+
+  function getStrokeColor(isPos: boolean): string {
+    return isPos ? '#10B981' : '#EF4444';
+  }
+
+  function getGradientColor(isPos: boolean): string {
+    return isPos ? '#10B981' : '#EF4444';
+  }
+
+  function buildSvgPaths(points: number[], width: number = 260, height: number = 65) {
+    if (!points || points.length === 0) return { pathD: '', fillD: '', coords: [], min: 0, max: 0 };
+    const min = Math.min(...points);
+    const max = Math.max(...points);
+    const range = max - min === 0 ? 1 : max - min;
+    const padding = 6;
+    const usableH = height - padding * 2;
+    const usableW = width - padding * 2;
+
+    const coords = points.map((val, idx) => {
+      const x = padding + (idx / Math.max(1, points.length - 1)) * usableW;
+      const y = padding + usableH - ((val - min) / range) * usableH;
+      return { x, y, val };
+    });
+
+    let pathD = `M ${coords[0].x} ${coords[0].y}`;
+    for (let i = 1; i < coords.length; i++) {
+      const prev = coords[i - 1];
+      const curr = coords[i];
+      const midX = (prev.x + curr.x) / 2;
+      pathD += ` C ${midX} ${prev.y}, ${midX} ${curr.y}, ${curr.x} ${curr.y}`;
+    }
+
+    const last = coords[coords.length - 1];
+    const fillD = `${pathD} L ${last.x} ${height} L ${coords[0].x} ${height} Z`;
+
+    return { pathD, fillD, coords, min, max };
+  }
+</script>
+
+<div class="mt-8 pt-8 border-t border-slate-800/80">
+  <!-- Section Title & Live Status Indicator -->
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+    <div>
+      <div class="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-[#E1242E]/10 border border-[#E1242E]/30 text-[11px] font-semibold text-[#E1242E] mb-1.5">
+        <Flame size={13} class="text-[#E1242E]" />
+        <span>{$t("macro.badge")}</span>
+      </div>
+      <h2 class="text-xl md:text-2xl font-bold text-white font-outfit tracking-tight">
+        {$t("macro.title")}
+      </h2>
+      <p class="text-xs md:text-sm text-slate-400 mt-0.5">
+        {$t("macro.subtitle")}
+      </p>
+    </div>
+
+    <!-- Live indicator badge with active pulsing indicator -->
+    <div class="flex items-center gap-2 self-start sm:self-auto bg-slate-900/80 border border-slate-800 rounded-xl px-3 py-1.5 text-xs">
+      <span class="flex h-2 w-2 relative">
+        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+        <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+      </span>
+      <span class="text-slate-300 font-mono text-[11px]">{$t("macro.live_feed")} (20s)</span>
+    </div>
+  </div>
+
+  <!-- Loading Skeleton State -->
+  {#if isLoading && commodities.length === 0}
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+      {#each Array(11) as _}
+        <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 animate-pulse h-48">
+          <div class="h-4 bg-slate-800 rounded w-1/2 mb-3"></div>
+          <div class="h-6 bg-slate-800 rounded w-3/4 mb-4"></div>
+          <div class="h-20 bg-slate-800/50 rounded w-full"></div>
+        </div>
+      {/each}
+    </div>
+  {:else}
+    <!-- Grid of 11 Real Visual SVG Charts with Full Localization -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+      {#each commodities as c, idx}
+        {@const isPos = c.change_pct >= 0}
+        {@const stroke = getStrokeColor(isPos)}
+        {@const gradColor = getGradientColor(isPos)}
+        {@const gradId = `commGrad_${idx}_${c.ticker.replace(/[^a-zA-Z0-9]/g, '_')}`}
+        {@const { pathD, fillD, coords, min, max } = buildSvgPaths(c.points, 260, 65)}
+        {@const lastPt = coords.length > 0 ? coords[coords.length - 1] : null}
+
+        <div
+          role="button"
+          tabindex="0"
+          on:click={() => onSelectCommodity?.(c.symbol)}
+          on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && onSelectCommodity?.(c.symbol)}
+          class="bg-slate-900/70 border border-slate-800/90 hover:border-[#E1242E]/50 rounded-2xl p-4 transition-all duration-300 hover:shadow-xl hover:shadow-[#E1242E]/10 flex flex-col justify-between relative group overflow-hidden cursor-pointer active:scale-[0.99]"
+        >
+          <!-- Card Top: Name & Category -->
+          <div class="flex items-start justify-between gap-2 mb-2">
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-sm">{c.emoji}</span>
+                <span class="font-bold text-white text-sm tracking-tight group-hover:text-[#E1242E] transition-colors">
+                  {$t(`commodities.${c.name}`)}
+                </span>
+              </div>
+              <div class="flex items-center gap-1.5 text-[11px] text-slate-400 mt-0.5 font-mono">
+                <span>{c.symbol}</span>
+                <span>•</span>
+                <span>{c.unit}</span>
+              </div>
+            </div>
+
+            <!-- Category Pill -->
+            <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800/80 text-slate-400 border border-slate-700/60 whitespace-nowrap">
+              {$t(`categories.${c.category}`)}
+            </span>
+          </div>
+
+          <!-- Price & % Change -->
+          <div class="flex items-baseline justify-between gap-2 my-1">
+            <div class="text-lg md:text-xl font-bold font-mono text-white tracking-tight">
+              $ {c.price.toLocaleString("en-US", { minimumFractionDigits: c.price < 100 ? 2 : 1, maximumFractionDigits: 2 })}
+            </div>
+            <div
+              class={`flex items-center gap-0.5 text-xs font-bold font-mono px-2 py-0.5 rounded-md ${
+                isPos ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'
+              }`}
+            >
+              {#if isPos}
+                <TrendUp size={12} weight="bold" />
+              {:else}
+                <TrendDown size={12} weight="bold" />
+              {/if}
+              <span>{isPos ? '+' : ''}{c.change_pct.toFixed(2)}%</span>
+            </div>
+          </div>
+
+          <!-- Momentum Badge -->
+          <div class="mb-2">
+            <span
+              class={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md border ${getBadgeClasses(
+                c.status_type
+              )}`}
+            >
+              <span>{c.emoji}</span>
+              <span>{$t(`momentum.${c.momentum}`)}</span>
+            </span>
+          </div>
+
+          <!-- Interactive SVG Sparkline Chart -->
+          <div class="relative w-full h-[65px] my-1 bg-slate-950/40 rounded-lg p-1 border border-slate-850 overflow-hidden">
+            <svg
+              viewBox="0 0 260 65"
+              class="w-full h-full overflow-visible"
+              preserveAspectRatio="none"
+            >
+              <defs>
+                <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color={gradColor} stop-opacity="0.35" />
+                  <stop offset="100%" stop-color={gradColor} stop-opacity="0.0" />
+                </linearGradient>
+              </defs>
+
+              <!-- Gradient Area Fill -->
+              {#if fillD}
+                <path d={fillD} fill={`url(#${gradId})`} />
+              {/if}
+
+              <!-- Chart Line -->
+              {#if pathD}
+                <path
+                  d={pathD}
+                  fill="none"
+                  stroke={stroke}
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              {/if}
+
+              <!-- Pulsing Live Dot on Last Point -->
+              {#if lastPt}
+                <circle
+                  cx={lastPt.x}
+                  cy={lastPt.y}
+                  r="3.5"
+                  fill={stroke}
+                  class="animate-pulse"
+                />
+                <circle
+                  cx={lastPt.x}
+                  cy={lastPt.y}
+                  r="6"
+                  fill="none"
+                  stroke={stroke}
+                  stroke-width="1"
+                  opacity="0.4"
+                />
+              {/if}
+            </svg>
+          </div>
+
+          <!-- Bottom: Range Details with Localized Labels -->
+          <div class="flex items-center justify-between text-[10px] text-slate-500 font-mono mt-1 pt-2 border-t border-slate-800/60">
+            <span>{$t("macro.low")}: ${min < 100 ? min.toFixed(2) : Math.round(min)}</span>
+            <span>{$t("macro.high")}: ${max < 100 ? max.toFixed(2) : Math.round(max)}</span>
+          </div>
+        </div>
+      {/each}
+    </div>
+  {/if}
+</div>

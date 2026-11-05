@@ -1,0 +1,23 @@
+{
+  "name": "ai-trading-council-terminal",
+  "version": "2.0.0",
+  "description": "15 Specialist Institutional Terminal for Macro Analysis & XAU/USD Gold Trading",
+  "main": "index.html",
+  "scripts": {
+    "start": "npx serve .",
+    "dev": "npx serve .",
+    "build": "echo 'Reference terminal is a pure static app. Ready to serve directly via npm start or npm run dev.'"
+  },
+  "keywords": [
+    "trading",
+    "xauusd",
+    "gold",
+    "gemini-ai",
+    "macroeconomics",
+    "smc",
+    "institutional-trading"
+  ],
+  "author": "AI Trading Council",
+  "license": "MIT"
+}
+
