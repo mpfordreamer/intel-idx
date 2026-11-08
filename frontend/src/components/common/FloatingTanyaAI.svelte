@@ -18,6 +18,11 @@
 
   let isChatOpen = false;
   let chatBodyRef: HTMLDivElement | null = null;
+  let openThinkingIds: Record<string, boolean> = {};
+
+  function toggleThinking(id: string) {
+    openThinkingIds[id] = !openThinkingIds[id];
+  }
 
   async function scrollToBottom() {
     await tick();
@@ -116,6 +121,26 @@
                 {#if msg.personaName}
                   <div class="text-[10px] font-bold text-amber-400 mb-1 flex items-center gap-1">
                     <span>✦ {msg.personaName}</span>
+                  </div>
+                {/if}
+                {#if msg.thinking}
+                  <div class="mb-2 rounded-xl bg-slate-950/80 border border-slate-800 p-2 text-[11px]">
+                    <button
+                      type="button"
+                      on:click={() => toggleThinking(msg.id)}
+                      class="flex items-center justify-between w-full text-slate-400 hover:text-slate-200 cursor-pointer font-medium"
+                    >
+                      <span class="flex items-center gap-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+                        <span>Proses Berpikir Analisis Pasar</span>
+                      </span>
+                      <span class="text-[10px] text-slate-500">{openThinkingIds[msg.id] ? "Tutup" : "Lihat"}</span>
+                    </button>
+                    {#if openThinkingIds[msg.id]}
+                      <div class="mt-2 pt-2 border-t border-slate-800/80 text-slate-400 font-mono text-[10px] whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
+                        {msg.thinking}
+                      </div>
+                    {/if}
                   </div>
                 {/if}
                 <div class="whitespace-pre-wrap font-sans">{msg.text}</div>

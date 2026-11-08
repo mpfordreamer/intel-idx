@@ -133,6 +133,7 @@ class PersonaChatResponse(BaseModel):
     routed_persona: str | None = Field(default=None, description="Actual persona executed after AUTO_HERMES classification")
     persona_name: str | None = Field(default=None, description="Human friendly persona title")
     reply: str
+    thinking_process: str | None = Field(default=None, description="Extracted step-by-step thinking reasoning from Hermes reasoning models")
     engine: str = Field(default="hermes-agent", description="Execution engine utilized for response ('hermes-agent' or 'langgraph')")
     context_used: list[str] = Field(default_factory=list)
     context_learning_used: list[str] = Field(default_factory=list, description="Historical multi-turn conversation memory retrieved")

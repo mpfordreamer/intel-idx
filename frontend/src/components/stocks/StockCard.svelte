@@ -4,6 +4,8 @@
   import { TrendUp, TrendDown, ShieldCheck, Scales, Sparkle, Buildings } from 'phosphor-svelte';
 
   export let stock: StockCardItem;
+  export let isSelected: boolean = false;
+  export let onSelectStock: (stock: StockCardItem) => void = () => {};
   export let onOpenDetails: (stock: StockCardItem) => void = () => {};
 
   $: isPositive = stock.change_24h_pct >= 0;
@@ -59,9 +61,9 @@
 <div
   role="button"
   tabindex="0"
-  on:click={() => onOpenDetails(stock)}
-  on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && onOpenDetails(stock)}
-  class="bg-slate-900/60 hover:bg-slate-900/90 border border-slate-800 hover:border-[#E1242E]/70 rounded-2xl p-4 md:p-5 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-[#E1242E]/10 group backdrop-blur-sm relative shadow-md cursor-pointer"
+  on:click={() => onSelectStock(stock)}
+  on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && onSelectStock(stock)}
+  class="bg-slate-900/60 hover:bg-slate-900/90 border rounded-2xl p-4 md:p-5 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-[#E1242E]/10 group backdrop-blur-sm relative shadow-md cursor-pointer {isSelected ? 'border-[#E1242E] ring-2 ring-[#E1242E] bg-slate-900/95' : 'border-slate-800 hover:border-[#E1242E]/70'}"
 >
   <!-- Top Header: Ticker, Badges & 24h Change -->
   <div>

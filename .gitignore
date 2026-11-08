@@ -8,15 +8,15 @@
 .env
 .env.*
 !.env.example
+!.env.n8n.example
 .dockerenv
 !.dockerenv.example
 *.key
 *.pem
 *.cert
 credentials/
-hermes-agent/data/.env
-hermes-agent/data/.env.*
-!hermes-agent/data/.env.example
+hermes-agent/
+hermes-agent/**
 
 # ------------------------------------------------------------------------------
 # 2. PYTHON RUNTIME, BYTECODE & PACKAGING

@@ -1,7 +1,7 @@
 // stockGridService.ts — Service Layer for Stocks Intelligence Grid & Multi-Asset Dashboard (MVC Service)
 
 import { apiFetch } from "./apiClient";
-import { getAssetTimeframeChart, saveAssetTimeframeChart } from "../models/clientCacheDB";
+import { getAssetTimeframeChart, saveAssetTimeframeChart, clientCacheDB } from "../models/clientCacheDB";
 import type {
   StockBrowseResponse,
   MarketBarometerItem,
@@ -81,8 +81,25 @@ export const stockGridService = {
     if (clean === "XAU" || m === "XAU" || m === "MACRO") {
       return apiFetch<any>("/api/v1/xau/fundamental");
     }
-    const route = m === "IDX" ? `/api/v1/idx/fundamental/${clean}` : `/api/v1/us/fundamental/${clean}`;
-    return apiFetch<any>(route);
+    const cat = m === "IDX" ? "idx" : "us";
+    try {
+      const cached = await clientCacheDB.getNavbarCategoryCache<any>(cat, `fund_${clean}`);
+      if (cached && !cached.isExpired && cached.data) {
+        return cached.data;
+      }
+    } catch {
+      // Non-blocking cache fallback
+    }
+    const route = `/api/v1/${cat}/stocks/${clean}/fundamental`;
+    try {
+      const res = await apiFetch<any>(route);
+      if (res) {
+        await clientCacheDB.saveNavbarCategoryCache(cat, `fund_${clean}`, res, 86400000);
+      }
+      return res;
+    } catch {
+      return apiFetch<any>(`/api/v1/${cat}/fundamental/${clean}`);
+    }
   },
 
   /**

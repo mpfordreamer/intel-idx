@@ -363,6 +363,12 @@ async def broadcast_us_report(
 # 5. 🏛️ BACKWARDS COMPATIBILITY (Hidden from Swagger /docs)
 # =====================================================================
 
+@router.get(
+    "/stocks/{ticker}/fundamental",
+    response_model=USFundamentalResponse,
+    summary="Get official Yahoo Finance Wall Street fundamental ratios for ticker",
+    status_code=status.HTTP_200_OK,
+)
 @router.get("/fundamental/{ticker}", include_in_schema=False)
 async def get_us_stock_fundamental(ticker: str):
     clean_ticker = ticker.upper().replace("$", "").strip()

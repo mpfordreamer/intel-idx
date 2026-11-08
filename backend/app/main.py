@@ -18,6 +18,7 @@ from app.routers import (
     xau_router,
     waha_router,
     broadcast_router,
+    news_router,
 )
 from app.routers.websocket_router import router as websocket_router
 from app.utils.db_session import engine
@@ -227,6 +228,7 @@ def create_app() -> FastAPI:
     application.include_router(xau_router)
     application.include_router(waha_router)
     application.include_router(broadcast_router)
+    application.include_router(news_router)
     application.include_router(websocket_router)
 
     # Resolve robust absolute path for frontend directory

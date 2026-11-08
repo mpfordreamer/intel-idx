@@ -468,7 +468,10 @@ class ChatAgentService:
                 ]
                 reply_text = await LLMFactory.invoke_resilient(messages, temperature=0.3)
 
-            # Strip <think> tags from reasoning models
+            # Extract and capture <think> reasoning tags from Hermes reasoning models
+            think_match = re.search(r'<think>(.*?)</think>', reply_text, flags=re.DOTALL)
+            thinking_process = think_match.group(1).strip() if think_match else None
+            # Strip <think> tags from main reply text
             reply_text = re.sub(r'<think>.*?</think>', '', reply_text, flags=re.DOTALL).strip()
             # Apply institutional antislop rules
             reply_text = cls._apply_antislop_filters(reply_text)
@@ -514,6 +517,7 @@ class ChatAgentService:
                 routed_persona=actual_persona.value,
                 persona_name=persona_name,
                 reply=reply_text,
+                thinking_process=thinking_process,
                 engine=executed_engine,
                 context_used=context_sources,
                 context_learning_used=context_learning_used,

@@ -9,6 +9,7 @@ export interface ChatMessage {
   id: string;
   sender: 'user' | 'ai';
   text: string;
+  thinking?: string;
   socialText?: string;
   personaName?: string;
   timestamp: string;
@@ -55,6 +56,7 @@ export async function submitChatMessage(): Promise<void> {
       id: `ai_${Date.now()}`,
       sender: 'ai',
       text: res.reply || 'Data analisis tidak tersedia saat ini.',
+      thinking: (res as any).thinking_process || undefined,
       socialText: res.social_text,
       personaName: res.persona_name || res.routed_persona,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),

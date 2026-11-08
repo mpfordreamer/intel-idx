@@ -327,6 +327,42 @@ scheduler.add_job(
 logger.info("Scheduled Sunday Weekly Ternak Saham News Sector Radar at 19:30 WIB (12:30 UTC)")
 
 
+async def scheduled_daily_macro_news_and_calendar():
+    """
+    Daily automated scraping pipeline for Macro & Commodities Intelligence:
+    Executes once every 1 day at 06:00 WIB (23:00 UTC) to refresh macro news and economic calendar.
+    """
+    logger.info("Executing scheduled daily Macro News and Calendar scrape...")
+    try:
+        from app.services.trading_council_service import TradingCouncilService
+        council_svc = TradingCouncilService()
+        await council_svc.sync_calendar_events_with_live_data(force_live=True)
+        logger.info("Daily Macro Calendar dynamic synchronization completed.")
+    except Exception as e:
+        logger.warning(f"Failed daily Macro Calendar sync: {e}")
+
+    try:
+        from app.services.macro_service import MacroService
+        macro_svc = MacroService()
+        await macro_svc.get_news()
+        logger.info("Daily Macro News cache refreshed.")
+    except Exception as e:
+        logger.warning(f"Failed daily Macro News scrape: {e}")
+
+
+# Schedule once every 1 day at 06:00 WIB (23:00 UTC)
+scheduler.add_job(
+    scheduled_daily_macro_news_and_calendar,
+    'cron',
+    hour=23,
+    minute=0,
+    id="daily_macro_news_and_calendar_scrape",
+    replace_existing=True,
+    misfire_grace_time=36000,
+)
+logger.info("Scheduled daily Macro News & Calendar scrape once every 1 day at 06:00 WIB (23:00 UTC)")
+
+
 async def scheduled_monthly_fundamentals_sync():
     """
     Monthly background job executing on the 1st of every month at 02:00 WIB (19:00 UTC on previous day).

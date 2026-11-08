@@ -39,9 +39,56 @@
     }
   }
 
-  $: activeAsset =
-    barometerItems.find((item) => item.ticker === selectedTicker) ||
-    barometerItems[0] || {
+  // Commodity metadata dictionary
+  const commodityMeta: Record<string, { name: string; currency: string; defaultPrice: number }> = {
+    BRENT: { name: "Minyak Mentah Brent", currency: "USD", defaultPrice: 74.30 },
+    WTI: { name: "Minyak Mentah WTI", currency: "USD", defaultPrice: 70.80 },
+    CPO: { name: "Minyak Kelapa Sawit CPO", currency: "MYR", defaultPrice: 4890.00 },
+    COAL: { name: "Batubara Newcastle", currency: "USD", defaultPrice: 142.50 },
+    NICKEL: { name: "Nikel LME", currency: "USD", defaultPrice: 16120.00 },
+    COPPER: { name: "Tembaga Grade A", currency: "USD", defaultPrice: 9550.00 },
+    TIN: { name: "Timah ICDX LME", currency: "USD", defaultPrice: 31200.00 },
+    GOLD: { name: "Emas Fisik Bullion", currency: "USD", defaultPrice: 2742.50 },
+    SILVER: { name: "Perak Spot Silver", currency: "USD", defaultPrice: 32.80 },
+    NGAS: { name: "Gas Alam Henry Hub", currency: "USD", defaultPrice: 2.75 },
+    WHEAT: { name: "Gandum US CBOT", currency: "USD", defaultPrice: 580.00 },
+  };
+
+  $: activeAsset = (() => {
+    const found = barometerItems.find((item) => item.ticker.toUpperCase() === selectedTicker?.toUpperCase());
+    if (found) return found;
+
+    const sym = selectedTicker?.toUpperCase() || "";
+    if (commodityMeta[sym]) {
+      const meta = commodityMeta[sym];
+      return {
+        ticker: sym,
+        name: meta.name,
+        price: meta.defaultPrice,
+        change_pct: 0.0,
+        market: "COMMODITY",
+        currency: meta.currency,
+        high_24h: meta.defaultPrice * 1.02,
+        low_24h: meta.defaultPrice * 0.98,
+        sparkline: [],
+      };
+    }
+
+    if (selectedTicker && selectedTicker !== "IHSG") {
+      return {
+        ticker: selectedTicker.toUpperCase(),
+        name: selectedTicker.toUpperCase(),
+        price: 0,
+        change_pct: 0.0,
+        market: "STOCK",
+        currency: "IDR",
+        high_24h: 0,
+        low_24h: 0,
+        sparkline: [],
+      };
+    }
+
+    return barometerItems[0] || {
       ticker: "IHSG",
       name: "IHSG Composite",
       price: 5110.00,
@@ -52,6 +99,7 @@
       low_24h: 5085.00,
       sparkline: [5080, 5092, 5088, 5102, 5105, 5110, 5108, 5112, 5110, 5110],
     };
+  })();
 
   // Fetch timeframe chart series when active asset or timeframe changes
   $: if (activeAsset.ticker && timeframe) {
@@ -250,23 +298,6 @@
     } else {
       hoverIndex = idx;
       isPinned = true;
-    }
-  }
-
-
-  function handleCommoditySelect(symbol: string) {
-    const found = barometerItems.find(
-      (b) => b.ticker.toUpperCase() === symbol.toUpperCase() ||
-             b.name.toUpperCase().includes(symbol.toUpperCase())
-    );
-    if (found) {
-      selectedTicker = found.ticker;
-    } else {
-      selectedTicker = 'XAU';
-    }
-    const heroEl = document.getElementById('marketHeroChartSection');
-    if (heroEl) {
-      heroEl.scrollIntoView({ behavior: 'smooth' });
     }
   }
 </script>
@@ -564,8 +595,8 @@
 
   </div>
 
-  <!-- Real-Time World Commodities Visual SVG Grid (Auto-rendered for Makro & Komoditas / XAU) -->
+  <!-- Real-Time World Commodities Visual SVG Grid -->
   {#if activeAsset.ticker === 'XAU'}
-    <WorldCommoditiesChartGrid selectedTimeframe={timeframe} onSelectCommodity={handleCommoditySelect} />
+    <WorldCommoditiesChartGrid selectedTimeframe={timeframe} />
   {/if}
 </div>

@@ -102,6 +102,7 @@ class AgentArgumentCard(BaseModel):
     argument_text: str
     key_metrics: List[KeyMetricItem] = Field(default_factory=list)
     smc_tactics: str = Field(description="SMC Playbook (Order Block, FVG, Judas Swing, Liquidity Sweep)")
+    characteristics: List[Dict[str, Any]] = Field(default_factory=list, description="Karakteristik metode analisis dan skor valid di backend")
 
 
 class ConsensusVoteBar(BaseModel):
