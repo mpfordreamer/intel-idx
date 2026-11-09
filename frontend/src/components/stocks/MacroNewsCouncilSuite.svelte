@@ -87,7 +87,7 @@
   let calendarLoading = false;
   let selectedImpactFilter: number | null = null;
   let selectedCurrencyFilter: string = "ALL";
-  let calendarTimeRange: 'today' | 'week' | 'all' = 'today';
+  let calendarTimeRange: 'all' | 'upcoming' | 'today' | 'week' = 'all';
 
   const todayIsoDate = new Date().toISOString().split('T')[0];
 
@@ -303,6 +303,11 @@
         const today = new Date(todayIsoDate);
         const diffDays = (evDate.getTime() - today.getTime()) / (1000 * 3600 * 24);
         return diffDays >= -2 && diffDays <= 7;
+      }
+      if (calendarTimeRange === 'upcoming') {
+        if (ev.date < todayIsoDate) return false;
+        if (ev.date > todayIsoDate) return true;
+        return !ev.actual || ev.actual === '—' || ev.actual === '-' || ev.actual === '' || ev.status_label === 'UPCOMING' || ev.status_label === 'PENDING_TODAY';
       }
       return true;
     })
@@ -619,6 +624,20 @@
             <span class="text-slate-400 font-semibold mr-1">{$language === 'en' ? "Time Range:" : "Periode:"}</span>
             <button
               type="button"
+              on:click={() => (calendarTimeRange = 'all')}
+              class="px-2.5 py-1 rounded-lg text-xs font-medium transition-all {calendarTimeRange === 'all' ? 'bg-[#E1242E] text-white shadow-sm' : 'bg-slate-800 text-slate-400 hover:text-white'}"
+            >
+              {$language === 'en' ? "All Releases" : "Semua Rilis"}
+            </button>
+            <button
+              type="button"
+              on:click={() => (calendarTimeRange = 'upcoming')}
+              class="px-2.5 py-1 rounded-lg text-xs font-medium transition-all {calendarTimeRange === 'upcoming' ? 'bg-[#E1242E] text-white shadow-sm' : 'bg-slate-800 text-slate-400 hover:text-white'}"
+            >
+              {$language === 'en' ? "Upcoming" : "Mendatang"}
+            </button>
+            <button
+              type="button"
               on:click={() => (calendarTimeRange = 'today')}
               class="px-2.5 py-1 rounded-lg text-xs font-medium transition-all {calendarTimeRange === 'today' ? 'bg-[#E1242E] text-white shadow-sm' : 'bg-slate-800 text-slate-400 hover:text-white'}"
             >
@@ -630,13 +649,6 @@
               class="px-2.5 py-1 rounded-lg text-xs font-medium transition-all {calendarTimeRange === 'week' ? 'bg-[#E1242E] text-white shadow-sm' : 'bg-slate-800 text-slate-400 hover:text-white'}"
             >
               {$language === 'en' ? "This Week" : "Pekan Ini"}
-            </button>
-            <button
-              type="button"
-              on:click={() => (calendarTimeRange = 'all')}
-              class="px-2.5 py-1 rounded-lg text-xs font-medium transition-all {calendarTimeRange === 'all' ? 'bg-[#E1242E] text-white shadow-sm' : 'bg-slate-800 text-slate-400 hover:text-white'}"
-            >
-              {$language === 'en' ? "All Releases" : "Semua Rilis"}
             </button>
           </div>
 
@@ -712,6 +724,28 @@
               <CaretRight size={13} />
             </button>
           </div>
+        {:else if calendarTimeRange === 'upcoming'}
+          <div class="py-12 px-6 text-center bg-slate-950/40 rounded-2xl border border-slate-800/80 my-2">
+            <div class="w-12 h-12 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center mx-auto mb-3 text-cyan-400">
+              <CalendarBlank size={24} />
+            </div>
+            <h4 class="text-sm font-semibold text-white mb-1">
+              {$language === 'en' ? "No Upcoming Releases Found" : "Tidak Ada Jadwal Rilis Mendatang"}
+            </h4>
+            <p class="text-xs text-slate-400 max-w-md mx-auto mb-4 leading-relaxed">
+              {$language === 'en'
+                ? "There are currently no scheduled future releases for the active filters. You can select All Releases to inspect historical records."
+                : "Saat ini tidak terdapat agenda rilis masa depan untuk filter yang dipilih. Silakan pilih Semua Rilis untuk melihat riwayat rilis."}
+            </p>
+            <button
+              type="button"
+              on:click={() => (calendarTimeRange = 'all')}
+              class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/30 text-purple-300 text-xs font-medium transition-all cursor-pointer"
+            >
+              <span>{$language === 'en' ? "View All Releases" : "Lihat Semua Rilis"}</span>
+              <CaretRight size={13} />
+            </button>
+          </div>
         {:else}
           <div class="py-12 text-center text-xs text-slate-500">
             {$language === 'en' ? "No economic events match the selected filters." : "Tidak ada peristiwa ekonomi yang cocok dengan filter yang dipilih."}
@@ -744,8 +778,17 @@
                   <td class="py-3 px-3 font-medium text-slate-200">{ev.title}</td>
                   <td class="py-3 px-3 text-right font-mono text-slate-400">{ev.previous || "-"}</td>
                   <td class="py-3 px-3 text-right font-mono text-slate-300">{ev.forecast || "-"}</td>
-                  <td class="py-3 px-3 text-right font-mono font-bold {ev.actual ? 'text-emerald-400' : 'text-slate-500'}">
-                    {ev.actual || ($language === 'en' ? 'Pending' : 'Menunggu')}
+                  <td class="py-3 px-3 text-right font-mono font-bold {ev.actual && ev.actual !== '—' && ev.actual !== '-' ? 'text-emerald-400' : 'text-slate-500'}">
+                    {#if ev.actual && ev.actual !== '—' && ev.actual !== '-'}
+                      {ev.actual}
+                    {:else if ev.status_label === 'UPCOMING' || ev.date >= todayIsoDate}
+                      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 text-[11px] font-semibold">
+                        <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
+                        {$language === 'en' ? 'Upcoming' : 'Mendatang'}
+                      </span>
+                    {:else}
+                      {$language === 'en' ? 'Pending' : 'Menunggu'}
+                    {/if}
                   </td>
                 </tr>
               {/each}

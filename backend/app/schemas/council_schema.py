@@ -43,7 +43,7 @@ class EconomicEventItem(BaseModel):
     unit: Optional[str] = "%"
     institutional_note: Optional[str] = None
     is_past: bool = False
-    status_label: Optional[str] = Field(default=None, description="Status rilis: RELEASED, PENDING_TODAY, UPCOMING, HISTORICAL_AI_CACHE")
+    status_label: Optional[str] = Field(default=None, description="Status rilis: RELEASED, UPCOMING, HISTORICAL_AI_CACHE")
     ai_analysis_cache: Optional[str] = Field(default=None, description="Analisis AI prompt cache khusus data historis")
     related_news: Optional[List[TradingViewNewsItem]] = Field(default_factory=list)
 

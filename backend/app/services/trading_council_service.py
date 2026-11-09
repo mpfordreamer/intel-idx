@@ -498,7 +498,7 @@ class TradingCouncilService:
                     ev["status_label"] = "RELEASED"
                     today_released_count += 1
                 else:
-                    ev["status_label"] = "PENDING_TODAY"
+                    ev["status_label"] = "UPCOMING"
                     today_pending_count += 1
             else:
                 ev["status_label"] = "UPCOMING"
@@ -713,7 +713,7 @@ class TradingCouncilService:
                 status_label = "HISTORICAL_AI_CACHE"
             elif ev_date == today_str:
                 actual_val = ev.get("actual")
-                status_label = "RELEASED" if actual_val and actual_val not in ("—", "-", "", None) else "PENDING_TODAY"
+                status_label = "RELEASED" if actual_val and actual_val not in ("—", "-", "", None) else "UPCOMING"
             else:
                 status_label = "UPCOMING"
 
