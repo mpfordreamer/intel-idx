@@ -1,8 +1,7 @@
 """
 trading_council_service.py — Core Institutional Service for 15 AI Specialist Trading Council.
-Integrates TradingView Economic Calendar (2+ Years), Dual News Intelligence (AI Cache for Past,
-TradingView Scraper for Newest), 15 Specialist Arguments, 3-Tier What-If Matrix,
-and Hermes Reasoning Engine (:8642) for Council Debate & Multi-News Arbitration.
+Integrates TradingView Economic Calendar, Dual News Intelligence, 15 Specialist Arguments,
+and Hermes Reasoning Engine for Council Debate and Multi-News Arbitration.
 """
 
 import asyncio
@@ -12,7 +11,12 @@ import json
 import os
 from pathlib import Path
 import re
+import time
 from typing import Any, Dict, List, Optional
+
+import httpx
+
+from app.utils.redis import get_redis_client
 
 from app.schemas.council_schema import (
     AgentArgumentCard,
@@ -238,23 +242,170 @@ class TradingCouncilService:
     def __init__(self):
         self.hermes_svc = HermesService()
         self.tv_scraper = TradingViewNewsScraper()
-        self.data_path = Path(__file__).resolve().parent.parent / "data" / "calendar_events.json"
+        self.cache_dir = Path(__file__).resolve().parent.parent.parent / "cache" / "macro"
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.cache_file = self.cache_dir / "tradingview_calendar_events.json"
         self._cached_events: Optional[List[Dict[str, Any]]] = None
-        self._load_calendar_dataset()
+        self._last_calendar_fetch_time: float = 0.0
+        self._load_calendar_dataset_from_disk()
 
-    def _load_calendar_dataset(self) -> None:
-        """Loads and pre-indexes the 2+ year economic calendar dataset."""
+    def _load_calendar_dataset_from_disk(self) -> None:
+        """Loads economic calendar events from dynamic disk cache if available."""
         try:
-            if self.data_path.exists():
-                with open(self.data_path, "r", encoding="utf-8") as f:
+            if self.cache_file.exists():
+                with open(self.cache_file, "r", encoding="utf-8") as f:
                     self._cached_events = json.load(f)
-                logger.info(f"Loaded {len(self._cached_events)} calendar events into memory cache.")
+                self._last_calendar_fetch_time = time.time()
+                logger.info(f"Loaded {len(self._cached_events)} dynamic calendar events from disk cache.")
             else:
-                logger.warning(f"Calendar dataset not found at {self.data_path}. Initializing empty list.")
                 self._cached_events = []
         except Exception as e:
-            logger.error(f"Error loading calendar dataset: {e}")
+            logger.error(f"Error loading dynamic calendar dataset: {e}")
             self._cached_events = []
+
+    async def _load_calendar_tiered_cache(self) -> None:
+        """Tiered cache loader: Redis first, then disk cache."""
+        try:
+            r_client = await get_redis_client()
+            if r_client:
+                val = await r_client.get("idx:macro:economic_calendar")
+                if val:
+                    self._cached_events = json.loads(val)
+                    self._last_calendar_fetch_time = time.time()
+                    return
+        except Exception as re:
+            logger.debug(f"Redis calendar cache load skipped: {re}")
+
+        self._load_calendar_dataset_from_disk()
+
+    async def fetch_live_economic_calendar(
+        self,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        countries: str = "US,EU,GB",
+        force_live: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """
+        Directly fetches live official economic calendar from TradingView endpoint.
+        Eliminates all static seed files and populates Redis and disk cache.
+        """
+        now = datetime.now(timezone.utc)
+        from_iso = f"{date_from}T00:00:00.000Z" if date_from else (now - timedelta(days=14)).strftime("%Y-%m-%dT00:00:00.000Z")
+        to_iso = f"{date_to}T23:59:59.000Z" if date_to else (now + timedelta(days=30)).strftime("%Y-%m-%dT23:59:59.000Z")
+
+        headers = {
+            "Origin": "https://www.tradingview.com",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept": "application/json",
+        }
+        params = {
+            "from": from_iso,
+            "to": to_iso,
+            "countries": countries,
+        }
+
+        raw_data: List[Dict[str, Any]] = []
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                resp = await client.get("https://economic-calendar.tradingview.com/events", headers=headers, params=params)
+                if resp.status_code == 200:
+                    raw_data = resp.json().get("result", [])
+                else:
+                    logger.warning(f"TradingView economic calendar returned status {resp.status_code}")
+        except Exception as err:
+            logger.warning(f"Failed to fetch live TradingView calendar: {err}")
+
+        if not raw_data:
+            return self._cached_events or []
+
+        parsed_events: List[Dict[str, Any]] = []
+        seen_ids = set()
+        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+        for rev in raw_data:
+            tid = str(rev.get("id") or "")
+            if not tid or tid in seen_ids:
+                continue
+            seen_ids.add(tid)
+
+            dt_str = rev.get("date", "")
+            ev_date = today_str
+            ev_time = "20:30"
+            if dt_str:
+                try:
+                    utc_dt = datetime.fromisoformat(dt_str.replace("Z", "+00:00"))
+                    wib_dt = utc_dt.astimezone(timezone(timedelta(hours=7)))
+                    ev_date = wib_dt.strftime("%Y-%m-%d")
+                    ev_time = wib_dt.strftime("%H:%M")
+                except Exception:
+                    pass
+
+            raw_imp = rev.get("importance", 0)
+            if raw_imp >= 1:
+                imp = 3
+            elif raw_imp == 0:
+                imp = 2
+            else:
+                imp = 1
+
+            country = str(rev.get("country") or "US").upper()
+            flag = "🇺🇸" if country == "US" else ("🇪🇺" if country == "EU" else ("🇬🇧" if country == "GB" else "🌐"))
+
+            act = rev.get("actual")
+            fc = rev.get("forecast")
+            prev = rev.get("previous")
+            unit = str(rev.get("unit") or "%")
+
+            actual_str = f"{act}{unit}" if act is not None else "—"
+            forecast_str = f"Konsensus {fc}{unit}" if fc is not None else "Konsensus —"
+            previous_str = f"Sebelumnya {prev}{unit}" if prev is not None else "Sebelumnya —"
+
+            is_past = ev_date < today_str
+            status_label = "HISTORICAL_AI_CACHE" if is_past else ("RELEASED" if act is not None else "UPCOMING")
+
+            src = rev.get("source") or "Lembaga Pemerintah"
+            comm = rev.get("comment") or f"Rilis resmi dari {src}."
+
+            parsed_events.append({
+                "id": f"tv-{tid}",
+                "date": ev_date,
+                "time": ev_time,
+                "country": country,
+                "flag": flag,
+                "currency": str(rev.get("currency") or "USD"),
+                "impact": imp,
+                "category": "Economy",
+                "title": str(rev.get("title") or ""),
+                "actual": actual_str,
+                "forecast": forecast_str,
+                "previous": previous_str,
+                "unit": unit,
+                "institutional_note": comm,
+                "is_past": is_past,
+                "status_label": status_label,
+                "source": src,
+                "indicator": str(rev.get("indicator") or ""),
+            })
+
+        parsed_events.sort(key=lambda x: (x.get("date", ""), x.get("time", "")))
+        self._cached_events = parsed_events
+        self._last_calendar_fetch_time = time.time()
+
+        try:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            with open(self.cache_file, "w", encoding="utf-8") as f:
+                json.dump(parsed_events, f, ensure_ascii=False, indent=2)
+        except Exception as de:
+            logger.debug(f"Failed to write calendar disk cache: {de}")
+
+        try:
+            r_client = await get_redis_client()
+            if r_client:
+                await r_client.set("idx:macro:economic_calendar", json.dumps(parsed_events), ex=3600)
+        except Exception as re:
+            logger.debug(f"Failed to write calendar to Redis: {re}")
+
+        return parsed_events
 
     # =========================================================================
     # 1. Dual News Intelligence (AI Cache for Past, TradingView for Newest)
@@ -305,42 +456,39 @@ class TradingCouncilService:
 
     async def sync_calendar_events_with_live_data(self, force_live: bool = False) -> CalendarSyncResponse:
         """
-        Dynamically updates calendar_events.json with live releases and fresh news from TradingView.
-        Uses Cache-First architecture: loads newest cached TradingView headlines (populated every 5m by scheduler).
-        Optionally falls back to fast live scrape only if cache is empty or force_live is True.
-        Extracts actual release figures, updates is_past status, and writes changes directly to disk.
+        Dynamically synchronizes live releases and fresh news from TradingView.
+        Eliminates static seed files and writes directly to disk and Redis cache.
         """
-        logger.info(f"Initiating dynamic calendar sync (force_live={force_live})...")
-        today_str = datetime.utcnow().strftime("%Y-%m-%d")
+        logger.info(f"Initiating dynamic calendar sync: force_live={force_live}...")
+        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
-        # 1. Cache-First: load freshest cached TradingView news (populated continuously by APScheduler)
+        # 1. Fetch live calendar from official TradingView endpoint
+        await self.fetch_live_economic_calendar(force_live=force_live)
+
+        # 2. Load freshest cached TradingView news
         cached_docs = self.tv_scraper.load_from_cache(category="us", limit=80)
         fresh_docs = []
         if force_live or not cached_docs:
             try:
                 fresh_docs = await asyncio.wait_for(self.tv_scraper.scrape(max_items=10), timeout=3.0)
             except Exception as e:
-                logger.warning(f"Fast live scrape encountered error/timeout: {e}")
+                logger.warning(f"Fast live scrape encountered error or timeout: {e}")
                 fresh_docs = []
 
         all_docs = fresh_docs + [d for d in cached_docs if d not in fresh_docs]
 
-        # 2. Iterate through calendar events and update actual values & is_past
+        # 3. Iterate through calendar events and update actual values and status
         events_updated = 0
         today_pending_count = 0
         today_released_count = 0
         sync_details: List[str] = []
-
-        if not self._cached_events:
-            self._load_calendar_dataset()
 
         for ev in (self._cached_events or []):
             ev_date = ev.get("date", "")
             title = ev.get("title", "")
             title_lower = title.lower()
 
-            # Dynamically update is_past & status_label
-            is_past = (ev_date < today_str)
+            is_past = ev_date < today_str
             ev["is_past"] = is_past
 
             if is_past:
@@ -355,29 +503,24 @@ class TradingCouncilService:
             else:
                 ev["status_label"] = "UPCOMING"
 
-            # If actual is not yet set or is a placeholder
             if ev.get("actual") in ("—", "-", None, ""):
                 extracted_val = None
 
-                # Search docs for matches
                 for doc in all_docs:
                     doc_text = f"{doc.title} {doc.raw_text or ''}".lower()
 
-                    # Pattern 1: Initial Jobless Claims (e.g. 216K, 218K)
                     if "claims" in title_lower and ("claims" in doc_text or "jobless" in doc_text):
                         m = re.search(r"\b(\d{3}k)\b", doc_text, re.IGNORECASE)
                         if m:
                             extracted_val = m.group(1).upper()
                             break
 
-                    # Pattern 2: CPI / Inflation (e.g. 2.9%, 3.1%)
                     elif "cpi" in title_lower and ("cpi" in doc_text or "inflation" in doc_text):
                         m = re.search(r"\b(\d+\.\d+%)\b", doc_text)
                         if m:
                             extracted_val = m.group(1)
                             break
 
-                    # Pattern 3: Non-Farm Payrolls / NFP (e.g. +165K, 170K)
                     elif ("nfp" in title_lower or "payrolls" in title_lower) and "payrolls" in doc_text:
                         m = re.search(r"([+-]?\d{2,3}k)\b", doc_text, re.IGNORECASE)
                         if m:
@@ -385,14 +528,12 @@ class TradingCouncilService:
                             extracted_val = val if val.startswith(("+", "-")) else f"+{val}"
                             break
 
-                    # Pattern 4: PMI (e.g. 54.6, 51.8)
                     elif "pmi" in title_lower and "pmi" in doc_text:
                         m = re.search(r"\b(5\d\.\d)\b", doc_text)
                         if m:
                             extracted_val = m.group(1)
                             break
 
-                    # Pattern 5: GDP (e.g. 2.8%, 3.0%)
                     elif "gdp" in title_lower and "gdp" in doc_text:
                         m = re.search(r"\b(\d+\.\d+%)\b", doc_text)
                         if m:
@@ -412,16 +553,23 @@ class TradingCouncilService:
                     logger.info(detail_msg)
 
         if not sync_details:
-            sync_details.append(f"Hari ini ({today_str}): {today_pending_count} event menunggu rilis resmi (Pending), {today_released_count} event sudah rilis.")
+            sync_details.append(f"Hari ini {today_str}: {today_pending_count} event menunggu rilis resmi, {today_released_count} event sudah rilis.")
 
-        # 3. Direct write-back to calendar_events.json on disk (safe for Windows Docker bind mount)
+        # 4. Direct write-back to dynamic disk cache and Redis
         try:
-            self.data_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.data_path, "w", encoding="utf-8") as f:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            with open(self.cache_file, "w", encoding="utf-8") as f:
                 json.dump(self._cached_events, f, ensure_ascii=False, indent=2)
-            logger.info(f"Directly synced {len(self._cached_events or [])} events to {self.data_path} (updated: {events_updated})")
+            logger.info(f"Directly synced {len(self._cached_events or [])} events to {self.cache_file}: updated {events_updated} events.")
         except Exception as write_err:
             logger.error(f"Failed to write-back synced calendar to disk: {write_err}")
+
+        try:
+            r_client = await get_redis_client()
+            if r_client and self._cached_events:
+                await r_client.set("idx:macro:economic_calendar", json.dumps(self._cached_events), ex=3600)
+        except Exception as redis_err:
+            logger.debug(f"Failed to write-back synced calendar to Redis: {redis_err}")
 
         return CalendarSyncResponse(
             success=True,
@@ -432,7 +580,7 @@ class TradingCouncilService:
             today_pending_count=today_pending_count,
             today_released_count=today_released_count,
             sync_details=sync_details[:10],
-            timestamp=datetime.utcnow(),
+            timestamp=datetime.now(timezone.utc),
         )
 
     # =========================================================================
@@ -502,10 +650,18 @@ class TradingCouncilService:
     ) -> EconomicCalendarResponse:
         """
         Retrieves filtered economic calendar events with week strip navigator.
-        Correlates scraped news for today/newest, and attaches AI prompt cache for past.
+        Uses multi-tier cache and live TradingView economic calendar API.
         """
+        if not self._cached_events:
+            await self._load_calendar_tiered_cache()
+        if not self._cached_events or (time.time() - self._last_calendar_fetch_time > 3600):
+            try:
+                await self.fetch_live_economic_calendar(date_from=date_from, date_to=date_to, countries=country or "US,EU,GB")
+            except Exception as e:
+                logger.warning(f"Live calendar fetch encountered error: {e}")
+
         all_events = self._cached_events or []
-        today_str = datetime.utcnow().strftime("%Y-%m-%d")
+        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
         filtered: List[Dict[str, Any]] = []
         for ev in all_events:
@@ -731,7 +887,7 @@ class TradingCouncilService:
                     ai_desks_list = json.loads(match.group(0))
                     if isinstance(ai_desks_list, list) and len(ai_desks_list) >= 10:
                         ai_desks_map = {item.get("id"): item for item in ai_desks_list if isinstance(item, dict) and "id" in item}
-                        intelligence_source = "Hermes Dynamic AI Analysis on Scraped News"
+                        intelligence_source = "AI Expert Analysis on Scraped News"
             except Exception as ai_err:
                 logger.warning(f"Dynamic AI council news analysis fallback: {ai_err}. Generating contextual synthesis.")
 
@@ -759,7 +915,11 @@ class TradingCouncilService:
                     ]
             else:
                 bias = "BULLISH" if spec["id"] not in [2, 7, 12, 15] else ("BEARISH" if spec["id"] == 2 else "NEUTRAL")
-                conviction = 92 if bias == "BULLISH" else 80
+                base_conv = 88 if bias == "BULLISH" else (82 if bias == "BEARISH" else 78)
+                spec_methods = [c.get("method", "").lower() for c in spec.get("characteristics", [])]
+                news_blob = " ".join([n.title.lower() for n in supporting_news])
+                relevance_boost = sum(3 for m in spec_methods if any(word in news_blob for word in m.split() if len(word) > 3))
+                conviction = min(98, max(75, base_conv + relevance_boost))
                 pips = "+220 s/d +340 Pips" if bias == "BULLISH" else ("-120 s/d -200 Pips" if bias == "BEARISH" else "±90 s/d ±160 Pips")
                 arg_text = f"Analisis {spec['name']} terhadap {top_headline}: Mengkaji transmisi sentimen pasar dan likuiditas harga berbasis metode {spec['characteristics'][0]['method']}."
                 tactics = "Pantau konfirmasi pergerakan pada area likuiditas kunci sebelum eksekusi posisi."

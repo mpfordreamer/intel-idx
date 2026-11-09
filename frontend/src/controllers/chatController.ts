@@ -19,7 +19,7 @@ export const chatMessages = writable<ChatMessage[]>([
   {
     id: "init",
     sender: "ai",
-    text: "Inisialisasi sistem berhasil. Memuat data intelijen pasar BEI & Wall Street...\n\n💡 Ketik pertanyaan Anda atau gunakan perintah cepat seperti 'Bagaimana moat BBCA?' atau 'Analisis rasio PEG NVDA'. Sistem AUTO_HERMES akan merutekan konteks Anda secara cerdas.",
+    text: "Inisialisasi sistem berhasil. Memuat data intelijen pasar BEI & Wall Street...\n\n💡 Ketik pertanyaan Anda atau gunakan perintah cepat seperti 'Bagaimana moat BBCA?' atau 'Analisis rasio PEG NVDA'. Sistem AI Intelijen akan merutekan konteks Anda secara cerdas.",
     timestamp: "Baru saja",
   },
 ]);

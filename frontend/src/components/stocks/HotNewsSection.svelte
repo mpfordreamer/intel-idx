@@ -247,10 +247,16 @@
             <span class="px-2 py-0.5 rounded bg-slate-800 text-purple-300 font-bold border border-slate-700">
               {item.source || "Bursa Feed"}
             </span>
-            <span class="flex items-center gap-1 text-slate-500">
-              <Clock size={11} />
-              <span>{item.time || "Baru saja"}</span>
-            </span>
+            <div class="flex items-center gap-2 text-slate-500">
+              {#if item.date}
+                <span class="text-slate-400">{item.date}</span>
+                <span>•</span>
+              {/if}
+              <span class="flex items-center gap-1">
+                <Clock size={11} />
+                <span>{item.time || "Baru saja"}</span>
+              </span>
+            </div>
           </div>
 
           <h4 class="text-xs md:text-sm font-semibold text-white group-hover:text-purple-300 transition-colors line-clamp-2">

@@ -36,14 +36,14 @@
   // Fallback Top 3 News with authoritative bourse portals
   $: defaultTop3 = $language === 'en'
     ? [
-        { title: "Spot Gold Surges to Fresh Record Highs Amid Strong Central Bank Accumulation", source: "CME Comex", url: "https://www.cmegroup.com/markets/metals/precious/gold.html", time: "12m ago", impact: "High", category: "Precious Metals" },
-        { title: "Brent Crude Oil Holds Steady as Global Energy Producers Reaffirm Output Discipline", source: "OPEC Monitor", url: "https://www.opec.org/opec_web/en/press_room/28.htm", time: "35m ago", impact: "High", category: "Crude Oil" },
-        { title: "Global Industrial Metals and Crude Palm Oil Rebound on Resilient Asian Demand", source: "Markets Insider", url: "https://markets.businessinsider.com/commodities", time: "1h ago", impact: "Medium", category: "Commodities" }
+        { title: "Spot Gold Surges to Fresh Record Highs Amid Strong Central Bank Accumulation", source: "CME Comex", url: "https://www.cmegroup.com/markets/metals/precious/gold.html", date: "09 Nov 2026", time: "12m ago", impact: "High", category: "Precious Metals" },
+        { title: "Brent Crude Oil Holds Steady as Global Energy Producers Reaffirm Output Discipline", source: "OPEC Monitor", url: "https://www.opec.org/opec_web/en/press_room/28.htm", date: "09 Nov 2026", time: "35m ago", impact: "High", category: "Crude Oil" },
+        { title: "Global Industrial Metals and Crude Palm Oil Rebound on Resilient Asian Demand", source: "Markets Insider", url: "https://markets.businessinsider.com/commodities", date: "09 Nov 2026", time: "1h ago", impact: "Medium", category: "Commodities" }
       ]
     : [
-        { title: "Harga Emas Spot Dunia Menguji Rekor Tertinggi Baru di Tengah Pembelian Bank Sentral", source: "CME Comex", url: "https://www.cmegroup.com/markets/metals/precious/gold.html", time: "12 menit lalu", impact: "Tinggi", category: "Logam Mulia" },
-        { title: "Minyak Mentah Brent Bertahan Stabil Menanti Keputusan Kuota Produksi Negara Pengekspor", source: "OPEC Monitor", url: "https://www.opec.org/opec_web/en/press_room/28.htm", time: "35 menit lalu", impact: "Tinggi", category: "Minyak Mentah" },
-        { title: "Ekspor Minyak Kelapa Sawit dan Logam Industri Mencatat Kenaikan Permintaan Pasar Asia", source: "Markets Insider", url: "https://markets.businessinsider.com/commodities", time: "1 jam lalu", impact: "Sedang", category: "Komoditas Fisik" }
+        { title: "Harga Emas Spot Dunia Menguji Rekor Tertinggi Baru di Tengah Pembelian Bank Sentral", source: "CME Comex", url: "https://www.cmegroup.com/markets/metals/precious/gold.html", date: "09 Nov 2026", time: "12 menit lalu", impact: "Tinggi", category: "Logam Mulia" },
+        { title: "Minyak Mentah Brent Bertahan Stabil Menanti Keputusan Kuota Produksi Negara Pengekspor", source: "OPEC Monitor", url: "https://www.opec.org/opec_web/en/press_room/28.htm", date: "09 Nov 2026", time: "35 menit lalu", impact: "Tinggi", category: "Minyak Mentah" },
+        { title: "Ekspor Minyak Kelapa Sawit dan Logam Industri Mencatat Kenaikan Permintaan Pasar Asia", source: "Markets Insider", url: "https://markets.businessinsider.com/commodities", date: "09 Nov 2026", time: "1 jam lalu", impact: "Sedang", category: "Komoditas Fisik" }
       ];
 
   // Dynamic AI Executive Summary Points from Backend AI Decision
@@ -68,6 +68,8 @@
     headline: "Rilis Data Ketenagakerjaan dan Penurunan Suku Bunga Global",
     sentiment: "BULLISH BIAS",
     recommendation: "🎯 Rekomendasi : STRONG BUY AKUMULASI",
+    tradingAction: "MOMENTUM BREAKOUT BUY",
+    tradingActionDesc: "Eksekusi beli instan pada breakout level kunci atau akumulasi cepat saat harga menguji batas order block likuiditas pasca rilis berita.",
     pipsEstimate: "+180 s/d +320 Pips Ekspansi Harga",
     tacticalPlaybook: "Akumulasi bertahap pada batas likuiditas harga saat terjadi retest koreksi minor di sesi New York.",
     bullishCount: 11,
@@ -77,6 +79,8 @@
     newsSource: "Global Macro Institutional Feed",
     scrapedAgo: "3 menit lalu"
   };
+
+  let expertSynthesisSummary: any = null;
 
   // Economic Calendar Events
   let calendarEvents: any[] = [];
@@ -187,8 +191,17 @@
           if (dec.news_source) autoVerdict.newsSource = dec.news_source;
           if (dec.scraped_ago) autoVerdict.scrapedAgo = dec.scraped_ago;
           if (dec.recommendation) autoVerdict.recommendation = dec.recommendation;
+          if (dec.trading_action) autoVerdict.tradingAction = dec.trading_action;
+          if (dec.trading_action_desc) {
+            autoVerdict.tradingActionDesc = typeof dec.trading_action_desc === 'object'
+              ? (dec.trading_action_desc[$language] || dec.trading_action_desc.id)
+              : dec.trading_action_desc;
+          }
           if (dec.estimated_move) autoVerdict.pipsEstimate = dec.estimated_move;
           if (dec.tactical_guidance) autoVerdict.tacticalPlaybook = dec.tactical_guidance;
+          if (dec.expert_synthesis_summary) {
+            expertSynthesisSummary = dec.expert_synthesis_summary;
+          }
           if (dec.consensus) {
             autoVerdict.bullishCount = dec.consensus.bullish_count;
             autoVerdict.bearishCount = dec.consensus.bearish_count;
@@ -216,8 +229,17 @@
             if (cachedDec.data.news_source) autoVerdict.newsSource = cachedDec.data.news_source;
             if (cachedDec.data.scraped_ago) autoVerdict.scrapedAgo = cachedDec.data.scraped_ago;
             if (cachedDec.data.recommendation) autoVerdict.recommendation = cachedDec.data.recommendation;
+            if (cachedDec.data.trading_action) autoVerdict.tradingAction = cachedDec.data.trading_action;
+            if (cachedDec.data.trading_action_desc) {
+              autoVerdict.tradingActionDesc = typeof cachedDec.data.trading_action_desc === 'object'
+                ? (cachedDec.data.trading_action_desc[$language] || cachedDec.data.trading_action_desc.id)
+                : cachedDec.data.trading_action_desc;
+            }
             if (cachedDec.data.estimated_move) autoVerdict.pipsEstimate = cachedDec.data.estimated_move;
             if (cachedDec.data.tactical_guidance) autoVerdict.tacticalPlaybook = cachedDec.data.tactical_guidance;
+            if (cachedDec.data.expert_synthesis_summary) {
+              expertSynthesisSummary = cachedDec.data.expert_synthesis_summary;
+            }
             if (cachedDec.data.consensus) {
               autoVerdict.bullishCount = cachedDec.data.consensus.bullish_count;
               autoVerdict.bearishCount = cachedDec.data.consensus.bearish_count;
@@ -413,6 +435,13 @@
                   </span>
                 {/if}
                 <span>•</span>
+                {#if item.date}
+                  <span class="flex items-center gap-1 text-slate-300 font-mono">
+                    <CalendarBlank size={11} class="text-purple-400" />
+                    <span>{item.date}</span>
+                  </span>
+                  <span>•</span>
+                {/if}
                 <span class="flex items-center gap-1">
                   <Clock size={11} />
                   <span>{item.time || ($language === 'en' ? "Just now" : "Baru saja")}</span>
@@ -460,7 +489,7 @@
               <span>{$language === 'en' ? "Show Less" : "Tampilkan Lebih Sedikit"}</span>
             {:else}
               <CaretDown size={14} class="text-purple-400" />
-              <span>{$language === 'en' ? "Show More News - Up to 10" : "Lihat Selengkapnya - Maksimal 10 Berita"}</span>
+              <span>{$language === 'en' ? "Show More News" : "Lihat Selengkapnya"}</span>
             {/if}
           </button>
         </div>
@@ -535,16 +564,23 @@
 
       <!-- Recommendation Headline and Tactical Guidance -->
       <div class="grid grid-cols-1 md:grid-cols-3 gap-6 pt-6">
-        <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-5">
-          <div class="text-xs text-slate-500 font-semibold mb-1">{$t("macro.verdict.vance")}</div>
-          <div class="text-base md:text-lg font-extrabold text-emerald-400 font-outfit">
-            {autoVerdict.recommendation}
+        <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between">
+          <div>
+            <div class="text-xs text-slate-500 font-semibold mb-1">{$t("macro.verdict.vance")}</div>
+            <div class="text-base md:text-lg font-extrabold text-emerald-400 font-outfit">
+              {autoVerdict.recommendation}
+            </div>
+            {#if autoVerdict.tradingAction}
+              <div class="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-500/15 border border-purple-500/30 text-purple-300 text-xs font-bold font-mono">
+                <span>⚡ Aksi Berita Trading : {autoVerdict.tradingAction}</span>
+              </div>
+            {/if}
+            <p class="text-[11px] text-slate-300 mt-2 leading-relaxed">
+              {autoVerdict.tradingActionDesc || ($language === 'en'
+                ? "Official council ruling calculated from global money supply velocity and institutional ETF flows."
+                : "Klasifikasi resmi dewan analis berdasarkan kalkulasi likuiditas uang beredar dunia dan arus ETF.")}
+            </p>
           </div>
-          <p class="text-[11px] text-slate-400 mt-2 leading-relaxed">
-            {$language === 'en'
-              ? "Official council ruling calculated from global money supply velocity and institutional ETF flows."
-              : "Klasifikasi resmi dewan analis berdasarkan kalkulasi likuiditas uang beredar dunia dan arus ETF."}
-          </p>
         </div>
 
         <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-5">
@@ -742,6 +778,97 @@
           </div>
         </div>
       {/each}
+    </div>
+
+    <!-- AI Expert Specialists Consensus & Synthesis Summary Card -->
+    <div class="bg-gradient-to-br from-slate-900/95 via-[#0F172A] to-slate-900/90 border border-purple-500/30 rounded-2xl p-6 md:p-8 shadow-2xl space-y-6 mb-8">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+        <div class="flex items-center gap-2.5">
+          <Sparkle size={20} class="text-purple-400 animate-pulse" />
+          <div>
+            <h3 class="font-outfit font-bold text-base md:text-lg text-white">
+              {$language === 'en' ? "AI Expert Consensus Synthesis & Summary" : "Ringkasan Sintesis Konsensus Pakar AI"}
+            </h3>
+            <p class="text-xs text-slate-400 mt-0.5">
+              {$language === 'en' ? "Multi-desk institutional viewpoint distillation and news execution playbook" : "Distilasi pandangan institusional lintas meja analis dan panduan eksekusi berita"}
+            </p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-mono font-bold px-3 py-1 rounded-full border bg-emerald-500/15 text-emerald-300 border-emerald-500/30">
+            {autoVerdict.bullishCount} Bullish vs {autoVerdict.bearishCount} Bearish vs {autoVerdict.neutralCount} Neutral
+          </span>
+        </div>
+      </div>
+
+      <!-- Lead Thesis Summary -->
+      <div class="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80">
+        <div class="text-[11px] font-mono font-bold text-purple-400 uppercase tracking-wider mb-1.5">
+          {$language === 'en' ? "Core Catalyst Thesis" : "Tesis Katalis Utama"}
+        </div>
+        <p class="text-xs md:text-sm text-slate-200 leading-relaxed font-medium">
+          {expertSynthesisSummary?.[$language]?.lead_thesis || ($language === 'en'
+            ? `Multi-desk analytical consensus anchors on ${autoVerdict.headline} with a decisive ${autoVerdict.bullishCount} Bullish vs ${autoVerdict.bearishCount} Bearish votes.`
+            : `Konsensus multi-meja analis berlabuh pada katalis ${autoVerdict.headline} dengan dominasi ${autoVerdict.bullishCount} suara Bullish berbanding ${autoVerdict.bearishCount} Bearish.`)}
+        </p>
+      </div>
+
+      <!-- 3 Key Analytical Pillars -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {#each (expertSynthesisSummary?.[$language]?.core_pillars || ($language === 'en'
+          ? [
+              "Liquidity Cycle & Macro: Sovereign yield transmission and aggregate money supply velocity direct capital into tangible assets.",
+              "Central Bank Reserves & Geopolitics: Unabated official gold purchases and supply fragmentation maintain a durable structural floor.",
+              "Market Structure & Risk Management: Institutional order blocks confirmed valid with upside liquidity targets avoiding crowded retail traps."
+            ]
+          : [
+              "Siklus Likuiditas & Makro: Transmisi imbal hasil obligasi dan pasokan uang global memandu aliran modal ke aset riil.",
+              "Cadangan Bank Sentral & Geopolitik: Pembelian struktural emas batangan dan fragmentasi rantai pasok menjaga lantai harga kuat.",
+              "Struktur Pasar & Manajemen Risiko: Blok order institusional terkonfirmasi valid dengan target likuiditas terarah tanpa risiko jebakan ritel."
+            ])) as pillar, pIdx}
+          <div class="p-4 rounded-xl bg-slate-900/60 border border-slate-800/70 space-y-2">
+            <div class="flex items-center gap-2">
+              <span class="flex items-center justify-center w-5 h-5 rounded-md bg-purple-500/20 text-purple-300 font-bold text-[10px]">
+                {pIdx + 1}
+              </span>
+              <span class="text-xs font-bold text-slate-200">
+                {pillar.split(":")[0]}
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-400 leading-relaxed">
+              {pillar.split(":")[1] || pillar}
+            </p>
+          </div>
+        {/each}
+      </div>
+
+      <!-- Actionable Trading News Action Banner -->
+      <div class="p-5 rounded-2xl bg-gradient-to-r from-purple-950/30 via-slate-900 to-slate-900 border border-purple-500/40 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="space-y-1.5">
+          <div class="flex items-center gap-2">
+            <span class="text-amber-400 text-sm">⚡</span>
+            <span class="text-xs font-bold font-mono text-purple-300 uppercase tracking-wider">
+              {$language === 'en' ? "Trading News Action Playbook" : "Panduan Aksi Berita Trading"}
+            </span>
+            <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono">
+              {autoVerdict.tradingAction || "MOMENTUM BREAKOUT BUY"}
+            </span>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed max-w-2xl">
+            {autoVerdict.tradingActionDesc || ($language === 'en'
+              ? "Execute immediate breakout buy or scale in quickly as price retests key order block liquidity post news release."
+              : "Eksekusi beli instan pada breakout level kunci atau akumulasi cepat saat harga menguji batas order block likuiditas pasca rilis berita.")}
+          </p>
+        </div>
+
+        <div class="shrink-0 flex items-center gap-3">
+          <div class="text-right font-mono text-[11px]">
+            <div class="text-slate-500">{$t("macro.verdict.volatility")}</div>
+            <div class="text-amber-400 font-bold">{autoVerdict.pipsEstimate}</div>
+          </div>
+        </div>
+      </div>
     </div>
   {/if}
 </div>

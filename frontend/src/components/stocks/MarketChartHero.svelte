@@ -588,9 +588,6 @@
             : 'CME COMEX Gold Futures & Markets Insider'}
         </span>
       </div>
-      <div class="flex items-center gap-1 text-[9px] text-slate-600">
-        <span>PostgreSQL SSOT • Real-Time Broadcaster</span>
-      </div>
     </div>
 
   </div>

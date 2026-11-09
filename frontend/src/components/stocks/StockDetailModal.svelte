@@ -73,7 +73,7 @@
       });
   }
 
-  // Load Live Fundamental Data from Yahoo Finance & TradingView (PostgreSQL SSOT & Disk Cache)
+  // Load Live Fundamental Data from Yahoo Finance & TradingView (Verified Market Data)
   $: if (stock && activeTab === "financials") {
     fundamentalLoading = true;
     fundamentalData = null;
@@ -344,7 +344,7 @@
           </div>
         {/if}
 
-        <!-- TAB 3: FINANCIALS & VALUASI (YAHOO FINANCE & TRADINGVIEW + POSTGRESQL SSOT) -->
+        <!-- TAB 3: FINANCIALS & VALUASI (YAHOO FINANCE & TRADINGVIEW) -->
         {#if activeTab === "financials"}
           <div>
             <!-- Header bar with Engine & Recommendation Badges -->
@@ -355,7 +355,7 @@
                   <span>Fundamental & Valuasi Pasar Real-Time</span>
                 </h4>
                 <p class="text-xs text-slate-400 mt-0.5">
-                  Didukung oleh Yahoo Finance & TradingView Scanner &bull; PostgreSQL SSOT & Dedicated Disk Cache
+                  Didukung oleh Yahoo Finance & TradingView Scanner
                 </p>
               </div>
               <div class="flex items-center gap-2 flex-wrap">
@@ -387,7 +387,7 @@
               <div class="py-20 text-center flex flex-col items-center justify-center gap-3">
                 <Spinner size={32} class="animate-spin text-blue-400" />
                 <p class="text-sm text-slate-300 font-medium">Menarik data fundamental dari Yahoo Finance & TradingView...</p>
-                <p class="text-xs text-slate-500 font-mono">Memeriksa PostgreSQL SSOT & Dedicated Disk Cache</p>
+                <p class="text-xs text-slate-500 font-mono">Sinkronisasi Data Pasar Terverifikasi</p>
               </div>
             {:else if fundamentalData}
               {@const isIdx = stock.market === "IDX"}
@@ -494,7 +494,7 @@
                   <!-- Persistence Footnote for XAU -->
                   <div class="p-3 bg-slate-950/90 rounded-xl border border-slate-800/70 text-[10px] text-slate-500 font-mono flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div class="truncate">
-                      💾 PostgreSQL SSOT & Dedicated Cache: <span class="text-slate-400">backend/cache/macro/fundamental/XAU.json</span>
+                      💾 Data Fundamental Pasar Terverifikasi: <span class="text-slate-400">XAU Gold Bullion Feed</span>
                     </div>
                     <div class="text-slate-400 shrink-0">
                       Sinkronisasi Bulanan: Setiap Tgl 1 00:00 UTC+8
@@ -605,7 +605,7 @@
                   <!-- Persistence Footnote for BTC -->
                   <div class="p-3 bg-slate-950/90 rounded-xl border border-slate-800/70 text-[10px] text-slate-500 font-mono flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div class="truncate">
-                      💾 PostgreSQL SSOT & Dedicated Cache: <span class="text-slate-400">backend/cache/crypto/fundamental/BTC.json</span>
+                      💾 Data Fundamental Pasar Terverifikasi: <span class="text-slate-400">BTC On-Chain Feed</span>
                     </div>
                     <div class="text-slate-400 shrink-0">
                       Sinkronisasi Bulanan: Setiap Tgl 1 00:00 UTC+8
@@ -928,7 +928,7 @@
                       {#if stock.ticker === "CPO"}
                         📊 Real-Time Benchmark Feed: <span class="text-slate-400">Physical & Futures Global Benchmark (USD)</span>
                       {:else}
-                        💾 PostgreSQL SSOT & Dedicated Cache: <span class="text-slate-400">backend/cache/{isIdx ? "idx" : "us"}/fundamental/{stock.ticker}.json</span>
+                        💾 Data Fundamental Pasar Terverifikasi: <span class="text-slate-400">{stock.ticker} Feed</span>
                       {/if}
                     </div>
                     <div class="text-slate-400 shrink-0">
