@@ -15,7 +15,12 @@ PRD.md
 frontend/.svelte-kit/
 frontend/node_modules/
 frontend/build/
+frontend/dist/
 frontend/.vercel/
+frontend/*.timestamp-*.mjs
+frontend/vite.config.*.timestamp-*.mjs
+*.timestamp-*.mjs
+vite.config.*.timestamp-*.mjs
 
 # Python Cache & Virtual Environments
 __pycache__/

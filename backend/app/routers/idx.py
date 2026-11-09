@@ -350,6 +350,12 @@ async def invalidate_all_emiten_cache():
     count = await emiten_service.invalidate_all_cache()
     return {"keys_cleared": count}
 
+@router.get(
+    "/stocks/{ticker}/fundamental",
+    response_model=IDXFundamentalResponse,
+    summary="Get official Yahoo Finance and BEI fundamental ratios for ticker",
+    status_code=status.HTTP_200_OK,
+)
 @router.get("/fundamental/{ticker}", include_in_schema=False)
 async def get_idx_stock_fundamental(ticker: str):
     clean_ticker = ticker.upper().replace("$", "").strip()

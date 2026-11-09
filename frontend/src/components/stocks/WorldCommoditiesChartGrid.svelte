@@ -6,7 +6,6 @@
   import { TrendUp, TrendDown, Flame } from 'phosphor-svelte';
 
   export let selectedTimeframe: string = '1D';
-  export let onSelectCommodity: ((symbol: string) => void) | undefined = undefined;
 
   let commodities: CommodityChartItem[] = [];
   let isLoading: boolean = true;
@@ -144,18 +143,14 @@
         {@const lastPt = coords.length > 0 ? coords[coords.length - 1] : null}
 
         <div
-          role="button"
-          tabindex="0"
-          on:click={() => onSelectCommodity?.(c.symbol)}
-          on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && onSelectCommodity?.(c.symbol)}
-          class="bg-slate-900/70 border border-slate-800/90 hover:border-[#E1242E]/50 rounded-2xl p-4 transition-all duration-300 hover:shadow-xl hover:shadow-[#E1242E]/10 flex flex-col justify-between relative group overflow-hidden cursor-pointer active:scale-[0.99]"
+          class="bg-slate-900/70 border border-slate-800/90 rounded-2xl p-4 transition-all duration-300 flex flex-col justify-between relative overflow-hidden"
         >
           <!-- Card Top: Name & Category -->
           <div class="flex items-start justify-between gap-2 mb-2">
             <div>
               <div class="flex items-center gap-1.5">
                 <span class="text-sm">{c.emoji}</span>
-                <span class="font-bold text-white text-sm tracking-tight group-hover:text-[#E1242E] transition-colors">
+                <span class="font-bold text-white text-sm tracking-tight">
                   {$t(`commodities.${c.name}`)}
                 </span>
               </div>

@@ -1484,9 +1484,25 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
                 delta = price_now - price_yesterday
 
             # Strict 0% condition: price unchanged from yesterday (delta == 0) or pct rounds to 0.0%
-            is_zero = (abs(delta) < 0.0001) or (round(pct, 2) == 0.0)
-            if is_zero:
-                pct = 0.0
+            if abs(delta) < 0.0001:
+                # Weekend or market holiday condition where snapshot price equals current price
+                # Fallback to the official active session change from the exchange feed
+                feed_pct = float(info.get("pct", 0.0))
+                if abs(feed_pct) >= 0.01:
+                    pct = feed_pct
+                    if "prev_price" in info and float(info["prev_price"]) > 0:
+                        price_yesterday = float(info["prev_price"])
+                    else:
+                        price_yesterday = round(price_now / (1.0 + pct / 100.0), 2) if (pct != 0 and (1.0 + pct / 100.0) != 0) else price_now
+                    delta = price_now - price_yesterday
+                    is_zero = False
+                else:
+                    is_zero = True
+                    pct = 0.0
+            else:
+                is_zero = round(pct, 2) == 0.0
+                if is_zero:
+                    pct = 0.0
 
             pct_str = "0%" if is_zero else f"{pct:+.2f}%"
             emoji, trend = ("↔️", "Consolidation Range") if is_zero else next(

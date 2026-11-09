@@ -414,7 +414,7 @@ async def get_macro_economic_calendar(
     Untuk data hari ini / mendatang: Dikorelasikan dengan breaking news TradingView secara real-time.
     """
     try:
-        return await council_service.get_economic_calendar(
+        res = await council_service.get_economic_calendar(
             date_from=date_from,
             date_to=date_to,
             date_exact=date_exact,
@@ -424,6 +424,9 @@ async def get_macro_economic_calendar(
             query=query,
             limit=limit,
         )
+        if hasattr(res, "events") and isinstance(res.events, list):
+            res.events.sort(key=lambda ev: (getattr(ev, "date", "") or "", getattr(ev, "time", "") or ""), reverse=True)
+        return res
     except Exception as e:
         logger.error(f"Error fetching economic calendar: {e}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))

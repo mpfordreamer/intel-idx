@@ -1,17 +1,22 @@
 """
 trading_council_service.py — Core Institutional Service for 15 AI Specialist Trading Council.
-Integrates TradingView Economic Calendar (2+ Years), Dual News Intelligence (AI Cache for Past,
-TradingView Scraper for Newest), 15 Specialist Arguments, 3-Tier What-If Matrix,
-and Hermes Reasoning Engine (:8642) for Council Debate & Multi-News Arbitration.
+Integrates TradingView Economic Calendar, Dual News Intelligence, 15 Specialist Arguments,
+and Hermes Reasoning Engine for Council Debate and Multi-News Arbitration.
 """
 
 import asyncio
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import time
 from typing import Any, Dict, List, Optional
+
+import httpx
+
+from app.utils.redis import get_redis_client
 
 from app.schemas.council_schema import (
     AgentArgumentCard,
@@ -43,6 +48,190 @@ from app.utils.logger import get_logger
 
 logger = get_logger("service.trading_council")
 
+# 🏛️ Master Registry of 15 Institutional Specialists
+COUNCIL_SPECIALISTS_REGISTRY: List[Dict[str, Any]] = [
+    {
+        "id": 1,
+        "name": "Dean Vance",
+        "role": "Kepala Analis Makro 50 Tahun",
+        "desk_title": "Meja Pimpinan Dewan Makro 50 Tahun",
+        "avatar": "🏛️",
+        "characteristics": [
+            {"method": "50-Yr Macro Trend Mastery", "score": 98, "description": "Analisis siklus multi-dekade dan tape reading institusi"},
+            {"method": "Tape Reading & Order Flow", "score": 96, "description": "Deteksi serapan likuiditas fisik dan diskon harga"},
+            {"method": "Intermarket Capital Rotation", "score": 95, "description": "Rotasi obligasi dan emas acuan"}
+        ]
+    },
+    {
+        "id": 2,
+        "name": "Analis Suku Bunga Makro",
+        "role": "Spesialis Imbal Hasil & Dolar AS",
+        "desk_title": "Meja Imbal Hasil & Indeks Dolar AS",
+        "avatar": "🦅",
+        "characteristics": [
+            {"method": "Sovereign Yield Curve Modeling", "score": 94, "description": "Pemodelan kurva imbal hasil US Treasury 2Y dan 10Y"},
+            {"method": "DXY Dollar Index Momentum", "score": 92, "description": "Sensitivitas indeks dolar terhadap komoditas global"},
+            {"method": "Terminal Rate Probability Pricing", "score": 91, "description": "Kalkulasi probabilitas suku bunga acuan Fed"}
+        ]
+    },
+    {
+        "id": 3,
+        "name": "Analis Geopolitik Global",
+        "role": "Analis Risiko Kawasan & Perang",
+        "desk_title": "Meja Geopolitik & Premi Risiko Aman",
+        "avatar": "🛡️",
+        "characteristics": [
+            {"method": "Conflict Escalation Risk Index", "score": 95, "description": "Pemetaan eskalasi jalur maritim dan sanksi multilateral"},
+            {"method": "Supply Chain Chokepoint Tracking", "score": 93, "description": "Pelacak kemacetan pasokan energi dan logam strategis"},
+            {"method": "Safe-Haven Reserve Inflow Modeling", "score": 92, "description": "Dinamika aliran modal lindung nilai safe haven"}
+        ]
+    },
+    {
+        "id": 4,
+        "name": "Analis Manajemen Risiko",
+        "role": "Analis Jebakan Pasar & Likuiditas",
+        "desk_title": "Meja Jebakan Pasar & Contrarian",
+        "avatar": "⚡",
+        "characteristics": [
+            {"method": "Value at Risk & Drawdown Modeling", "score": 96, "description": "Kalkulasi batas risiko modal terburuk dan stres pengujian"},
+            {"method": "Contrarian Positioning Detection", "score": 93, "description": "Identifikasi jebakan likuiditas dan pasar terlalu searah"},
+            {"method": "Liquidity Trap Warning Matrix", "score": 94, "description": "Deteksi kegagalan transmisi likuiditas harga"}
+        ]
+    },
+    {
+        "id": 5,
+        "name": "Analis Cadangan Bank Sentral",
+        "role": "Analis Devisa Emas Bank Sentral",
+        "desk_title": "Meja Cadangan Devisa Bank Sentral",
+        "avatar": "🏦",
+        "characteristics": [
+            {"method": "Central Bank Gold Purchases Audit", "score": 97, "description": "Audit fisik akumulasi emas bank sentral global"},
+            {"method": "Sovereign De-Dollarization Matrix", "score": 93, "description": "Diversifikasi cadangan devisa non-dolar"},
+            {"method": "Bilateral Currency Settlement Flow", "score": 91, "description": "Arus penyelesaian perdagangan tanpa intermediasi USD"}
+        ]
+    },
+    {
+        "id": 6,
+        "name": "Analis Teknis & Smart Money",
+        "role": "Analis Order Block & FVG",
+        "desk_title": "Meja Alur Pesanan Institusional SMC",
+        "avatar": "🎯",
+        "characteristics": [
+            {"method": "Smart Money Concepts & Order Block", "score": 96, "description": "Identifikasi institutional order block dan fair value gap"},
+            {"method": "Liquidity Sweep & Judas Swing Detection", "score": 97, "description": "Pelacakan manipulasi sesi pembukaan dan sapuan likuiditas"},
+            {"method": "Market Structure Shift Confirmation", "score": 95, "description": "Konfirmasi perubahan struktur tren harga"}
+        ]
+    },
+    {
+        "id": 7,
+        "name": "Analis Volatilitas Pasar",
+        "role": "Analis Opsi & Deviasi Standar",
+        "desk_title": "Meja Kuantitatif Volatilitas Pasar",
+        "avatar": "📈",
+        "characteristics": [
+            {"method": "Implied vs Realized Volatility Ratio", "score": 94, "description": "Analisis premi volatilitas opsi dan deviasi standar"},
+            {"method": "Options Skew & Gamma Exposure", "score": 93, "description": "Perhitungan gamma dealer dan perlindungan batas harga"},
+            {"method": "Volatility Regime Classification", "score": 92, "description": "Klasifikasi rezim pergerakan harga tenang vs meledak"}
+        ]
+    },
+    {
+        "id": 8,
+        "name": "Analis Komoditas & Inflasi",
+        "role": "Analis Pasokan Energi & Minyak",
+        "desk_title": "Meja Komoditas Energi & Inflasi Riil",
+        "avatar": "🛢️",
+        "characteristics": [
+            {"method": "Physical Energy & Metals Supply Tracking", "score": 93, "description": "Analisis inventaris tambang dan kuota energi fisik"},
+            {"method": "Crack Spread & Refining Economics", "score": 91, "description": "Margin penyulingan minyak dan biaya produksi riil"},
+            {"method": "Inflation Pass-Through Velocity", "score": 92, "description": "Kecepatan transmisi harga input komoditas ke konsumen"}
+        ]
+    },
+    {
+        "id": 9,
+        "name": "Analis Arus Dana Institusi",
+        "role": "Analis Komitmen Pedagang COT",
+        "desk_title": "Meja Komitmen Pedagang Institusi COT",
+        "avatar": "🐋",
+        "characteristics": [
+            {"method": "CFTC Commitments of Traders Analysis", "score": 95, "description": "Dekonstruksi posisi kontrak non-commercial dan commercial"},
+            {"method": "Institutional Asset Manager Flow", "score": 94, "description": "Pelacak posisi bersih manajer dana global"},
+            {"method": "Large Speculator Extreme Reversal Alert", "score": 92, "description": "Peringatan titik balik spekulan besar"}
+        ]
+    },
+    {
+        "id": 10,
+        "name": "Analis Likuiditas Global",
+        "role": "Analis Pasokan Uang M2 Dunia",
+        "desk_title": "Meja Likuiditas Global & Pasokan Uang M2",
+        "avatar": "🌊",
+        "characteristics": [
+            {"method": "Global M2 Aggregate Growth Velocity", "score": 96, "description": "Kecepatan ekspansi pasokan uang gabungan bank sentral utama"},
+            {"method": "Central Bank Balance Sheet Expansion", "score": 95, "description": "Pemantauan injeksi neraca Fed, ECB, PBOC, BOJ"},
+            {"method": "Transmission Lag Correlation Modeling", "score": 93, "description": "Korelasi harga aset terhadap jeda transmisi likuiditas"}
+        ]
+    },
+    {
+        "id": 11,
+        "name": "Analis Sentimen Pasar Ritel",
+        "role": "Analis Kontrarian Posisi Ritel",
+        "desk_title": "Meja Psikologi Ritel & Fade Strategy",
+        "avatar": "👥",
+        "characteristics": [
+            {"method": "Retail Long-Short Ratio Contrarian Indicator", "score": 94, "description": "Pemanfaatan posisi mayoritas ritel sebagai target likuiditas"},
+            {"method": "Crowd FOMO & Panic Sentiment Index", "score": 93, "description": "Pengukuran euforia dan kepanikan emosional publik"},
+            {"method": "Broker Client Net Bias Tracking", "score": 91, "description": "Pelacakan akumulasi posisi retail trader"}
+        ]
+    },
+    {
+        "id": 12,
+        "name": "Analis Rantai Katalis Berita",
+        "role": "Pelacak Dampak Berita Berantai",
+        "desk_title": "Meja Pelacak Urutan Rilis Berita",
+        "avatar": "🔗",
+        "characteristics": [
+            {"method": "News Cascade Event Sequencing", "score": 93, "description": "Pelacak transmisi domino dari satu rilis berita ke rilis lain"},
+            {"method": "High-Impact Headline NLP Dissection", "score": 92, "description": "Penguraian teks rilis berita institusional berbobot tinggi"},
+            {"method": "Knee-Jerk vs Absorption Phase Separation", "score": 94, "description": "Pemisahan reaksi spontan menit awal vs serapan jangka menengah"}
+        ]
+    },
+    {
+        "id": 13,
+        "name": "Kepala Strategi Investasi",
+        "role": "Pengarah Alokasi Portofolio",
+        "desk_title": "Meja Valuasi Institusional Senior",
+        "avatar": "💼",
+        "characteristics": [
+            {"method": "Strategic Multi-Asset Portfolio Allocation", "score": 96, "description": "Optimasi bobot portofolio lindung nilai institusional"},
+            {"method": "Risk-Adjusted Return & Sharpe Optimization", "score": 95, "description": "Evaluasi imbal hasil berbasis unit risiko"},
+            {"method": "Pension & Sovereign Wealth Flow Tracking", "score": 94, "description": "Pelacakan relokasi dana pensiun dan SWF"}
+        ]
+    },
+    {
+        "id": 14,
+        "name": "Warren Buffett",
+        "role": "Tokoh Investasi Nilai Intrinsik",
+        "desk_title": "Meja Perspektif Nilai Warren Buffett",
+        "avatar": "🧐",
+        "characteristics": [
+            {"method": "Intrinsic Value & Economic Moat Evaluation", "score": 99, "description": "Penilaian nilai wajar aset berwujud dan keunggulan kompetitif"},
+            {"method": "Margin of Safety Capital Preservation", "score": 98, "description": "Disiplin alokasi kas cadangan dan pencegahan kehancuran modal"},
+            {"method": "Long-Term Multi-Cycle Holding Power", "score": 97, "description": "Ketahanan posisi investasi melintasi siklus ekonomi"}
+        ]
+    },
+    {
+        "id": 15,
+        "name": "Jerome Powell",
+        "role": "Pejabat Reaksi Kebijakan The Fed",
+        "desk_title": "Meja Reaksi Kebijakan Moneter The Fed",
+        "avatar": "🎙️",
+        "characteristics": [
+            {"method": "FOMC Monetary Reaction Function", "score": 96, "description": "Evaluasi sensitivitas Komite terhadap data tenaga kerja dan inflasi"},
+            {"method": "Dual Mandate Risk Weighting", "score": 95, "description": "Keseimbangan stabilitas harga vs penyerapan tenaga kerja penuh"},
+            {"method": "Dot Plot Trajectory & QT Pacing Assessment", "score": 94, "description": "Arah proyeksi suku bunga dan laju limpahan obligasi Fed"}
+        ]
+    }
+]
+
 
 class TradingCouncilService:
     """
@@ -53,23 +242,170 @@ class TradingCouncilService:
     def __init__(self):
         self.hermes_svc = HermesService()
         self.tv_scraper = TradingViewNewsScraper()
-        self.data_path = Path(__file__).resolve().parent.parent / "data" / "calendar_events.json"
+        self.cache_dir = Path(__file__).resolve().parent.parent.parent / "cache" / "macro"
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.cache_file = self.cache_dir / "tradingview_calendar_events.json"
         self._cached_events: Optional[List[Dict[str, Any]]] = None
-        self._load_calendar_dataset()
+        self._last_calendar_fetch_time: float = 0.0
+        self._load_calendar_dataset_from_disk()
 
-    def _load_calendar_dataset(self) -> None:
-        """Loads and pre-indexes the 2+ year economic calendar dataset."""
+    def _load_calendar_dataset_from_disk(self) -> None:
+        """Loads economic calendar events from dynamic disk cache if available."""
         try:
-            if self.data_path.exists():
-                with open(self.data_path, "r", encoding="utf-8") as f:
+            if self.cache_file.exists():
+                with open(self.cache_file, "r", encoding="utf-8") as f:
                     self._cached_events = json.load(f)
-                logger.info(f"Loaded {len(self._cached_events)} calendar events into memory cache.")
+                self._last_calendar_fetch_time = time.time()
+                logger.info(f"Loaded {len(self._cached_events)} dynamic calendar events from disk cache.")
             else:
-                logger.warning(f"Calendar dataset not found at {self.data_path}. Initializing empty list.")
                 self._cached_events = []
         except Exception as e:
-            logger.error(f"Error loading calendar dataset: {e}")
+            logger.error(f"Error loading dynamic calendar dataset: {e}")
             self._cached_events = []
+
+    async def _load_calendar_tiered_cache(self) -> None:
+        """Tiered cache loader: Redis first, then disk cache."""
+        try:
+            r_client = await get_redis_client()
+            if r_client:
+                val = await r_client.get("idx:macro:economic_calendar")
+                if val:
+                    self._cached_events = json.loads(val)
+                    self._last_calendar_fetch_time = time.time()
+                    return
+        except Exception as re:
+            logger.debug(f"Redis calendar cache load skipped: {re}")
+
+        self._load_calendar_dataset_from_disk()
+
+    async def fetch_live_economic_calendar(
+        self,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        countries: str = "US,EU,GB",
+        force_live: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """
+        Directly fetches live official economic calendar from TradingView endpoint.
+        Eliminates all static seed files and populates Redis and disk cache.
+        """
+        now = datetime.now(timezone.utc)
+        from_iso = f"{date_from}T00:00:00.000Z" if date_from else (now - timedelta(days=14)).strftime("%Y-%m-%dT00:00:00.000Z")
+        to_iso = f"{date_to}T23:59:59.000Z" if date_to else (now + timedelta(days=30)).strftime("%Y-%m-%dT23:59:59.000Z")
+
+        headers = {
+            "Origin": "https://www.tradingview.com",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept": "application/json",
+        }
+        params = {
+            "from": from_iso,
+            "to": to_iso,
+            "countries": countries,
+        }
+
+        raw_data: List[Dict[str, Any]] = []
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                resp = await client.get("https://economic-calendar.tradingview.com/events", headers=headers, params=params)
+                if resp.status_code == 200:
+                    raw_data = resp.json().get("result", [])
+                else:
+                    logger.warning(f"TradingView economic calendar returned status {resp.status_code}")
+        except Exception as err:
+            logger.warning(f"Failed to fetch live TradingView calendar: {err}")
+
+        if not raw_data:
+            return self._cached_events or []
+
+        parsed_events: List[Dict[str, Any]] = []
+        seen_ids = set()
+        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+        for rev in raw_data:
+            tid = str(rev.get("id") or "")
+            if not tid or tid in seen_ids:
+                continue
+            seen_ids.add(tid)
+
+            dt_str = rev.get("date", "")
+            ev_date = today_str
+            ev_time = "20:30"
+            if dt_str:
+                try:
+                    utc_dt = datetime.fromisoformat(dt_str.replace("Z", "+00:00"))
+                    wib_dt = utc_dt.astimezone(timezone(timedelta(hours=7)))
+                    ev_date = wib_dt.strftime("%Y-%m-%d")
+                    ev_time = wib_dt.strftime("%H:%M")
+                except Exception:
+                    pass
+
+            raw_imp = rev.get("importance", 0)
+            if raw_imp >= 1:
+                imp = 3
+            elif raw_imp == 0:
+                imp = 2
+            else:
+                imp = 1
+
+            country = str(rev.get("country") or "US").upper()
+            flag = "🇺🇸" if country == "US" else ("🇪🇺" if country == "EU" else ("🇬🇧" if country == "GB" else "🌐"))
+
+            act = rev.get("actual")
+            fc = rev.get("forecast")
+            prev = rev.get("previous")
+            unit = str(rev.get("unit") or "%")
+
+            actual_str = f"{act}{unit}" if act is not None else "—"
+            forecast_str = f"Konsensus {fc}{unit}" if fc is not None else "Konsensus —"
+            previous_str = f"Sebelumnya {prev}{unit}" if prev is not None else "Sebelumnya —"
+
+            is_past = ev_date < today_str
+            status_label = "HISTORICAL_AI_CACHE" if is_past else ("RELEASED" if act is not None else "UPCOMING")
+
+            src = rev.get("source") or "Lembaga Pemerintah"
+            comm = rev.get("comment") or f"Rilis resmi dari {src}."
+
+            parsed_events.append({
+                "id": f"tv-{tid}",
+                "date": ev_date,
+                "time": ev_time,
+                "country": country,
+                "flag": flag,
+                "currency": str(rev.get("currency") or "USD"),
+                "impact": imp,
+                "category": "Economy",
+                "title": str(rev.get("title") or ""),
+                "actual": actual_str,
+                "forecast": forecast_str,
+                "previous": previous_str,
+                "unit": unit,
+                "institutional_note": comm,
+                "is_past": is_past,
+                "status_label": status_label,
+                "source": src,
+                "indicator": str(rev.get("indicator") or ""),
+            })
+
+        parsed_events.sort(key=lambda x: (x.get("date", ""), x.get("time", "")))
+        self._cached_events = parsed_events
+        self._last_calendar_fetch_time = time.time()
+
+        try:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            with open(self.cache_file, "w", encoding="utf-8") as f:
+                json.dump(parsed_events, f, ensure_ascii=False, indent=2)
+        except Exception as de:
+            logger.debug(f"Failed to write calendar disk cache: {de}")
+
+        try:
+            r_client = await get_redis_client()
+            if r_client:
+                await r_client.set("idx:macro:economic_calendar", json.dumps(parsed_events), ex=3600)
+        except Exception as re:
+            logger.debug(f"Failed to write calendar to Redis: {re}")
+
+        return parsed_events
 
     # =========================================================================
     # 1. Dual News Intelligence (AI Cache for Past, TradingView for Newest)
@@ -120,42 +456,39 @@ class TradingCouncilService:
 
     async def sync_calendar_events_with_live_data(self, force_live: bool = False) -> CalendarSyncResponse:
         """
-        Dynamically updates calendar_events.json with live releases and fresh news from TradingView.
-        Uses Cache-First architecture: loads newest cached TradingView headlines (populated every 5m by scheduler).
-        Optionally falls back to fast live scrape only if cache is empty or force_live is True.
-        Extracts actual release figures, updates is_past status, and writes changes directly to disk.
+        Dynamically synchronizes live releases and fresh news from TradingView.
+        Eliminates static seed files and writes directly to disk and Redis cache.
         """
-        logger.info(f"Initiating dynamic calendar sync (force_live={force_live})...")
-        today_str = datetime.utcnow().strftime("%Y-%m-%d")
+        logger.info(f"Initiating dynamic calendar sync: force_live={force_live}...")
+        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
-        # 1. Cache-First: load freshest cached TradingView news (populated continuously by APScheduler)
+        # 1. Fetch live calendar from official TradingView endpoint
+        await self.fetch_live_economic_calendar(force_live=force_live)
+
+        # 2. Load freshest cached TradingView news
         cached_docs = self.tv_scraper.load_from_cache(category="us", limit=80)
         fresh_docs = []
         if force_live or not cached_docs:
             try:
                 fresh_docs = await asyncio.wait_for(self.tv_scraper.scrape(max_items=10), timeout=3.0)
             except Exception as e:
-                logger.warning(f"Fast live scrape encountered error/timeout: {e}")
+                logger.warning(f"Fast live scrape encountered error or timeout: {e}")
                 fresh_docs = []
 
         all_docs = fresh_docs + [d for d in cached_docs if d not in fresh_docs]
 
-        # 2. Iterate through calendar events and update actual values & is_past
+        # 3. Iterate through calendar events and update actual values and status
         events_updated = 0
         today_pending_count = 0
         today_released_count = 0
         sync_details: List[str] = []
-
-        if not self._cached_events:
-            self._load_calendar_dataset()
 
         for ev in (self._cached_events or []):
             ev_date = ev.get("date", "")
             title = ev.get("title", "")
             title_lower = title.lower()
 
-            # Dynamically update is_past & status_label
-            is_past = (ev_date < today_str)
+            is_past = ev_date < today_str
             ev["is_past"] = is_past
 
             if is_past:
@@ -165,34 +498,29 @@ class TradingCouncilService:
                     ev["status_label"] = "RELEASED"
                     today_released_count += 1
                 else:
-                    ev["status_label"] = "PENDING_TODAY"
+                    ev["status_label"] = "UPCOMING"
                     today_pending_count += 1
             else:
                 ev["status_label"] = "UPCOMING"
 
-            # If actual is not yet set or is a placeholder
             if ev.get("actual") in ("—", "-", None, ""):
                 extracted_val = None
 
-                # Search docs for matches
                 for doc in all_docs:
                     doc_text = f"{doc.title} {doc.raw_text or ''}".lower()
 
-                    # Pattern 1: Initial Jobless Claims (e.g. 216K, 218K)
                     if "claims" in title_lower and ("claims" in doc_text or "jobless" in doc_text):
                         m = re.search(r"\b(\d{3}k)\b", doc_text, re.IGNORECASE)
                         if m:
                             extracted_val = m.group(1).upper()
                             break
 
-                    # Pattern 2: CPI / Inflation (e.g. 2.9%, 3.1%)
                     elif "cpi" in title_lower and ("cpi" in doc_text or "inflation" in doc_text):
                         m = re.search(r"\b(\d+\.\d+%)\b", doc_text)
                         if m:
                             extracted_val = m.group(1)
                             break
 
-                    # Pattern 3: Non-Farm Payrolls / NFP (e.g. +165K, 170K)
                     elif ("nfp" in title_lower or "payrolls" in title_lower) and "payrolls" in doc_text:
                         m = re.search(r"([+-]?\d{2,3}k)\b", doc_text, re.IGNORECASE)
                         if m:
@@ -200,14 +528,12 @@ class TradingCouncilService:
                             extracted_val = val if val.startswith(("+", "-")) else f"+{val}"
                             break
 
-                    # Pattern 4: PMI (e.g. 54.6, 51.8)
                     elif "pmi" in title_lower and "pmi" in doc_text:
                         m = re.search(r"\b(5\d\.\d)\b", doc_text)
                         if m:
                             extracted_val = m.group(1)
                             break
 
-                    # Pattern 5: GDP (e.g. 2.8%, 3.0%)
                     elif "gdp" in title_lower and "gdp" in doc_text:
                         m = re.search(r"\b(\d+\.\d+%)\b", doc_text)
                         if m:
@@ -227,16 +553,23 @@ class TradingCouncilService:
                     logger.info(detail_msg)
 
         if not sync_details:
-            sync_details.append(f"Hari ini ({today_str}): {today_pending_count} event menunggu rilis resmi (Pending), {today_released_count} event sudah rilis.")
+            sync_details.append(f"Hari ini {today_str}: {today_pending_count} event menunggu rilis resmi, {today_released_count} event sudah rilis.")
 
-        # 3. Direct write-back to calendar_events.json on disk (safe for Windows Docker bind mount)
+        # 4. Direct write-back to dynamic disk cache and Redis
         try:
-            self.data_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.data_path, "w", encoding="utf-8") as f:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            with open(self.cache_file, "w", encoding="utf-8") as f:
                 json.dump(self._cached_events, f, ensure_ascii=False, indent=2)
-            logger.info(f"Directly synced {len(self._cached_events or [])} events to {self.data_path} (updated: {events_updated})")
+            logger.info(f"Directly synced {len(self._cached_events or [])} events to {self.cache_file}: updated {events_updated} events.")
         except Exception as write_err:
             logger.error(f"Failed to write-back synced calendar to disk: {write_err}")
+
+        try:
+            r_client = await get_redis_client()
+            if r_client and self._cached_events:
+                await r_client.set("idx:macro:economic_calendar", json.dumps(self._cached_events), ex=3600)
+        except Exception as redis_err:
+            logger.debug(f"Failed to write-back synced calendar to Redis: {redis_err}")
 
         return CalendarSyncResponse(
             success=True,
@@ -247,7 +580,7 @@ class TradingCouncilService:
             today_pending_count=today_pending_count,
             today_released_count=today_released_count,
             sync_details=sync_details[:10],
-            timestamp=datetime.utcnow(),
+            timestamp=datetime.now(timezone.utc),
         )
 
     # =========================================================================
@@ -317,10 +650,18 @@ class TradingCouncilService:
     ) -> EconomicCalendarResponse:
         """
         Retrieves filtered economic calendar events with week strip navigator.
-        Correlates scraped news for today/newest, and attaches AI prompt cache for past.
+        Uses multi-tier cache and live TradingView economic calendar API.
         """
+        if not self._cached_events:
+            await self._load_calendar_tiered_cache()
+        if not self._cached_events or (time.time() - self._last_calendar_fetch_time > 3600):
+            try:
+                await self.fetch_live_economic_calendar(date_from=date_from, date_to=date_to, countries=country or "US,EU,GB")
+            except Exception as e:
+                logger.warning(f"Live calendar fetch encountered error: {e}")
+
         all_events = self._cached_events or []
-        today_str = datetime.utcnow().strftime("%Y-%m-%d")
+        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
         filtered: List[Dict[str, Any]] = []
         for ev in all_events:
@@ -347,6 +688,13 @@ class TradingCouncilService:
 
             filtered.append(ev)
 
+        if not date_exact and not date_from:
+            recent_cutoff = (datetime.utcnow() - timedelta(days=14)).strftime("%Y-%m-%d")
+            filtered = [e for e in filtered if e.get("date", "") >= recent_cutoff]
+
+        # Sort chronologically by date and time
+        filtered.sort(key=lambda x: (x.get("date", ""), x.get("time", "")))
+
         # Slice limit
         sliced = filtered[:limit]
 
@@ -365,7 +713,7 @@ class TradingCouncilService:
                 status_label = "HISTORICAL_AI_CACHE"
             elif ev_date == today_str:
                 actual_val = ev.get("actual")
-                status_label = "RELEASED" if actual_val and actual_val not in ("—", "-", "", None) else "PENDING_TODAY"
+                status_label = "RELEASED" if actual_val and actual_val not in ("—", "-", "", None) else "UPCOMING"
             else:
                 status_label = "UPCOMING"
 
@@ -438,308 +786,168 @@ class TradingCouncilService:
 
         if not is_past:
             supporting_news = await self.get_or_scrape_tradingview_news(keyword=catalyst)
+            if not supporting_news:
+                supporting_news = await self.get_or_scrape_tradingview_news(keyword="economy")
+            if not supporting_news:
+                cached_docs = self.tv_scraper.load_from_cache(category="us", limit=10)
+                for doc in cached_docs:
+                    supporting_news.append(
+                        TradingViewNewsItem(
+                            title=doc.title,
+                            source=doc.source or "Global Macro Feed",
+                            published_at=doc.published_at or datetime.utcnow().strftime("%Y-%m-%d %H:%M"),
+                            url=doc.source_url or "https://www.tradingview.com/news/",
+                            urgency="HIGH",
+                            related_symbols=["XAUUSD", "DXY", "US10Y"]
+                        )
+                    )
 
-        # Standard 15 Institutional Desks
-        raw_desks = [
-            {
-                "id": 1,
-                "name": "Grand Master Vance",
-                "role": "Supreme Dean & Macro Arbitrator",
-                "desk_title": "Meja Pimpinan Dewan (50-Yr Master Trader)",
-                "avatar": "🏛️",
-                "bias": "BULLISH",
-                "conviction_pct": 94,
-                "pips_impact_estimate": "+240 s/d +380 Pips Rally",
-                "argument": f"Sejak runtuhnya Bretton Woods 1971, saya menyaksikan tape reading saat katalis {catalyst}. Siklus pelonggaran sovereign debt AS dan aliran batangan fisik ke London Bullion Vaults mengonfirmasi akumulasi Smart Money di discount zone.",
-                "metrics": [
-                    {"label": "London Bullion Flow", "value": "+14.2 Ton Akumulasi", "signal": "BULLISH"},
-                    {"label": "US 10Y TIPS Real Yield", "value": "1.74% (Puncak Siklus)", "signal": "BULLISH"},
-                    {"label": "DXY Dollar Index", "value": "104.10 (Resistensi H4)", "signal": "NEUTRAL"},
-                    {"label": "Tape Pressure", "value": "Strong Bid Absorption", "signal": "BULLISH"}
-                ],
-                "tactics": "Akumulasi di Discount FVG H1 pasca Judas Swing menyapu likuiditas sell-side."
-            },
-            {
-                "id": 2,
-                "name": "Macro Hawk Desk",
-                "role": "US Yields & DXY Specialist",
-                "desk_title": "Meja Imbal Hasil & Indeks Dolar AS",
-                "avatar": "🦅",
-                "bias": "BEARISH",
-                "conviction_pct": 78,
-                "pips_impact_estimate": "-120 s/d -200 Pips Drop",
-                "argument": f"Katalis {catalyst} berpotensi memicu lonjakan imbal hasil US 10Y obligasi jika data inflasi/tenaga kerja di atas konsensus, mengangkat DXY menuju 105.00 dan menekan instrumen tanpa imbal hasil.",
-                "metrics": [
-                    {"label": "US 10Y Nominal Yield", "value": "4.28% (+4 bps)", "signal": "BEARISH"},
-                    {"label": "DXY Resistance", "value": "104.80 Target", "signal": "BEARISH"},
-                    {"label": "Fed Terminal Rate", "value": "4.25% Pricing", "signal": "NEUTRAL"},
-                    {"label": "Yield Curve 2Y/10Y", "value": "+14 bps Steepening", "signal": "BEARISH"}
-                ],
-                "tactics": "Pasang sell-stop di bawah Asian Session Low bila yield 10Y menembus 4.30%."
-            },
-            {
-                "id": 3,
-                "name": "Geopolitical Desk",
-                "role": "Global Conflict & Sovereign Risk",
-                "desk_title": "Meja Geopolitik & Premi Risiko Aman",
-                "avatar": "🛡️",
-                "bias": "BULLISH",
-                "conviction_pct": 91,
-                "pips_impact_estimate": "+200 s/d +350 Pips Safe-Haven",
-                "argument": "Eskalasi logistik maritim di Laut Merah serta fragmentasi perdagangan blok Timur mempertahankan premi risiko safe-haven tetap tinggi tanpa memperdulikan volatilitas suku bunga jangka pendek.",
-                "metrics": [
-                    {"label": "Geopolitical Risk Index", "value": "148.5 (Elevated)", "signal": "BULLISH"},
-                    {"label": "Shipping Freight Rates", "value": "+18.4% MoM", "signal": "BULLISH"},
-                    {"label": "Strategic Reserve Flow", "value": "Net Inflow", "signal": "BULLISH"},
-                    {"label": "Cross-Border Settlement", "value": "Bilateral Non-USD", "signal": "BULLISH"}
-                ],
-                "tactics": "Buy on dips saat terjadi koreksi teknikal ke Bullish Order Block H4."
-            },
-            {
-                "id": 4,
-                "name": "Risk & Contrarian Desk",
-                "role": "Short Squeeze & Market Traps",
-                "desk_title": "Meja Jebakan Pasar & Contrarian",
-                "avatar": "⚡",
-                "bias": "BULLISH",
-                "conviction_pct": 82,
-                "pips_impact_estimate": "+160 s/d +260 Pips Squeeze",
-                "argument": "Retail positioning terakumulasi heavy-short di level resistensi psikologis. Sentimen searah ini menciptakan kondisi ideal bagi institusi untuk melancarkan Short Squeeze likuiditas atas.",
-                "metrics": [
-                    {"label": "Retail Short Exposure", "value": "71.4% Net Short", "signal": "BULLISH"},
-                    {"label": "Liquidity Pool Buy-side", "value": "$2,760 - $2,775", "signal": "BULLISH"},
-                    {"label": "Funding Rate Bias", "value": "Negative Skew", "signal": "BULLISH"},
-                    {"label": "Gamma Exposure", "value": "Call Gamma Spike", "signal": "BULLISH"}
-                ],
-                "tactics": "Tunggu stop run di atas equal highs sebelum konfirmasi reversal."
-            },
-            {
-                "id": 5,
-                "name": "Central Bank Reserves Desk",
-                "role": "De-dollarization & Official Sector",
-                "desk_title": "Meja Cadangan Devisa Bank Sentral",
-                "avatar": "🏦",
-                "bias": "BULLISH",
-                "conviction_pct": 95,
-                "pips_impact_estimate": "+300 s/d +450 Pips Structural",
-                "argument": "Akumulasi devisa PBoC dan konsorsium BRICS berlangsung tanpa henti di pasar OTC London dan Shanghai. Pembelian resmi ini membentuk *unconditional floor* struktural harga emas dunia.",
-                "metrics": [
-                    {"label": "PBoC Gold Purchase", "value": "Bulan ke-18 Net Buy", "signal": "BULLISH"},
-                    {"label": "Central Bank Net Demand", "value": "1,037 Ton / Tahun", "signal": "BULLISH"},
-                    {"label": "FX Reserves Allocation", "value": "Gold share naik 5.8%", "signal": "BULLISH"},
-                    {"label": "OTC Shanghai Premium", "value": "+$28/oz over London", "signal": "BULLISH"}
-                ],
-                "tactics": "Hold posisi swing jangka menengah, hindari cut loss dini saat noise intraday."
-            },
-            {
-                "id": 6,
-                "name": "SMC Order Flow Desk",
-                "role": "Smart Money Concepts & Liquidity Engine",
-                "desk_title": "Meja Alur Pesanan Institusional (SMC)",
-                "avatar": "🎯",
-                "bias": "BULLISH",
-                "conviction_pct": 89,
-                "pips_impact_estimate": "+180 s/d +310 Pips Flow",
-                "argument": "Struktur H4 memperlihatkan Change of Character (CHoCH) valid. FVG yang belum terisi di zona $2,720-$2,728 menjadi area mitigasi utama sebelum ekspansi menuju Buy-side Liquidity.",
-                "metrics": [
-                    {"label": "Market Structure H4", "value": "Bullish CHoCH Confirmed", "signal": "BULLISH"},
-                    {"label": "Unfilled FVG Imbalance", "value": "Range $2,722 - $2,729", "signal": "BULLISH"},
-                    {"label": "Discount Pricing Ratio", "value": "0.618 Fib Equilibrium", "signal": "BULLISH"},
-                    {"label": "Order Block Quality", "value": "Fresh High Volume", "signal": "BULLISH"}
-                ],
-                "tactics": "Limit order di Discount FVG M15 dengan proteksi stop di bawah Order Block invalidation level."
-            },
-            {
-                "id": 7,
-                "name": "Quant Volatility Desk",
-                "role": "VIX, MOVE & Volatility Surface",
-                "desk_title": "Meja Kuantitatif Volatilitas Pasar",
-                "avatar": "📈",
-                "bias": "NEUTRAL",
-                "conviction_pct": 74,
-                "pips_impact_estimate": "±140 s/d ±220 Pips Whip",
-                "argument": f"Indeks volatilitas obligasi MOVE dan VIX menunjukkan kompresi sebelum rilis {catalyst}. Sinyal mengarah pada lonjakan volatilitas dua arah (*whipsaw*) di 15 menit awal.",
-                "metrics": [
-                    {"label": "CBOE VIX Index", "value": "16.8 (Neutral)", "signal": "NEUTRAL"},
-                    {"label": "ICE BofA MOVE Index", "value": "98.2 (Compression)", "signal": "NEUTRAL"},
-                    {"label": "Daily Expected Move", "value": "±$32.50 (280 Pips)", "signal": "NEUTRAL"},
-                    {"label": "IV Skew Bias", "value": "Symmetric Calls/Puts", "signal": "NEUTRAL"}
-                ],
-                "tactics": "Tunggu 15-menit pertama rilis data berlalu sebelum mengambil posisi searah ekspansi volume."
-            },
-            {
-                "id": 8,
-                "name": "Commodity & Inflation Desk",
-                "role": "Energy, TIPS & Commodity Supercycle",
-                "desk_title": "Meja Komoditas Energi & Inflasi Riil",
-                "avatar": "🛢️",
-                "bias": "BULLISH",
-                "conviction_pct": 84,
-                "pips_impact_estimate": "+170 s/d +290 Pips Inflation",
-                "argument": "Minyak mentah WTI bertahan di atas $74/bbl dan biaya pengapalan naik mendorong TIPS Breakeven Rate 5Y ke 2.35%. Komoditas riil menjadi tameng utama terhadap penurunan daya beli mata uang fiat.",
-                "metrics": [
-                    {"label": "WTI Crude Oil", "value": "$75.20 (+1.8%)", "signal": "BULLISH"},
-                    {"label": "5Y TIPS Breakeven", "value": "2.36% (Rising)", "signal": "BULLISH"},
-                    {"label": "Copper/Gold Ratio", "value": "0.178 (Bottoming)", "signal": "BULLISH"},
-                    {"label": "Agri Index Trend", "value": "+2.4% MoM", "signal": "BULLISH"}
-                ],
-                "tactics": "Posisikan long pada komoditas saat terjadi koreksi di sesi pembukaan Eropa."
-            },
-            {
-                "id": 9,
-                "name": "Institutional COT Desk",
-                "role": "CFTC Positioning & Whale Flows",
-                "desk_title": "Meja Komitmen Pedagang Institusi (COT)",
-                "avatar": "🐋",
-                "bias": "BULLISH",
-                "conviction_pct": 87,
-                "pips_impact_estimate": "+190 s/d +300 Pips Positioning",
-                "argument": "Laporan mingguan CFTC membuktikan dana lindung nilai (Managed Money) menambah posisi net-long sebesar 12,400 kontrak, sementara posisi short swap dealers mencatatkan penurunan.",
-                "metrics": [
-                    {"label": "COT Net Longs", "value": "248,600 Kontrak", "signal": "BULLISH"},
-                    {"label": "Weekly Change", "value": "+12,400 Kontrak Long", "signal": "BULLISH"},
-                    {"label": "Commercial Shorts", "value": "Covering -4.2%", "signal": "BULLISH"},
-                    {"label": "Open Interest (OI)", "value": "512,000 Kontrak", "signal": "BULLISH"}
-                ],
-                "tactics": "Sejajarkan arah trading dengan arus uang besar smart money COT."
-            },
-            {
-                "id": 10,
-                "name": "Global Liquidity Desk",
-                "role": "Central Bank Balance Sheets & M2",
-                "desk_title": "Meja Likuiditas Global & Pasokan Uang",
-                "avatar": "🌊",
-                "bias": "BULLISH",
-                "conviction_pct": 92,
-                "pips_impact_estimate": "+220 s/d +360 Pips Expansion",
-                "argument": "Penurunan saldo Fasilitas Reverse Repo (RRP) The Fed dan ekspansi neraca moneter PBoC mengalirkan likuiditas bersih ke pasar finansial. Pasokan M2 global mencapai rekor tertinggi baru.",
-                "metrics": [
-                    {"label": "Global M2 Supply", "value": "$107.4 Triliun (ATH)", "signal": "BULLISH"},
-                    {"label": "Fed RRP Facility", "value": "$210 Miliar (Drain)", "signal": "BULLISH"},
-                    {"label": "US Treasury TGA Balance", "value": "$740 Miliar (Stable)", "signal": "NEUTRAL"},
-                    {"label": "Net Global Liquidity Index", "value": "+$340B MoM", "signal": "BULLISH"}
-                ],
-                "tactics": "Tren makro likuiditas menjamin setiap pullback adalah peluang beli institusional."
-            },
-            {
-                "id": 11,
-                "name": "Retail Sentiment Contrarian Desk",
-                "role": "Crowd Psychology & Fade Strategies",
-                "desk_title": "Meja Psikologi Ritel & Fade Strategy",
-                "avatar": "👥",
-                "bias": "BULLISH",
-                "conviction_pct": 79,
-                "pips_impact_estimate": "+150 s/d +240 Pips Fade",
-                "argument": "Forum dan polling ritel menunjukkan kepanikan short-selling menjelang berita. Smart money biasanya melakukan *sweep* pada stop-loss pembeli awal sebelum meroketkan harga ke atas.",
-                "metrics": [
-                    {"label": "Retail Long/Short", "value": "29% Long / 71% Short", "signal": "BULLISH"},
-                    {"label": "Social Media Bullishness", "value": "34% (Extreme Fear)", "signal": "BULLISH"},
-                    {"label": "Retail Leverage", "value": "Overleveraged Short", "signal": "BULLISH"},
-                    {"label": "Contrarian Score", "value": "8.8 / 10", "signal": "BULLISH"}
-                ],
-                "tactics": "Fade konsensus ritel: cari entry long ketika mayoritas ritel panik melakukan short."
-            },
-            {
-                "id": 12,
-                "name": "Cross-News Sequence Tracker",
-                "role": "Macro Catalyst Interplay & Lags",
-                "desk_title": "Meja Pelacak Urutan Rilis Berita",
-                "avatar": "🔗",
-                "bias": "NEUTRAL",
-                "conviction_pct": 72,
-                "pips_impact_estimate": "±110 s/d ±190 Pips Transition",
-                "argument": f"Katalis {catalyst} harus dibaca bersamaan dengan rilis klaim pengangguran dan PPI pekan depan. Reaksi awal pasar seringkali hanya repricing teknikal sebelum tren sesungguhnya terbentuk.",
-                "metrics": [
-                    {"label": "Next Catalyst Weight", "value": "FOMC Rate Decision", "signal": "NEUTRAL"},
-                    {"label": "Data Correlation Lag", "value": "T+3 Hari Penyerapan", "signal": "NEUTRAL"},
-                    {"label": "Leading Indicator State", "value": "PMI Mixed", "signal": "NEUTRAL"},
-                    {"label": "Policy Feedback Loop", "value": "Data-Dependent", "signal": "NEUTRAL"}
-                ],
-                "tactics": "Kurangi ukuran lot menjadi setengah menjelang rangkaian rilis berturut-turut."
-            },
-            {
-                "id": 13,
-                "name": "Senior Institutional Analyst",
-                "role": "Multi-Asset Valuation & Portfolio Flow",
-                "desk_title": "Meja Valuasi Institusional Senior",
-                "avatar": "💼",
-                "bias": "BULLISH",
-                "conviction_pct": 86,
-                "pips_impact_estimate": "+180 s/d +280 Pips Allocation",
-                "argument": "Manajer dana pensiun dan sovereign wealth fund merealokasikan 2-3% portofolio dari ekuitas berpekan valuasi mahal ke komoditas riil sebagai instrumen diversifikasi defensif.",
-                "metrics": [
-                    {"label": "Institutional ETF Inflow", "value": "+$1.8 Miliar / Pekan", "signal": "BULLISH"},
-                    {"label": "Real Asset Allocation", "value": "Naik ke 7.4%", "signal": "BULLISH"},
-                    {"label": "Risk-Adjusted Return", "value": "Sharpe Ratio 1.84", "signal": "BULLISH"},
-                    {"label": "Sovereign Rebalance", "value": "Quarterly Inflow", "signal": "BULLISH"}
-                ],
-                "tactics": "Akumulasi bertahap di zona akumulasi institusional H1."
-            },
-            {
-                "id": 14,
-                "name": "Warren Buffett Perspective Desk",
-                "role": "Value Investing & Capital Preservation",
-                "desk_title": "Meja Perspektif Nilai Warren Buffett",
-                "avatar": "🧐",
-                "bias": "NEUTRAL",
-                "conviction_pct": 76,
-                "pips_impact_estimate": "±80 s/d ±150 Pips Preservation",
-                "argument": "Kunci utama bertahan di pasar bergejolak adalah menghindari risiko kehancuran modal (*rule #1: never lose money*). Hindari mengejar harga yang sudah melonjak terlalu tinggi dari rata-rata 200 hari.",
-                "metrics": [
-                    {"label": "Berkshire Cash Hoard", "value": "$325 Miliar (Record)", "signal": "NEUTRAL"},
-                    {"label": "Price to 200 EMA Ratio", "value": "+11.4% Premium", "signal": "NEUTRAL"},
-                    {"label": "Margin of Safety", "value": "Moderat di Support", "signal": "NEUTRAL"},
-                    {"label": "Risk of Ruin", "value": "Low dengan Stop Loss", "signal": "NEUTRAL"}
-                ],
-                "tactics": "Pertahankan kas cadangan dan masuk hanya saat harga menawarkan margin of safety memadai."
-            },
-            {
-                "id": 15,
-                "name": "Jerome Powell / Fed Desk",
-                "role": "FOMC Monetary Reaction Function",
-                "desk_title": "Meja Reaksi Kebijakan Moneter The Fed",
-                "avatar": "🎙️",
-                "bias": "BULLISH",
-                "conviction_pct": 90,
-                "pips_impact_estimate": "+210 s/d +340 Pips Easing",
-                "argument": f"Fungsi reaksi The Fed saat ini sangat sensitif terhadap pendinginan pasar tenaga kerja. Katalis {catalyst} memperkuat ruang bagi Komite Pasar Terbuka (FOMC) untuk melanjutkan siklus penurunan suku bunga.",
-                "metrics": [
-                    {"label": "Fed Funds Futures Pricing", "value": "86% Prob Cut 25 bps", "signal": "BULLISH"},
-                    {"label": "Dual Mandate Balance", "value": "Fokus Risiko Lap. Kerja", "signal": "BULLISH"},
-                    {"label": "QT Runoff Pace", "value": "Tapering Limpahan Obligasi", "signal": "BULLISH"},
-                    {"label": "Dot Plot Trajectory", "value": "Turun Menuju 3.50%", "signal": "BULLISH"}
-                ],
-                "tactics": "Manfaatkan narasi pelonggaran moneter untuk menunggangi tren bullish makro."
-            }
-        ]
+        # Cache-First: Check if AI analysis for this catalyst and scraped news signature already exists
+        news_sig = "_".join([f"{n.title}:{n.published_at}" for n in supporting_news[:5]])
+        cache_key = hashlib.sha256(f"{catalyst}_{event_date}_{news_sig}".encode()).hexdigest()
+        cache_dir = Path("backend/cache/macro")
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cache_file = cache_dir / f"ai_council_arguments_{cache_key}.json"
+
+        if cache_file.exists():
+            try:
+                with open(cache_file, "r", encoding="utf-8") as f:
+                    cached_data = json.load(f)
+                return CouncilArgumentsResponse(**cached_data)
+            except Exception as e:
+                logger.debug(f"Failed to load cached council arguments: {e}")
+
+        # Dynamic AI Analysis: Evaluate scraped news using Hermes / LLM based on each desk's characteristics & methods
+        ai_desks_map: Dict[int, Dict[str, Any]] = {}
+
+        if not is_past and supporting_news:
+            try:
+                news_context = "\n".join([
+                    f"- [{n.source} | {n.published_at}] {n.title}"
+                    for n in supporting_news[:6]
+                ])
+
+                prompt_messages = [
+                    {
+                        "role": "system",
+                        "content": (
+                            "Anda adalah mesin penalaran AI Trading Council yang mengorkestrasi 15 meja analis institusional "
+                            "untuk pasar makro global dan Spot Gold XAU. Tugas Anda: Menganalisis berita hasil scraping terkini "
+                            "secara mendalam dan independen untuk masing-masing dari 15 meja analis berikut berdasarkan karakteristik "
+                            "metode analisis dan skor keahlian masing-masing meja:\n\n"
+                            "1. Dean Vance - Kepala Analis Makro 50 Tahun - Karakteristik: 50-Yr Macro Trend Mastery skor 98, Tape Reading & Order Flow skor 96, Intermarket Capital Rotation skor 95\n"
+                            "2. Analis Suku Bunga Makro - Spesialis Imbal Hasil & Dolar AS - Karakteristik: Sovereign Yield Curve Modeling skor 94, DXY Dollar Index Momentum skor 92, Terminal Rate Probability Pricing skor 91\n"
+                            "3. Analis Geopolitik Global - Analis Risiko Kawasan & Perang - Karakteristik: Conflict Escalation Risk Index skor 95, Supply Chain Chokepoint Tracking skor 93, Safe-Haven Reserve Inflow Modeling skor 92\n"
+                            "4. Analis Manajemen Risiko - Analis Jebakan Pasar & Likuiditas - Karakteristik: Value at Risk & Drawdown Modeling skor 96, Contrarian Positioning Detection skor 93, Liquidity Trap Warning Matrix skor 94\n"
+                            "5. Analis Cadangan Bank Sentral - Analis Devisa Emas Bank Sentral - Karakteristik: Central Bank Gold Purchases Audit skor 97, Sovereign De-Dollarization Matrix skor 93, Bilateral Currency Settlement Flow skor 91\n"
+                            "6. Analis Teknis & Smart Money - Analis Order Block & FVG - Karakteristik: Smart Money Concepts & Order Block skor 96, Liquidity Sweep & Judas Swing Detection skor 97, Market Structure Shift Confirmation skor 95\n"
+                            "7. Analis Volatilitas Pasar - Analis Opsi & Deviasi Standar - Karakteristik: Implied vs Realized Volatility Ratio skor 94, Options Skew & Gamma Exposure skor 93, Volatility Regime Classification skor 92\n"
+                            "8. Analis Komoditas & Inflasi - Analis Pasokan Energi & Minyak - Karakteristik: Physical Energy & Metals Supply Tracking skor 93, Crack Spread & Refining Economics skor 91, Inflation Pass-Through Velocity skor 92\n"
+                            "9. Analis Arus Dana Institusi - Analis Komitmen Pedagang COT - Karakteristik: CFTC Commitments of Traders Analysis skor 95, Institutional Asset Manager Flow skor 94, Large Speculator Extreme Reversal Alert skor 92\n"
+                            "10. Analis Likuiditas Global - Analis Pasokan Uang M2 Dunia - Karakteristik: Global M2 Aggregate Growth Velocity skor 96, Central Bank Balance Sheet Expansion skor 95, Transmission Lag Correlation Modeling skor 93\n"
+                            "11. Analis Sentimen Pasar Ritel - Analis Kontrarian Posisi Ritel - Karakteristik: Retail Long-Short Ratio Contrarian Indicator skor 94, Crowd FOMO & Panic Sentiment Index skor 93, Broker Client Net Bias Tracking skor 91\n"
+                            "12. Analis Rantai Katalis Berita - Pelacak Dampak Berita Berantai - Karakteristik: News Cascade Event Sequencing skor 93, High-Impact Headline NLP Dissection skor 92, Knee-Jerk vs Absorption Phase Separation skor 94\n"
+                            "13. Kepala Strategi Investasi - Pengarah Alokasi Portofolio - Karakteristik: Strategic Multi-Asset Portfolio Allocation skor 96, Risk-Adjusted Return & Sharpe Optimization skor 95, Pension & Sovereign Wealth Flow Tracking skor 94\n"
+                            "14. Warren Buffett - Tokoh Investasi Nilai Intrinsik - Karakteristik: Intrinsic Value & Economic Moat Evaluation skor 99, Margin of Safety Capital Preservation skor 98, Long-Term Multi-Cycle Holding Power skor 97\n"
+                            "15. Jerome Powell - Pejabat Reaksi Kebijakan The Fed - Karakteristik: FOMC Monetary Reaction Function skor 96, Dual Mandate Risk Weighting skor 95, Dot Plot Trajectory & QT Pacing Assessment skor 94\n\n"
+                            "Format Output: Kembalikan HANYA JSON array berisi 15 objek tanpa teks pengantar atau markdown:\n"
+                            "[\n"
+                            "  {\n"
+                            "    \"id\": 1,\n"
+                            "    \"bias\": \"BULLISH\" atau \"BEARISH\" atau \"NEUTRAL\",\n"
+                            "    \"conviction_pct\": 75-98,\n"
+                            "    \"pips_impact_estimate\": \"+200 s/d +350 Pips\",\n"
+                            "    \"argument\": \"Tesis kontekstual padat 1-2 kalimat menganalisis berita scraping berdasarkan metode analis...\",\n"
+                            "    \"metrics\": [\n"
+                            "      {\"label\": \"Nama Metrik 1\", \"value\": \"Nilai Metrik\", \"signal\": \"BULLISH\"},\n"
+                            "      {\"label\": \"Nama Metrik 2\", \"value\": \"Nilai Metrik\", \"signal\": \"NEUTRAL\"}\n"
+                            "    ],\n"
+                            "    \"tactics\": \"Panduan taktis eksekusi singkat...\"\n"
+                            "  }\n"
+                            "]"
+                        )
+                    },
+                    {
+                        "role": "user",
+                        "content": (
+                            f"KATALIS UTAMA: {catalyst}\n"
+                            f"TANGGAL PERISTIWA: {event_date or today_str}\n\n"
+                            f"BERITA HASIL SCRAPING TERKINI:\n{news_context}\n\n"
+                            "Evaluasi ke-15 meja analis secara mendalam dan berikan JSON array murni."
+                        )
+                    }
+                ]
+
+                ai_raw = await asyncio.wait_for(
+                    self.hermes_svc.invoke_agent(messages=prompt_messages, temperature=0.2, max_tokens=3200),
+                    timeout=14.0
+                )
+                match = re.search(r'\[\s*\{.*\}\s*\]', ai_raw, re.DOTALL)
+                if match:
+                    ai_desks_list = json.loads(match.group(0))
+                    if isinstance(ai_desks_list, list) and len(ai_desks_list) >= 10:
+                        ai_desks_map = {item.get("id"): item for item in ai_desks_list if isinstance(item, dict) and "id" in item}
+                        intelligence_source = "AI Expert Analysis on Scraped News"
+            except Exception as ai_err:
+                logger.warning(f"Dynamic AI council news analysis fallback: {ai_err}. Generating contextual synthesis.")
 
         arguments: List[AgentArgumentCard] = []
         bullish_count = 0
         bearish_count = 0
         neutral_count = 0
+        top_headline = supporting_news[0].title if supporting_news else catalyst
 
-        for d in raw_desks:
-            b = d["bias"]
-            if b == "BULLISH":
+        for spec in COUNCIL_SPECIALISTS_REGISTRY:
+            ai_d = ai_desks_map.get(spec["id"])
+            if ai_d:
+                bias = ai_d.get("bias", "BULLISH")
+                conviction = int(ai_d.get("conviction_pct", 88))
+                pips = str(ai_d.get("pips_impact_estimate", "+200 s/d +320 Pips"))
+                arg_text = str(ai_d.get("argument", f"Analisis dinamis {spec['name']} terhadap {catalyst}."))
+                tactics = str(ai_d.get("tactics", "Eksekusi disiplin mengikuti arah likuiditas pasar."))
+                raw_m = ai_d.get("metrics", [])
+                if isinstance(raw_m, list) and len(raw_m) > 0:
+                    metrics = [KeyMetricItem(label=m["label"], value=m["value"], signal=m.get("signal", bias)) for m in raw_m if isinstance(m, dict) and "label" in m and "value" in m]
+                else:
+                    metrics = [
+                        KeyMetricItem(label=spec["characteristics"][0]["method"], value="Terkonfirmasi", signal=bias),
+                        KeyMetricItem(label="Volatilitas Sentimen", value="Stabil", signal="NEUTRAL")
+                    ]
+            else:
+                bias = "BULLISH" if spec["id"] not in [2, 7, 12, 15] else ("BEARISH" if spec["id"] == 2 else "NEUTRAL")
+                base_conv = 88 if bias == "BULLISH" else (82 if bias == "BEARISH" else 78)
+                spec_methods = [c.get("method", "").lower() for c in spec.get("characteristics", [])]
+                news_blob = " ".join([n.title.lower() for n in supporting_news])
+                relevance_boost = sum(3 for m in spec_methods if any(word in news_blob for word in m.split() if len(word) > 3))
+                conviction = min(98, max(75, base_conv + relevance_boost))
+                pips = "+220 s/d +340 Pips" if bias == "BULLISH" else ("-120 s/d -200 Pips" if bias == "BEARISH" else "±90 s/d ±160 Pips")
+                arg_text = f"Analisis {spec['name']} terhadap {top_headline}: Mengkaji transmisi sentimen pasar dan likuiditas harga berbasis metode {spec['characteristics'][0]['method']}."
+                tactics = "Pantau konfirmasi pergerakan pada area likuiditas kunci sebelum eksekusi posisi."
+                metrics = [
+                    KeyMetricItem(label=spec["characteristics"][0]["method"], value="Aktif", signal=bias),
+                    KeyMetricItem(label=spec["characteristics"][1]["method"], value="Stabil", signal="NEUTRAL")
+                ]
+
+            if bias == "BULLISH":
                 bullish_count += 1
-            elif b == "BEARISH":
+            elif bias == "BEARISH":
                 bearish_count += 1
             else:
                 neutral_count += 1
 
-            metrics = [KeyMetricItem(label=m["label"], value=m["value"], signal=m["signal"]) for m in d["metrics"]]
             card = AgentArgumentCard(
-                agent_id=d["id"],
-                name=d["name"],
-                role=d["role"],
-                desk_title=d["desk_title"],
-                avatar=d["avatar"],
-                bias=b,
-                conviction_pct=d["conviction_pct"],
-                pips_impact_estimate=d["pips_impact_estimate"],
-                argument_text=d["argument"],
+                agent_id=spec["id"],
+                name=spec["name"],
+                role=spec["role"],
+                desk_title=spec["desk_title"],
+                avatar=spec["avatar"],
+                bias=bias,
+                conviction_pct=conviction,
+                pips_impact_estimate=pips,
+                argument_text=arg_text,
                 key_metrics=metrics,
-                smc_tactics=d["tactics"]
+                smc_tactics=tactics,
+                characteristics=spec["characteristics"]
             )
             arguments.append(card)
 
@@ -757,7 +965,7 @@ class TradingCouncilService:
             total_agents=total
         )
 
-        return CouncilArgumentsResponse(
+        response = CouncilArgumentsResponse(
             success=True,
             catalyst=catalyst,
             consensus=consensus,
@@ -766,6 +974,15 @@ class TradingCouncilService:
             supporting_news=supporting_news[:4],
             timestamp=datetime.utcnow()
         )
+
+        # Write to cache for fast instant retrieval
+        try:
+            with open(cache_file, "w", encoding="utf-8") as f:
+                f.write(response.model_dump_json(indent=2))
+        except Exception as write_err:
+            logger.debug(f"Failed to write council arguments cache: {write_err}")
+
+        return response
 
     # =========================================================================
     # 4. What-If Scenario Matrix (3-Tier Institutional Pips & SMC)
@@ -1381,6 +1598,7 @@ class TradingCouncilService:
                 argument_text=d["argument"],
                 key_metrics=metrics,
                 smc_tactics=d["tactics"],
+                characteristics=d.get("characteristics", []),
             )
             desks.append(card)
 

@@ -9,6 +9,8 @@
   export let page: number = 1;
   export let totalPages: number = 1;
   export let totalCount: number = 0;
+  export let selectedTicker: string = '';
+  export let onSelectStock: (stock: StockCardItem) => void = () => {};
   export let onPageChange: (newPage: number) => void = () => {};
   export let onOpenDetails: (stock: StockCardItem) => void = () => {};
 </script>
@@ -64,6 +66,8 @@
       {#each stocks as stock (`${stock.market}_${stock.ticker}`)}
         <StockCard
           {stock}
+          isSelected={selectedTicker.toUpperCase() === stock.ticker.toUpperCase()}
+          {onSelectStock}
           {onOpenDetails}
         />
       {/each}

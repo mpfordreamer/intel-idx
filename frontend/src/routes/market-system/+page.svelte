@@ -8,6 +8,9 @@
   import StockSearchBar from '../../components/stocks/StockSearchBar.svelte';
   import StockCardGrid from '../../components/stocks/StockCardGrid.svelte';
   import StockDetailModal from '../../components/stocks/StockDetailModal.svelte';
+  import HotNewsSection from '../../components/stocks/HotNewsSection.svelte';
+  import MacroNewsCouncilSuite from '../../components/stocks/MacroNewsCouncilSuite.svelte';
+  import FloatingTanyaAI from '../../components/common/FloatingTanyaAI.svelte';
 
   import {
     currentMarket,
@@ -103,42 +106,58 @@
       selectedTicker={$selectedBarometer}
     />
 
-    <!-- 2. Integrated Wide Search Bar (with Left Icon/Toggle for US Congress Trades) -->
-    <div class="flex items-center gap-3 mb-6 w-full">
-      {#if $currentMarket === 'us' || $currentMarket === 'congress'}
-        <button
-          type="button"
-          on:click={() => setMarketFilter($currentMarket === 'congress' ? 'us' : 'congress')}
-          class={`shrink-0 flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border cursor-pointer ${
-            $currentMarket === 'congress'
-              ? "bg-[#E1242E] text-white border-[#E1242E] shadow-sm shadow-[#E1242E]/20"
-              : "bg-slate-900/60 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 hover:bg-slate-900"
-          }`}
-          title="Filter US Congress Insider Trades"
-        >
-          <Scales size={16} />
-          <span class="hidden sm:inline">US Congress Trades</span>
-          <span class="text-[9px] px-1.5 py-0.5 rounded-full font-bold bg-black/30 border border-white/20">STOCK Act</span>
-        </button>
-      {/if}
-      <div class="flex-1 w-full">
-        <StockSearchBar
-          value={$searchQuery}
-          onChange={(val) => setSearchTerm(val)}
-        />
+    {#if $currentMarket === 'all' || $currentMarket === 'xau'}
+      <!-- Macro & Commodities Institutional News, Calendar & Council Suite -->
+      <MacroNewsCouncilSuite />
+    {:else}
+      <!-- 2. Integrated Wide Search Bar (with Left Icon/Toggle for US Congress Trades) -->
+      <div class="flex items-center gap-3 mb-6 w-full">
+        {#if $currentMarket === 'us' || $currentMarket === 'congress'}
+          <button
+            type="button"
+            on:click={() => setMarketFilter($currentMarket === 'congress' ? 'us' : 'congress')}
+            class={`shrink-0 flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border cursor-pointer ${
+              $currentMarket === 'congress'
+                ? "bg-[#E1242E] text-white border-[#E1242E] shadow-sm shadow-[#E1242E]/20"
+                : "bg-slate-900/60 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 hover:bg-slate-900"
+            }`}
+            title="Filter US Congress Insider Trades"
+          >
+            <Scales size={16} />
+            <span class="hidden sm:inline">US Congress Trades</span>
+            <span class="text-[9px] px-1.5 py-0.5 rounded-full font-bold bg-black/30 border border-white/20">STOCK Act</span>
+          </button>
+        {/if}
+        <div class="flex-1 w-full">
+          <StockSearchBar
+            value={$searchQuery}
+            onChange={(val) => setSearchTerm(val)}
+          />
+        </div>
       </div>
-    </div>
 
-    <!-- 3. Multi-Asset Grid Feed with Zero-Lag SWR -->
-    <StockCardGrid
-      stocks={liveStocks}
-      isLoading={$isFetchingStocks}
-      page={$currentPage}
-      totalPages={$totalPagesCount}
-      totalCount={$totalStocksCount}
-      onPageChange={(p) => setGridPage(p)}
-      onOpenDetails={(stock) => openStockDetail(stock)}
-    />
+      <!-- 3. Multi-Asset Grid Feed with Zero-Lag SWR -->
+      <StockCardGrid
+        stocks={liveStocks}
+        isLoading={$isFetchingStocks}
+        page={$currentPage}
+        totalPages={$totalPagesCount}
+        totalCount={$totalStocksCount}
+        selectedTicker={$selectedBarometer}
+        onSelectStock={(stock) => {
+          selectedBarometer.set(stock.ticker);
+          const heroEl = document.getElementById('marketHeroChartSection');
+          if (heroEl) {
+            heroEl.scrollIntoView({ behavior: 'smooth' });
+          }
+        }}
+        onPageChange={(p) => setGridPage(p)}
+        onOpenDetails={(stock) => openStockDetail(stock)}
+      />
+
+      <!-- 4. Contextual Hot News Section dynamically matching active navbar tab -->
+      <HotNewsSection currentMarket={$currentMarket} />
+    {/if}
   </main>
 
   <!-- Stock Detail Modal -->
@@ -146,6 +165,9 @@
     stock={$activeDetailStock}
     onClose={() => closeStockDetail()}
   />
+
+  <!-- Floating Tanya AI with Live Thinking Process -->
+  <FloatingTanyaAI />
 
   <Footer />
 </div>

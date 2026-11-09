@@ -9,6 +9,7 @@ export interface ChatMessage {
   id: string;
   sender: 'user' | 'ai';
   text: string;
+  thinking?: string;
   socialText?: string;
   personaName?: string;
   timestamp: string;
@@ -18,7 +19,7 @@ export const chatMessages = writable<ChatMessage[]>([
   {
     id: "init",
     sender: "ai",
-    text: "Inisialisasi sistem berhasil. Memuat data intelijen pasar BEI & Wall Street...\n\n💡 Ketik pertanyaan Anda atau gunakan perintah cepat seperti 'Bagaimana moat BBCA?' atau 'Analisis rasio PEG NVDA'. Sistem AUTO_HERMES akan merutekan konteks Anda secara cerdas.",
+    text: "Inisialisasi sistem berhasil. Memuat data intelijen pasar BEI & Wall Street...\n\n💡 Ketik pertanyaan Anda atau gunakan perintah cepat seperti 'Bagaimana moat BBCA?' atau 'Analisis rasio PEG NVDA'. Sistem AI Intelijen akan merutekan konteks Anda secara cerdas.",
     timestamp: "Baru saja",
   },
 ]);
@@ -55,6 +56,7 @@ export async function submitChatMessage(): Promise<void> {
       id: `ai_${Date.now()}`,
       sender: 'ai',
       text: res.reply || 'Data analisis tidak tersedia saat ini.',
+      thinking: (res as any).thinking_process || undefined,
       socialText: res.social_text,
       personaName: res.persona_name || res.routed_persona,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),

@@ -43,7 +43,7 @@ class EconomicEventItem(BaseModel):
     unit: Optional[str] = "%"
     institutional_note: Optional[str] = None
     is_past: bool = False
-    status_label: Optional[str] = Field(default=None, description="Status rilis: RELEASED, PENDING_TODAY, UPCOMING, HISTORICAL_AI_CACHE")
+    status_label: Optional[str] = Field(default=None, description="Status rilis: RELEASED, UPCOMING, HISTORICAL_AI_CACHE")
     ai_analysis_cache: Optional[str] = Field(default=None, description="Analisis AI prompt cache khusus data historis")
     related_news: Optional[List[TradingViewNewsItem]] = Field(default_factory=list)
 
@@ -102,6 +102,7 @@ class AgentArgumentCard(BaseModel):
     argument_text: str
     key_metrics: List[KeyMetricItem] = Field(default_factory=list)
     smc_tactics: str = Field(description="SMC Playbook (Order Block, FVG, Judas Swing, Liquidity Sweep)")
+    characteristics: List[Dict[str, Any]] = Field(default_factory=list, description="Karakteristik metode analisis dan skor valid di backend")
 
 
 class ConsensusVoteBar(BaseModel):

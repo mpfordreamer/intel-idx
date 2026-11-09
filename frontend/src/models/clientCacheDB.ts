@@ -54,13 +54,22 @@ export interface CachedStockFundamental {
 }
 
 const DB_NAME = "IDXIntelClientDB";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 const STORE_MAP: Record<AssetCategory, string> = {
   BTC: "db_btc",
   IHSG: "db_ihsg",
   SPX: "db_snp500",
   XAU: "db_xau",
+};
+
+export const NAVBAR_STORE_MAP: Record<string, string> = {
+  idx: "store_idx",
+  us: "store_us",
+  btc: "store_btc",
+  xau: "store_xau",
+  congress: "store_congress",
+  news: "store_news",
 };
 
 function getTodayString(): string {
@@ -99,6 +108,14 @@ export async function openClientDB(): Promise<IDBDatabase> {
       // Individual Equities Store with Daily Update Policy
       if (!db.objectStoreNames.contains("db_stocks")) {
         db.createObjectStore("db_stocks", { keyPath: "ticker" });
+      }
+
+      // Standardized Navbar Context Stores
+      const navbarStores = ["store_idx", "store_us", "store_btc", "store_xau", "store_congress", "store_news"];
+      for (const ns of navbarStores) {
+        if (!db.objectStoreNames.contains(ns)) {
+          db.createObjectStore(ns, { keyPath: "key" });
+        }
       }
     };
 
@@ -296,6 +313,49 @@ export async function clearClientDBCache(): Promise<void> {
   }
 }
 
+export async function saveNavbarCategoryCache(
+  category: string,
+  key: string,
+  data: any,
+  ttlMs: number = 300000
+): Promise<void> {
+  const storeName = NAVBAR_STORE_MAP[category.toLowerCase()] || "store_news";
+  try {
+    const item = {
+      key,
+      data,
+      expires_at: Date.now() + ttlMs,
+      cached_at: Date.now(),
+    };
+    await executeWriteTransaction(storeName, (store) => {
+      store.put(item);
+    });
+  } catch {
+    // Non-blocking
+  }
+}
+
+export async function getNavbarCategoryCache<T = any>(
+  category: string,
+  key: string
+): Promise<{ data: T; isExpired: boolean } | null> {
+  const storeName = NAVBAR_STORE_MAP[category.toLowerCase()] || "store_news";
+  try {
+    const item = await executeReadTransaction<{
+      key: string;
+      data: T;
+      expires_at: number;
+      cached_at: number;
+    }>(storeName, (store) => store.get(key));
+
+    if (!item) return null;
+    const isExpired = Date.now() > item.expires_at;
+    return { data: item.data, isExpired };
+  } catch {
+    return null;
+  }
+}
+
 export const clientCacheDB = {
   open: openClientDB,
   saveAssetLiveQuote,
@@ -304,6 +364,8 @@ export const clientCacheDB = {
   getAssetTimeframeChart,
   saveStockFundamentals,
   getStockFundamentals,
+  saveNavbarCategoryCache,
+  getNavbarCategoryCache,
   clearClientDBCache,
 };
 
