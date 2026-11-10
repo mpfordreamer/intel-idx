@@ -611,3 +611,70 @@ async def get_macro_regime():
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 
+# =====================================================================
+# 8. 🌐 GLOBAL MARKET DUAL TICKER STRIP (SESI BURSA & MATA UANG WITA)
+# =====================================================================
+
+@router.get(
+    "/ticker/strip",
+    summary="[Dual Ticker Strip] Real-time market sessions & currency quotes in WITA",
+    status_code=status.HTTP_200_OK,
+)
+async def get_macro_ticker_strip():
+    """
+    Returns unified payload for GlobalMarketTickerStrip:
+    - Track 1: Sesi Bursa (Jakarta IDX, Tokyo, London, New York, Sydney, Frankfurt)
+    - Track 2: Currencies vs USD & benchmarks (USD/IDR, EUR/USD, GBP/USD, etc.) with exact prices
+    """
+    try:
+        return await macro_service.get_ticker_strip_payload()
+    except Exception as e:
+        logger.error(f"Error fetching ticker strip: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.get(
+    "/ticker/sessions",
+    summary="[Sesi Bursa Global] Status buka/tutup 6 bursa utama dunia dalam zona WITA",
+    status_code=status.HTTP_200_OK,
+)
+async def get_macro_ticker_sessions():
+    try:
+        return {
+            "success": True,
+            "timezone": "WITA (UTC+8)",
+            "sessions": macro_service.get_market_sessions_data(),
+        }
+    except Exception as e:
+        logger.error(f"Error fetching market sessions: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.get(
+    "/ticker/currencies",
+    summary="[Kurs Mata Uang & Acuan] Harga riil kurs USD dan aset acuan dunia (5m refresh)",
+    status_code=status.HTTP_200_OK,
+)
+async def get_macro_ticker_currencies():
+    try:
+        return {
+            "success": True,
+            "timezone": "WITA (UTC+8)",
+            "currencies": await macro_service.get_currency_quotes_data(),
+        }
+    except Exception as e:
+        logger.error(f"Error fetching currency quotes: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.get(
+    "/ticker-strip",
+    summary="Backwards compatibility alias for /ticker/strip",
+    status_code=status.HTTP_200_OK,
+    include_in_schema=False,
+)
+async def get_macro_ticker_strip_alias():
+    return await macro_service.get_ticker_strip_payload()
+
+
+

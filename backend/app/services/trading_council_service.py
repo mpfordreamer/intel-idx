@@ -832,8 +832,10 @@ class TradingCouncilService:
                         "role": "system",
                         "content": (
                             "Anda adalah mesin penalaran AI Trading Council yang mengorkestrasi 15 meja analis institusional "
-                            "untuk pasar makro global dan Spot Gold XAU. Tugas Anda: Menganalisis berita hasil scraping terkini "
-                            "secara mendalam dan independen untuk masing-masing dari 15 meja analis berikut berdasarkan karakteristik "
+                            "untuk pasar makro global dan Spot Gold XAU.\n"
+                            "PRINSIP UTAMA: Wajib objektif, netral, dan tidak bias. Evaluasi fakta data apa adanya tanpa kecenderungan selalu bullish. "
+                            "Berikan bias BEARISH atau NEUTRAL secara tegas bila data ekonomi memang menekan pasar atau berisiko tinggi.\n\n"
+                            "Tugas Anda: Menganalisis berita hasil scraping terkini secara mendalam dan independen untuk masing-masing dari 15 meja analis berikut berdasarkan karakteristik "
                             "metode analisis dan skor keahlian masing-masing meja:\n\n"
                             "1. Dean Vance - Kepala Analis Makro 50 Tahun - Karakteristik: 50-Yr Macro Trend Mastery skor 98, Tape Reading & Order Flow skor 96, Intermarket Capital Rotation skor 95\n"
                             "2. Analis Suku Bunga Makro - Spesialis Imbal Hasil & Dolar AS - Karakteristik: Sovereign Yield Curve Modeling skor 94, DXY Dollar Index Momentum skor 92, Terminal Rate Probability Pricing skor 91\n"

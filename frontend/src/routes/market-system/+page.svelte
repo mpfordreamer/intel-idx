@@ -5,6 +5,7 @@
   import DashboardNavbar from '../../components/layout/DashboardNavbar.svelte';
   import Footer from '../../components/layout/Footer.svelte';
   import MarketChartHero from '../../components/stocks/MarketChartHero.svelte';
+  import GlobalMarketTickerStrip from '../../components/stocks/GlobalMarketTickerStrip.svelte';
   import StockSearchBar from '../../components/stocks/StockSearchBar.svelte';
   import StockCardGrid from '../../components/stocks/StockCardGrid.svelte';
   import StockDetailModal from '../../components/stocks/StockDetailModal.svelte';
@@ -99,6 +100,9 @@
         {$t("stocks.subtitle")}
       </p>
     </div>
+
+    <!-- 0. Dynamic Dual Marquee Ticker Strip (Sesi Bursa & Kurs Acuan WITA) -->
+    <GlobalMarketTickerStrip />
 
     <!-- 1. Main Interactive Hero Live Chart with On-Demand Coordinates & Auto Context Filter -->
     <MarketChartHero

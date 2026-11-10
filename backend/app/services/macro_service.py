@@ -8,7 +8,7 @@ import asyncio
 import json
 import time
 from typing import Any, Dict, List, Optional
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import httpx
 
 from app.utils.redis import get_redis_client
@@ -385,5 +385,461 @@ class MacroService:
             key_signals=signals,
             timestamp=datetime.utcnow(),
         )
+
+    def get_market_sessions_data(self) -> List[Dict[str, Any]]:
+        """
+        Calculates real-time active status for top 10 global market sessions in WITA (UTC+8).
+        Schedules:
+        - Jakarta (IDX): 10:00 - 17:00 WITA (Senin - Jumat)
+        - Tokyo (TSE): 08:00 - 14:00 WITA (Senin - Jumat)
+        - Shanghai (SSE): 09:30 - 15:00 WITA (Senin - Jumat)
+        - Seoul (KRX): 08:00 - 14:30 WITA (Senin - Jumat)
+        - Singapore (SGX): 09:00 - 17:00 WITA (Senin - Jumat)
+        - Hong Kong (HKEX): 09:30 - 16:00 WITA (Senin - Jumat)
+        - London (LSE): 16:00 - 00:30 WITA (Senin - Jumat)
+        - Frankfurt (XETRA): 16:00 - 00:30 WITA (Senin - Jumat)
+        - New York (NYSE): 22:30 - 05:00 WITA (Senin - Jumat malam s/d Sabtu subuh)
+        - Sydney (ASX): 08:00 - 14:00 WITA (Senin - Jumat)
+        """
+        now_utc = datetime.now(timezone.utc)
+        now_wita = now_utc.astimezone(timezone(timedelta(hours=8)))
+        weekday = now_wita.weekday()  # 0=Monday, ..., 6=Sunday
+        current_minute_of_day = now_wita.hour * 60 + now_wita.minute
+
+        def _is_active(open_h: int, open_m: int, close_h: int, close_m: int, is_overnight: bool = False) -> bool:
+            open_mins = open_h * 60 + open_m
+            close_mins = close_h * 60 + close_m
+
+            if not is_overnight:
+                if weekday > 4:  # Weekend
+                    return False
+                return open_mins <= current_minute_of_day < close_mins
+            else:
+                if close_h < open_h:
+                    if current_minute_of_day < close_mins:
+                        return weekday in (1, 2, 3, 4, 5)
+                    elif current_minute_of_day >= open_mins:
+                        return weekday in (0, 1, 2, 3, 4)
+                    return False
+                else:
+                    if weekday > 4:
+                        return False
+                    return open_mins <= current_minute_of_day < close_mins
+
+        sessions_config = [
+            {
+                "code": "IDX",
+                "name": "Bursa Efek Indonesia",
+                "city": "Jakarta",
+                "country": "Indonesia",
+                "flag": "🇮🇩",
+                "hours_wita": "10:00 - 17:00 WITA",
+                "is_open": _is_active(10, 0, 17, 0, False),
+            },
+            {
+                "code": "TSE",
+                "name": "Tokyo Stock Exchange",
+                "city": "Tokyo",
+                "country": "Jepang",
+                "flag": "🇯🇵",
+                "hours_wita": "08:00 - 14:00 WITA",
+                "is_open": _is_active(8, 0, 14, 0, False),
+            },
+            {
+                "code": "SSE",
+                "name": "Shanghai Stock Exchange",
+                "city": "Shanghai",
+                "country": "China",
+                "flag": "🇨🇳",
+                "hours_wita": "09:30 - 15:00 WITA",
+                "is_open": _is_active(9, 30, 15, 0, False),
+            },
+            {
+                "code": "KRX",
+                "name": "Korea Exchange",
+                "city": "Seoul",
+                "country": "Korea Selatan",
+                "flag": "🇰🇷",
+                "hours_wita": "08:00 - 14:30 WITA",
+                "is_open": _is_active(8, 0, 14, 30, False),
+            },
+            {
+                "code": "SGX",
+                "name": "Singapore Exchange",
+                "city": "Singapura",
+                "country": "Singapura",
+                "flag": "🇸🇬",
+                "hours_wita": "09:00 - 17:00 WITA",
+                "is_open": _is_active(9, 0, 17, 0, False),
+            },
+            {
+                "code": "HKEX",
+                "name": "Hong Kong Exchanges and Clearing",
+                "city": "Hong Kong",
+                "country": "Hong Kong",
+                "flag": "🇭🇰",
+                "hours_wita": "09:30 - 16:00 WITA",
+                "is_open": _is_active(9, 30, 16, 0, False),
+            },
+            {
+                "code": "LSE",
+                "name": "London Stock Exchange",
+                "city": "London",
+                "country": "Inggris",
+                "flag": "🇬🇧",
+                "hours_wita": "16:00 - 00:30 WITA",
+                "is_open": _is_active(16, 0, 0, 30, True),
+            },
+            {
+                "code": "XETRA",
+                "name": "Deutsche Börse",
+                "city": "Frankfurt",
+                "country": "Jerman",
+                "flag": "🇩🇪",
+                "hours_wita": "16:00 - 00:30 WITA",
+                "is_open": _is_active(16, 0, 0, 30, True),
+            },
+            {
+                "code": "NYSE",
+                "name": "New York Stock Exchange",
+                "city": "New York",
+                "country": "Amerika Serikat",
+                "flag": "🇺🇸",
+                "hours_wita": "22:30 - 05:00 WITA",
+                "is_open": _is_active(22, 30, 5, 0, True),
+            },
+            {
+                "code": "ASX",
+                "name": "Australian Securities Exchange",
+                "city": "Sydney",
+                "country": "Australia",
+                "flag": "🇦🇺",
+                "hours_wita": "08:00 - 14:00 WITA",
+                "is_open": _is_active(8, 0, 14, 0, False),
+            },
+        ]
+
+        result = []
+        for s in sessions_config:
+            result.append({
+                **s,
+                "status_text": "Buka" if s["is_open"] else "Tutup",
+                "timezone": "WITA (UTC+8)",
+                "as_of_wita": now_wita.strftime("%H:%M WITA"),
+            })
+        return result
+
+    async def get_currency_quotes_data(self) -> List[Dict[str, Any]]:
+        """
+        Retrieves authentic real-time market quotes for key global currencies against USD
+        and core macro proxies. 100% pure exchange feeds without synthetic/seed fake prices.
+        Cached for 300 seconds (5 minutes) in Redis.
+        """
+        cache_key = "macro:ticker:currencies:wita"
+        try:
+            r = await get_redis_client()
+            if r:
+                cached = await r.get(cache_key)
+                if cached:
+                    return json.loads(cached)
+        except Exception as ce:
+            logger.debug(f"Redis get currencies failed: {ce}")
+
+        now_utc = datetime.now(timezone.utc)
+        now_wita = now_utc.astimezone(timezone(timedelta(hours=8)))
+        time_str = now_wita.strftime("%H:%M WITA")
+        date_full = now_wita.strftime("%d %b %Y, %H:%M WITA")
+
+        # 14 Global moving assets and exchange rate proxies
+        currency_definitions = [
+            {
+                "code": "USD/IDR",
+                "name": "Dolar AS / Rupiah Indonesia",
+                "country": "Indonesia",
+                "flag": "🇮🇩",
+                "symbol": "IDR=X",
+                "prefix": "Rp ",
+                "suffix": "",
+                "decimals": 0,
+            },
+            {
+                "code": "EUR/USD",
+                "name": "Euro / Dolar AS",
+                "country": "Uni Eropa",
+                "flag": "🇪🇺",
+                "symbol": "EURUSD=X",
+                "prefix": "$",
+                "suffix": "",
+                "decimals": 4,
+            },
+            {
+                "code": "GBP/USD",
+                "name": "Poundsterling / Dolar AS",
+                "country": "Inggris",
+                "flag": "🇬🇧",
+                "symbol": "GBPUSD=X",
+                "prefix": "$",
+                "suffix": "",
+                "decimals": 4,
+            },
+            {
+                "code": "USD/JPY",
+                "name": "Dolar AS / Yen Jepang",
+                "country": "Jepang",
+                "flag": "🇯🇵",
+                "symbol": "JPY=X",
+                "prefix": "¥",
+                "suffix": "",
+                "decimals": 2,
+            },
+            {
+                "code": "USD/CNY",
+                "name": "Dolar AS / Yuan China",
+                "country": "China",
+                "flag": "🇨🇳",
+                "symbol": "CNY=X",
+                "prefix": "¥",
+                "suffix": "",
+                "decimals": 4,
+            },
+            {
+                "code": "USD/KRW",
+                "name": "Dolar AS / Won Korea Selatan",
+                "country": "Korea Selatan",
+                "flag": "🇰🇷",
+                "symbol": "KRW=X",
+                "prefix": "₩",
+                "suffix": "",
+                "decimals": 2,
+            },
+            {
+                "code": "USD/HKD",
+                "name": "Dolar AS / Dolar Hong Kong",
+                "country": "Hong Kong",
+                "flag": "🇭🇰",
+                "symbol": "HKD=X",
+                "prefix": "HK$",
+                "suffix": "",
+                "decimals": 4,
+            },
+            {
+                "code": "USD/SGD",
+                "name": "Dolar AS / Dolar Singapura",
+                "country": "Singapura",
+                "flag": "🇸🇬",
+                "symbol": "SGD=X",
+                "prefix": "S$ ",
+                "suffix": "",
+                "decimals": 4,
+            },
+            {
+                "code": "AUD/USD",
+                "name": "Dolar Australia / Dolar AS",
+                "country": "Australia",
+                "flag": "🇦🇺",
+                "symbol": "AUDUSD=X",
+                "prefix": "$",
+                "suffix": "",
+                "decimals": 4,
+            },
+            {
+                "code": "USD/CHF",
+                "name": "Dolar AS / Franc Swiss",
+                "country": "Swiss",
+                "flag": "🇨🇭",
+                "symbol": "CHF=X",
+                "prefix": "CHF ",
+                "suffix": "",
+                "decimals": 4,
+            },
+            {
+                "code": "XAU/USD",
+                "name": "Emas Spot Dunia",
+                "country": "Global Bullion",
+                "flag": "🟡",
+                "symbol": "GC=F",
+                "prefix": "$",
+                "suffix": "",
+                "decimals": 2,
+            },
+            {
+                "code": "DXY",
+                "name": "Indeks Dolar AS",
+                "country": "Amerika Serikat",
+                "flag": "💵",
+                "symbol": "DX-Y.NYB",
+                "prefix": "",
+                "suffix": "",
+                "decimals": 2,
+            },
+            {
+                "code": "US10Y",
+                "name": "Imbal Hasil US Treasury 10Y",
+                "country": "Amerika Serikat",
+                "flag": "🏛️",
+                "symbol": "^TNX",
+                "prefix": "",
+                "suffix": "%",
+                "decimals": 2,
+            },
+            {
+                "code": "BTC/USD",
+                "name": "Bitcoin",
+                "country": "Aset Digital",
+                "flag": "₿",
+                "symbol": "BTC-USD",
+                "prefix": "$",
+                "suffix": "",
+                "decimals": 0,
+            },
+        ]
+
+        from app.services.realtime_stream_service import fetch_live_yahoo_macro_quote, LIVE_PRICES_STATE
+        from app.utils.db_session import async_session_factory
+        from app.repositories.realtime_quote_repository import RealtimeQuoteRepository
+
+        # Concurrently fetch live quotes from Yahoo / In-memory state
+        tasks = []
+        for item in currency_definitions:
+            sym = item["symbol"]
+            tasks.append(fetch_live_yahoo_macro_quote(sym))
+
+        raw_results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        # Check DB fallback for any symbol missing from live API
+        db_fallback_map = {}
+        try:
+            async with async_session_factory() as db_session:
+                repo = RealtimeQuoteRepository(db_session)
+                for item in currency_definitions:
+                    ticker_key = item["code"].split("/")[0] if "/" in item["code"] else item["code"]
+                    record = await repo.get_by_ticker(ticker_key)
+                    if record and record.price and record.price > 0:
+                        db_fallback_map[item["code"]] = {
+                            "price": float(record.price),
+                            "change_pct": float(record.change_pct or 0.0),
+                            "change_value": float(record.change_value or 0.0),
+                        }
+        except Exception as dbe:
+            logger.debug(f"DB quote repository fallback check: {dbe}")
+
+        results: List[Dict[str, Any]] = []
+        for idx, item in enumerate(currency_definitions):
+            quote = raw_results[idx] if idx < len(raw_results) and not isinstance(raw_results[idx], Exception) else None
+
+            # Check fast in-memory state for BTC and XAU
+            if not quote:
+                if item["code"] == "BTC/USD" and LIVE_PRICES_STATE.get("BTC", {}).get("price", 0) > 0:
+                    btc_st = LIVE_PRICES_STATE["BTC"]
+                    quote = {
+                        "price": btc_st["price"],
+                        "change_pct": btc_st.get("change_pct", 0.0),
+                        "change_value": btc_st.get("change_value", 0.0),
+                    }
+                elif item["code"] == "XAU/USD" and LIVE_PRICES_STATE.get("XAU", {}).get("price", 0) > 0:
+                    xau_st = LIVE_PRICES_STATE["XAU"]
+                    quote = {
+                        "price": xau_st["price"],
+                        "change_pct": xau_st.get("change_pct", 0.0),
+                        "change_value": xau_st.get("change_value", 0.0),
+                    }
+
+            # Check persistent DB record
+            if not quote and item["code"] in db_fallback_map:
+                quote = db_fallback_map[item["code"]]
+
+            price_val = float(quote["price"]) if quote and quote.get("price") is not None else None
+            chg_pct = float(quote.get("change_pct", 0.0)) if quote and quote.get("change_pct") is not None else 0.0
+            chg_val = float(quote.get("change_value", 0.0)) if quote and quote.get("change_value") is not None else 0.0
+
+            # Formatting
+            dec = item["decimals"]
+            prefix = item["prefix"]
+            suffix = item["suffix"]
+
+            if price_val is not None and price_val > 0:
+                if dec == 0:
+                    formatted_num = f"{int(round(price_val)):,}".replace(",", ".") if item["code"] == "USD/IDR" else f"{int(round(price_val)):,}"
+                elif dec == 2:
+                    formatted_num = f"{price_val:,.2f}"
+                else:
+                    formatted_num = f"{price_val:.4f}"
+                price_display = f"{prefix}{formatted_num}{suffix}"
+                direction = "up" if chg_pct > 0 else ("down" if chg_pct < 0 else "flat")
+                sign = "+" if chg_pct > 0 else ""
+                chg_formatted = f"{sign}{chg_pct:.2f}%"
+            else:
+                price_display = "Syncing..."
+                direction = "flat"
+                chg_formatted = "--"
+
+            results.append({
+                "code": item["code"],
+                "name": item["name"],
+                "country": item["country"],
+                "flag": item["flag"],
+                "symbol": item["symbol"],
+                "price": price_val,
+                "price_formatted": price_display,
+                "change_pct": chg_pct,
+                "change_pct_formatted": chg_formatted,
+                "change_value": chg_val,
+                "direction": direction,
+                "as_of_wita": time_str,
+                "as_of_full": date_full,
+            })
+
+        # Cache live valid quotes in Redis
+        valid_count = sum(1 for r in results if r["price"] is not None)
+        if valid_count > 0:
+            try:
+                r = await get_redis_client()
+                if r:
+                    await r.set(cache_key, json.dumps(results), ex=300)
+            except Exception as ce:
+                logger.debug(f"Redis set currencies failed: {ce}")
+
+        return results
+
+    async def get_ticker_strip_payload(self) -> Dict[str, Any]:
+        """
+        Unified payload for GlobalMarketTickerStrip.
+        Combines Sesi Bursa (hourly refresh) and Currencies (5-minute refresh).
+        """
+        cache_key = "macro:ticker:strip:wita"
+        try:
+            r = await get_redis_client()
+            if r:
+                cached = await r.get(cache_key)
+                if cached:
+                    return json.loads(cached)
+        except Exception as e:
+            logger.debug(f"Redis get failed for ticker strip: {e}")
+
+        sessions = self.get_market_sessions_data()
+        currencies = await self.get_currency_quotes_data()
+
+        now_utc = datetime.now(timezone.utc)
+        now_wita = now_utc.astimezone(timezone(timedelta(hours=8)))
+
+        payload = {
+            "success": True,
+            "timezone": "WITA (UTC+8)",
+            "updated_at_wita": now_wita.strftime("%d %b %Y, %H:%M WITA"),
+            "sessions_refresh_interval_ms": 3600000,
+            "currencies_refresh_interval_ms": 300000,
+            "sessions": sessions,
+            "currencies": currencies,
+        }
+
+        try:
+            r = await get_redis_client()
+            if r:
+                await r.set(cache_key, json.dumps(payload), ex=300)
+        except Exception as e:
+            logger.debug(f"Redis set failed for ticker strip: {e}")
+
+        return payload
+
 
 

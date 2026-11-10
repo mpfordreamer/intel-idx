@@ -287,6 +287,27 @@
     }
   }
 
+  async function refreshCalendarOnly() {
+    if (calendarLoading) return;
+    calendarLoading = true;
+    try {
+      let res = await fetch("http://localhost:8045/api/v1/news/calendar?limit=100");
+      if (!res.ok) {
+        res = await fetch("http://localhost:8045/api/v1/macro/calendar?limit=100");
+      }
+      if (res.ok) {
+        const json = await res.json();
+        calendarEvents = json.events || json || [];
+        await clientCacheDB.saveNavbarCategoryCache("xau", "calendar_events", calendarEvents, 1800000);
+      }
+    } catch (e) {
+      console.warn("Calendar refresh error:", e);
+    } finally {
+      calendarLoading = false;
+      lastSyncTime = new Date().toLocaleTimeString();
+    }
+  }
+
   onMount(() => {
     loadData();
   });
@@ -319,32 +340,6 @@
 </script>
 
 <div class="w-full mt-8 pt-8 border-t border-slate-800/80 text-white font-inter">
-  <!-- Global Market Sessions Header Strip -->
-  <div class="bg-[#0B1120] border border-slate-800 rounded-2xl px-4 md:px-6 py-3 mb-6 flex flex-wrap items-center justify-between gap-3 text-xs">
-    <div class="flex items-center gap-3 text-[11px]">
-      <span class="text-slate-400 font-bold uppercase tracking-wider">{$t("macro.sessions.title")}</span>
-      <span class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-        London: {$t("macro.sessions.open")}
-      </span>
-      <span class="flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-        New York: {$t("macro.sessions.open")}
-      </span>
-      <span class="hidden sm:flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-900 text-slate-500 border border-slate-800">
-        <span class="w-1.5 h-1.5 rounded-full bg-slate-600"></span>
-        Tokyo: {$t("macro.sessions.closed")}
-      </span>
-    </div>
-
-    <div class="flex items-center gap-4 text-[11px] font-mono">
-      <div><span class="text-slate-500">XAU:</span> <span class="text-amber-400 font-bold">$2,742.50</span> <span class="text-emerald-400">+0.68%</span></div>
-      <div><span class="text-slate-500">DXY:</span> <span class="text-slate-200 font-bold">104.25</span> <span class="text-rose-400">-0.18%</span></div>
-      <div class="hidden sm:block"><span class="text-slate-500">US10Y:</span> <span class="text-slate-200 font-bold">4.24%</span></div>
-      <div><span class="text-slate-500">BTC:</span> <span class="text-amber-400 font-bold">$68,400</span> <span class="text-emerald-400">+2.1%</span></div>
-    </div>
-  </div>
-
   <!-- Suite Section Title -->
   <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
     <div>
@@ -616,11 +611,11 @@
   <!-- Tab 2: Kalender Ekonomi 2+ Tahun -->
   {#if activeTab === 'calendar'}
     <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 md:p-6 mb-8">
-      <!-- Calendar Filters Bar -->
-      <div class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-800 mb-4 text-xs">
-        <div class="flex flex-wrap items-center gap-4">
-          <!-- Time Range Selector -->
-          <div class="flex items-center gap-1.5">
+      <!-- Calendar Filters Bar (Mobile Responsive & Clean) -->
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-slate-800 mb-4 text-xs">
+        <div class="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-5 overflow-x-auto no-scrollbar pb-1">
+          <!-- Time Range Selector with horizontal swipe feel on mobile -->
+          <div class="flex items-center gap-1.5 shrink-0">
             <span class="text-slate-400 font-semibold mr-1">{$language === 'en' ? "Time Range:" : "Periode:"}</span>
             <button
               type="button"
@@ -653,7 +648,7 @@
           </div>
 
           <!-- Impact Selector -->
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1.5 shrink-0">
             <span class="text-slate-400 font-semibold mr-1">{$t("macro.calendar.impact")}:</span>
             <button
               type="button"
@@ -679,19 +674,18 @@
           </div>
         </div>
 
-        <div class="flex items-center gap-2">
-          <span class="text-slate-400 font-semibold">{$t("macro.calendar.currency")}:</span>
-          <select
-            bind:value={selectedCurrencyFilter}
-            class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1 outline-none"
+        <!-- Refresh Calendar Button replacing old currency select -->
+        <div class="flex items-center justify-end shrink-0 pt-1 sm:pt-0">
+          <button
+            type="button"
+            on:click={refreshCalendarOnly}
+            disabled={calendarLoading}
+            class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 hover:border-slate-600 transition-all cursor-pointer shadow-sm active:scale-95 disabled:opacity-50"
+            title="Perbarui Data Kalender Rilis Ekonomi"
           >
-            <option value="ALL">{$language === 'en' ? "All Currencies" : "Semua Mata Uang"}</option>
-            <option value="USD">USD - {$language === 'en' ? "US Dollar" : "Dolar AS"}</option>
-            <option value="EUR">EUR - Euro</option>
-            <option value="GBP">GBP - {$language === 'en' ? "British Pound" : "Poundsterling"}</option>
-            <option value="JPY">JPY - {$language === 'en' ? "Japanese Yen" : "Yen Jepang"}</option>
-            <option value="IDR">IDR - {$language === 'en' ? "Indonesian Rupiah" : "Rupiah"}</option>
-          </select>
+            <ArrowsClockwise size={13} class={calendarLoading ? 'animate-spin text-[#E1242E]' : 'text-slate-400'} />
+            <span>{$language === 'en' ? "Refresh Calendar" : "Segarkan Kalender"}</span>
+          </button>
         </div>
       </div>
 

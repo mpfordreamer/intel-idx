@@ -18,6 +18,8 @@
   let timeframePoints: number[] | null = null;
   let timeframeTimestamps: number[] = [];
   let isRefreshing: boolean = false;
+  let isTimeframeLoading: boolean = false;
+  let activeReqKey: string = '';
 
   async function forceRefreshChart() {
     if (isRefreshing || !activeAsset.ticker) return;
@@ -103,17 +105,30 @@
 
   // Fetch timeframe chart series when active asset or timeframe changes
   $: if (activeAsset.ticker && timeframe) {
+    const reqKey = `${activeAsset.ticker}_${timeframe}`;
+    activeReqKey = reqKey;
+    isTimeframeLoading = true;
+    hoverIndex = null;
+    isPinned = false;
+
     stockGridService
       .getMultiTimeframeChart(activeAsset.ticker, timeframe)
       .then((res) => {
-        if (res?.points && res.points.length > 0) {
+        if (activeReqKey === reqKey && res?.points && res.points.length > 0) {
           timeframePoints = res.points;
           timeframeTimestamps = res.timestamps || [];
           hoverIndex = null;
           isPinned = false;
         }
       })
-      .catch(() => {});
+      .catch((e) => {
+        console.warn("Timeframe chart fetch error:", e);
+      })
+      .finally(() => {
+        if (activeReqKey === reqKey) {
+          isTimeframeLoading = false;
+        }
+      });
   }
 
   // Live price overlays from WebSocket if available
@@ -274,11 +289,11 @@
     if (rawTs) {
       const d = new Date(rawTs * 1000);
       if (timeframe === '1D') {
-        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WIB';
+        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WITA';
       } else if (timeframe === '1W' || timeframe === '1M') {
         const dateStr = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
         const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-        return `${dateStr}, ${timeStr}`;
+        return `${dateStr}, ${timeStr} WITA`;
       } else if (timeframe === 'YTD') {
         return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
       } else {
@@ -286,7 +301,7 @@
       }
     }
     if (timeframe === '1D') {
-      return `Pukul 09:${String(idx * 5 % 60).padStart(2, '0')} WIB`;
+      return `Pukul 10:${String(idx * 5 % 60).padStart(2, '0')} WITA`;
     }
     return `Sesi #${idx + 1}`;
   }
@@ -411,7 +426,7 @@
           <path
             d={fillD}
             fill={`url(#${gradientId})`}
-            class="transition-all duration-300"
+            class={`transition-all duration-300 ${isTimeframeLoading ? 'opacity-30' : 'opacity-100'}`}
           />
         {/if}
 
@@ -424,7 +439,7 @@
             stroke-width="2.5"
             stroke-linecap="round"
             stroke-linejoin="round"
-            class="transition-all duration-300"
+            class={`transition-all duration-300 ${isTimeframeLoading ? 'opacity-40 animate-pulse' : 'opacity-100'}`}
           />
         {/if}
 
