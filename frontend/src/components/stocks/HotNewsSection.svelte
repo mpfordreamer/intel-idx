@@ -1,281 +1,869 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import {
     Newspaper,
     Sparkle,
-    TrendUp,
-    TrendDown,
     Clock,
-    Tag,
     ArrowUpRight,
-    CaretRight,
-    Broadcast
-  } from 'phosphor-svelte';
-  import { clientCacheDB } from '../../models/clientCacheDB';
+    CalendarBlank,
+    CaretDown,
+    CaretUp,
+  } from "phosphor-svelte";
+  import { t } from "../../lib/i18n";
+  import { apiFetch } from "../../services/apiClient";
+  import { clientCacheDB } from "../../models/clientCacheDB";
 
-  export let currentMarket: string = 'all';
+  export let currentMarket: string = "all";
+
+  interface NormalizedNewsItem {
+    title: string;
+    source: string;
+    source_name?: string;
+    url?: string;
+    source_url?: string;
+    date?: string;
+    time?: string;
+    category?: string;
+    impact?: string;
+    ticker?: string;
+    stock_effect?: string;
+    beneficiary_tickers?: string[];
+    affected_sectors?: string[];
+  }
+
+  interface AIBriefing {
+    stance_badge?: string;
+    date_wib?: string;
+    points?: string[];
+    market_recommendation?: string;
+    title?: string;
+  }
 
   let isLoading = false;
-  let newsItems: any[] = [];
+  let newsItems: NormalizedNewsItem[] = [];
+  let newsSources: string[] = [];
+  let showAllNews = false;
+  let lastLoadedMarket = "";
+  let aiBriefing: AIBriefing | null = null;
 
-  // Market-specific AI Executive Summaries
+  const DEFAULT_IDX_SOURCES = [
+    "CNBC Indonesia",
+    "Kontan",
+    "IDX Channel",
+    "Google News",
+  ];
+
+  function getImpactBadgeClass(impact?: string): string {
+    const imp = (impact || "").toLowerCase();
+    if (imp === "tinggi" || imp === "high") {
+      return "bg-rose-500/15 text-rose-300 border-rose-500/30";
+    }
+    if (imp === "sedang" || imp === "medium") {
+      return "bg-amber-500/15 text-amber-300 border-amber-500/30";
+    }
+    return "bg-slate-700/40 text-slate-300 border-slate-600/40";
+  }
+
+  function formatImpact(impact?: string): string {
+    const imp = (impact || "").toLowerCase();
+    if (imp === "tinggi" || imp === "high") {
+      return $t("news.impact.high");
+    }
+    if (imp === "sedang" || imp === "medium") {
+      return $t("news.impact.medium");
+    }
+    if (imp === "rendah" || imp === "low") {
+      return $t("news.impact.low");
+    }
+    return impact || $t("news.impact.high");
+  }
+
+  // Market-specific AI Executive Summaries (Static Fallback)
   $: marketSummary = (() => {
     switch (currentMarket) {
-      case 'idx':
+      case "idx":
         return {
-          title: "Ringkasan Eksekutif AI Pasar Saham Indonesia",
-          badge: "BULLISH BIAS SELEKTIF",
-          badgeColor: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
+          title: $t("news.summary.title.idx"),
+          badge: "BULLISH",
           points: [
-            "Arus akumulasi investor institusi asing bertahan positif pada sektor perbankan utama dan konsumsi.",
-            "Aksi korporasi akuisisi grup konglomerat menopang likuiditas transaksi harian bursa domestik.",
-            "Sentimen stabilitas nilai tukar Rupiah memberikan ruang bernapas bagi emiten importir bahan baku."
+            $t("news.summary.points.idx.0"),
+            $t("news.summary.points.idx.1"),
+            $t("news.summary.points.idx.2"),
           ],
-          sourceHint: "Sumber: Bursa Efek Indonesia, CNBC Indonesia, dan Kontan Market Feed"
         };
-      case 'us':
+      case "us":
         return {
-          title: "Ringkasan Eksekutif AI Pasar Wall Street",
-          badge: "NETRAL KONSOLIDASI",
-          badgeColor: "bg-blue-500/20 text-blue-300 border-blue-500/40",
+          title: $t("news.summary.title.us"),
+          badge: "SIDEWAYS",
           points: [
-            "Musim rilis laba emiten teknologi raksasa melampaui proyeksi konsensus analis pasar New York.",
-            "Imbal hasil obligasi pemerintah sepuluh tahun bergerak stabil meredam tekanan volatilitas indeks.",
-            "Sektor kecerdasan buatan dan semikonduktor memimpin perputaran modal jangka pendek."
+            $t("news.summary.points.us.0"),
+            $t("news.summary.points.us.1"),
+            $t("news.summary.points.us.2"),
           ],
-          sourceHint: "Sumber: Wall Street Journal, Bloomberg, dan TradingView US Market Feed"
         };
-      case 'btc':
+      case "btc":
         return {
-          title: "Ringkasan Eksekutif AI Pasar Aset Digital",
-          badge: "BULLISH EKSPANSI SEJATI",
-          badgeColor: "bg-amber-500/20 text-amber-300 border-amber-500/40",
+          title: $t("news.summary.title.btc"),
+          badge: "BULLISH",
           points: [
-            "Arus dana masuk bersih melalui instrumen ETF Spot mempertahankan rata-rata serapan tinggi.",
-            "Jumlah pasokan koin pada bursa terpusat mencatat penurunan berkelanjutan ke level terendah.",
-            "Tingkat daya komputasi hashrate jaringan bertahan kokoh di puncak historis."
+            $t("news.summary.points.btc.0"),
+            $t("news.summary.points.btc.1"),
+            $t("news.summary.points.btc.2"),
           ],
-          sourceHint: "Sumber: On-Chain Whale Radar, Deribit, dan Farside ETF Inflow Desk"
         };
-      case 'xau':
+      case "xau":
         return {
-          title: "Ringkasan Eksekutif AI Pasar Komoditas dan Emas",
-          badge: "BULLISH LINDUNG NILAI KUAT",
-          badgeColor: "bg-yellow-500/20 text-yellow-300 border-yellow-500/40",
+          title: $t("news.summary.title.xau"),
+          badge: "BULLISH",
           points: [
-            "Pembelian emas fisik oleh bank sentral dunia menjadi pondasi kuat penahan koreksi harga.",
-            "Pengetatan kuota produksi energi menopang stabilitas harga minyak mentah di pasar internasional.",
-            "Permintaan komoditas industri seperti tembaga dan kelapa sawit terdorong oleh konsumsi manufaktur."
+            $t("news.summary.points.xau.0"),
+            $t("news.summary.points.xau.1"),
+            $t("news.summary.points.xau.2"),
           ],
-          sourceHint: "Sumber: CME Comex, London Bullion Market Association, dan OPEC Monitor"
         };
-      case 'congress':
+      case "congress":
         return {
-          title: "Ringkasan Eksekutif AI Transaksi Kongres Amerika",
-          badge: "MONITORING INFORMASI INSIDER",
-          badgeColor: "bg-purple-500/20 text-purple-300 border-purple-500/40",
+          title: $t("news.summary.title.congress"),
+          badge: "SIDEWAYS",
           points: [
-            "Pengungkapan transaksi anggota dewan menunjukkan konsentrasi pembelian pada sektor energi dan pertahanan.",
-            "Penjualan parsial saham perbankan mendahului penyesuaian regulasi permodalan perbankan federal.",
-            "Rotasi posisi pejabat publik memberikan indikasi tren alokasi modal institusional jangka menengah."
+            $t("news.summary.points.congress.0"),
+            $t("news.summary.points.congress.1"),
+            $t("news.summary.points.congress.2"),
           ],
-          sourceHint: "Sumber: US Senate Financial Disclosures dan House Stock Act Reports"
         };
       default:
         return {
-          title: "Ringkasan Eksekutif AI Makro Global Terpadu",
-          badge: "BULLISH BIAS GLOBAL",
-          badgeColor: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
+          title: $t("news.summary.title.default"),
+          badge: "BULLISH",
           points: [
-            "Pelonggaran siklus moneter global membuka jalur likuiditas baru ke instrumen berisiko dan komoditas.",
-            "Divergensi pertumbuhan antar kawasan memicu rotasi modal lintas bursa secara selektif.",
-            "Emas dan aset digital mencatatkan korelasi positif sebagai instrumen lindung nilai modern."
+            $t("news.summary.points.default.0"),
+            $t("news.summary.points.default.1"),
+            $t("news.summary.points.default.2"),
           ],
-          sourceHint: "Sumber: TradingView Macro Intelligence dan Global Market Council"
         };
+    }
+  })();
+
+  // Dynamic AI Briefing values (prefer backend API data if available)
+  $: activeBriefingTitle = aiBriefing?.title || marketSummary.title;
+  $: activeBriefingPoints =
+    aiBriefing?.points && aiBriefing.points.length > 0
+      ? aiBriefing.points
+      : marketSummary.points;
+  $: activeBriefingDate = aiBriefing?.date_wib || "";
+
+  // Standardized Stance Badge: BULLISH (emerald), SIDEWAYS (amber), BEARISH (rose)
+  $: normalizedStance = (() => {
+    const raw = (aiBriefing?.stance_badge || marketSummary.badge || "").toUpperCase();
+    if (
+      raw.includes("BULLISH") ||
+      raw.includes("AKUMULASI") ||
+      raw.includes("POSITIF") ||
+      raw.includes("EKSPANSI")
+    ) {
+      return {
+        key: "news.stance.bullish",
+        label: "BULLISH",
+        badgeClass: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
+      };
+    }
+    if (
+      raw.includes("BEARISH") ||
+      raw.includes("WASPADA") ||
+      raw.includes("AVOID") ||
+      raw.includes("DISTRIBUSI") ||
+      raw.includes("DEFENSIVE")
+    ) {
+      return {
+        key: "news.stance.bearish",
+        label: "BEARISH",
+        badgeClass: "bg-rose-500/20 text-rose-300 border-rose-500/40",
+      };
+    }
+    return {
+      key: "news.stance.sideways",
+      label: "SIDEWAYS",
+      badgeClass: "bg-amber-500/20 text-amber-300 border-amber-500/40",
+    };
+  })();
+
+  // Tactical Market Recommendation Bar (from API or structured fallback)
+  $: activeMarketRecommendation = (() => {
+    if (aiBriefing?.market_recommendation) {
+      return aiBriefing.market_recommendation.replace(/^🎯\s*(?:Rekomendasi\s*Pasar\s*:\s*)?/i, "").trim();
+    }
+    switch (currentMarket) {
+      case "idx":
+        return $t("news.market_recommendation.idx");
+      case "us":
+        return $t("news.market_recommendation.us");
+      case "btc":
+        return $t("news.market_recommendation.btc");
+      case "xau":
+        return $t("news.market_recommendation.xau");
+      case "congress":
+        return $t("news.market_recommendation.congress");
+      default:
+        return $t("news.market_recommendation.default");
     }
   })();
 
   // Default Fallback News Items based on active market
-  $: sampleNews = (() => {
+  $: sampleNews = ((): NormalizedNewsItem[] => {
     switch (currentMarket) {
-      case 'idx':
+      case "idx":
         return [
-          { title: "Bank Central Asia Membukukan Pertumbuhan Kredit Sehat pada Kuartal Ketiga", source: "IDX Channel", time: "18 menit lalu", impact: "Tinggi", category: "Emiten Perbankan" },
-          { title: "Barito Renewables Energy Menyelesaikan Penambahan Kapasitas Pembangkit Panas Bumi", source: "Kontan", time: "34 menit lalu", impact: "Tinggi", category: "Energi Bersih" },
-          { title: "Bank Indonesia Mempertahankan Suku Bunga Acuan untuk Menjaga Stabilitas Nilai Tukar", source: "CNBC Indonesia", time: "1 jam lalu", impact: "Sedang", category: "Kebijakan Moneter" }
+          {
+            title:
+              "Pemerintah Akselerasi Mandat Hilirisasi Nikel & Tembaga Terpadu Menuju Standar Global",
+            source: "Kontan",
+            source_name: "Kontan",
+            url: "https://investasi.kontan.co.id/",
+            time: "15 menit lalu",
+            impact: "Tinggi",
+            category: "Hilirisasi Komoditas",
+            stock_effect:
+              "Mendorong ekspansi smelter dan valuasi emiten mineral tambang terintegrasi.",
+            beneficiary_tickers: ["BRMS", "BUMI", "ANTM", "MEDC"],
+            affected_sectors: ["Basic Materials", "Energy"],
+          },
+          {
+            title:
+              "Bank Indonesia Pertahankan Suku Bunga Acuan & Perkuat Intervensi Triple Intervention Rupiah",
+            source: "CNBC Indonesia",
+            source_name: "CNBC Indonesia",
+            url: "https://www.cnbcindonesia.com/market",
+            time: "25 menit lalu",
+            impact: "Tinggi",
+            category: "Kebijakan Moneter",
+            stock_effect:
+              "Menstabilkan biaya dana perbankan dan melindungi margin emiten importir bahan baku.",
+            beneficiary_tickers: ["BBRI", "BMRI", "BBCA", "BBNI"],
+            affected_sectors: ["Financials", "Consumer Non-Cyclicals"],
+          },
+          {
+            title:
+              "Program Mandat Bioenergi B40 dan Pembangunan Ketahanan Energi Nasional Dipercepat",
+            source: "IDX Channel",
+            source_name: "IDX Channel",
+            url: "https://www.idxchannel.com/market-news",
+            time: "45 menit lalu",
+            impact: "Tinggi",
+            category: "Politik Energi & CPO",
+            stock_effect:
+              "Lonjakan serapan domestik minyak kelapa sawit mentah dan penopang harga CPO fisik.",
+            beneficiary_tickers: ["TAPG", "AALI", "LSIP", "JARR"],
+            affected_sectors: ["Consumer Non-Cyclicals", "Energy"],
+          },
+          {
+            title:
+              "Kemenkeu Targetkan Pertumbuhan Ekonomi 5,2% Melalui Optimalisasi Anggaran Infrastruktur Prioritas",
+            source: "Google News",
+            source_name: "Google News",
+            url: "https://news.google.com/",
+            time: "1 jam lalu",
+            impact: "Sedang",
+            category: "Fiskal & Makro RI",
+            stock_effect:
+              "Katalis percepatan tender proyek strategis nasional dan perputaran likuiditas modal.",
+            beneficiary_tickers: ["ADHI", "PTPP", "JSMR"],
+            affected_sectors: ["Infrastructures", "Industrials"],
+          },
         ];
-      case 'us':
+      case "us":
         return [
-          { title: "Nvidia Meluncurkan Platform Semikonduktor AI Generasi Terbaru dengan Efisiensi Tinggi", source: "Bloomberg", time: "22 menit lalu", impact: "Tinggi", category: "Teknologi AI" },
-          { title: "Apple Mengumumkan Ekspansi Layanan Berlangganan dan Pembelian Kembali Saham Mandiri", source: "Reuters", time: "45 menit lalu", impact: "Sedang", category: "Big Tech" },
-          { title: "Indeks S and P 500 Menguat Ditopang Kinerja Positif Sektor Industri dan Finansial", source: "TradingView US", time: "1 jam lalu", impact: "Tinggi", category: "Pasar Saham" }
+          {
+            title:
+              "Nvidia Meluncurkan Platform Semikonduktor AI Generasi Terbaru dengan Efisiensi Tinggi",
+            source: "Bloomberg",
+            source_name: "Bloomberg",
+            url: "https://www.bloomberg.com/markets",
+            time: "22 menit lalu",
+            impact: "Tinggi",
+            category: "Teknologi AI",
+          },
+          {
+            title:
+              "Apple Mengumumkan Ekspansi Layanan Berlangganan dan Pembelian Kembali Saham Mandiri",
+            source: "Reuters",
+            source_name: "Reuters",
+            url: "https://www.reuters.com/markets/us/",
+            time: "45 menit lalu",
+            impact: "Sedang",
+            category: "Big Tech",
+          },
+          {
+            title:
+              "Indeks S&P 500 Menguat Ditopang Kinerja Positif Sektor Industri dan Finansial",
+            source: "TradingView US",
+            source_name: "TradingView US",
+            url: "https://www.tradingview.com/news/",
+            time: "1 jam lalu",
+            impact: "Tinggi",
+            category: "Pasar Saham",
+          },
         ];
-      case 'btc':
+      case "btc":
         return [
-          { title: "Arus Dana Masuk ETF Spot Bitcoin Wall Street Mencatatkan Akumulasi Bersih Mingguan", source: "Farside Investors", time: "15 menit lalu", impact: "Tinggi", category: "ETF Spot" },
-          { title: "Aktivitas Dompet Paus Menunjukkan Pemindahan Koin dari Bursa ke Penyimpanan Dingin", source: "Whale Radar", time: "38 menit lalu", impact: "Tinggi", category: "On-Chain" },
-          { title: "Tingkat Kesulitan Penambangan Bitcoin Menyesuaikan Naik Mencerminkan Partisipasi Kuat", source: "Coindesk", time: "2 jam lalu", impact: "Sedang", category: "Mining Hashrate" }
+          {
+            title:
+              "Arus Dana Masuk ETF Spot Bitcoin Wall Street Mencatatkan Akumulasi Bersih Mingguan",
+            source: "Farside Investors",
+            source_name: "Farside Investors",
+            url: "https://farside.co.uk/btc/",
+            time: "15 menit lalu",
+            impact: "Tinggi",
+            category: "ETF Spot",
+          },
+          {
+            title:
+              "Aktivitas Dompet Paus Menunjukkan Pemindahan Koin dari Bursa ke Penyimpanan Dingin",
+            source: "Whale Radar",
+            source_name: "Whale Radar",
+            url: "https://www.coindesk.com/",
+            time: "38 menit lalu",
+            impact: "Tinggi",
+            category: "On-Chain",
+          },
+          {
+            title:
+              "Tingkat Kesulitan Penambangan Bitcoin Menyesuaikan Naik Mencerminkan Partisipasi Kuat",
+            source: "Coindesk",
+            source_name: "Coindesk",
+            url: "https://www.coindesk.com/",
+            time: "2 jam lalu",
+            impact: "Sedang",
+            category: "Mining Hashrate",
+          },
         ];
-      case 'xau':
+      case "xau":
         return [
-          { title: "Harga Emas Spot Dunia Menguji Rekor Tertinggi Baru di Tengah Pembelian Bank Sentral", source: "CME Comex", time: "12 menit lalu", impact: "Tinggi", category: "Emas Spot" },
-          { title: "Minyak Mentah Brent Bertahan Stabil Menanti Keputusan Kuota Produksi Negara Pengekspor", source: "OPEC Monitor", time: "50 menit lalu", impact: "Tinggi", category: "Minyak Mentah" },
-          { title: "Ekspor Minyak Kelapa Sawit Menunjukkan Kenaikan Permintaan dari Pasar Konsumsi Asia", source: "Market Insider", time: "2 jam lalu", impact: "Sedang", category: "Komoditas Sawit" }
+          {
+            title:
+              "Harga Emas Spot Dunia Menguji Rekor Tertinggi Baru di Tengah Pembelian Bank Sentral",
+            source: "CME Comex",
+            source_name: "CME Comex",
+            url: "https://www.cmegroup.com/markets/metals/precious/gold.html",
+            time: "12 menit lalu",
+            impact: "Tinggi",
+            category: "Emas Spot",
+          },
+          {
+            title:
+              "Minyak Mentah Brent Bertahan Stabil Menanti Keputusan Kuota Produksi Negara Pengekspor",
+            source: "OPEC Monitor",
+            source_name: "OPEC Monitor",
+            url: "https://www.opec.org/",
+            time: "50 menit lalu",
+            impact: "Tinggi",
+            category: "Minyak Mentah",
+          },
+          {
+            title:
+              "Ekspor Minyak Kelapa Sawit Menunjukkan Kenaikan Permintaan dari Pasar Konsumsi Asia",
+            source: "Markets Insider",
+            source_name: "Markets Insider",
+            url: "https://markets.businessinsider.com/commodities",
+            time: "2 jam lalu",
+            impact: "Sedang",
+            category: "Komoditas Sawit",
+          },
         ];
-      case 'congress':
+      case "congress":
         return [
-          { title: "Laporan Stock Act: Pejabat Komite Anggaran Melaporkan Pembelian Saham Sektor Semikonduktor", source: "House Records", time: "25 menit lalu", impact: "Tinggi", category: "Insider Kongres" },
-          { title: "Anggota Senat Melaporkan Transaksi Pelepasan Obligasi Daerah Menjelang Rapat Kebijakan", source: "Senate Disclosures", time: "1 jam lalu", impact: "Sedang", category: "Transaksi Saham" },
-          { title: "Pengawasan Regulasi Sektor Kecerdasan Buatan Mendapatkan Dukungan Bipartisan Parlemen", source: "Capitol Hill News", time: "3 jam lalu", impact: "Sedang", category: "Regulasi Pasar" }
+          {
+            title:
+              "Laporan Stock Act: Pejabat Komite Anggaran Melaporkan Pembelian Saham Sektor Semikonduktor",
+            source: "House Records",
+            source_name: "House Records",
+            url: "https://disclosures-clerk.house.gov/",
+            time: "25 menit lalu",
+            impact: "Tinggi",
+            category: "Insider Kongres",
+          },
+          {
+            title:
+              "Anggota Senat Melaporkan Transaksi Pelepasan Obligasi Daerah Menjelang Rapat Kebijakan",
+            source: "Senate Disclosures",
+            source_name: "Senate Disclosures",
+            url: "https://efdsearch.senate.gov/",
+            time: "1 jam lalu",
+            impact: "Sedang",
+            category: "Transaksi Saham",
+          },
+          {
+            title:
+              "Pengawasan Regulasi Sektor Kecerdasan Buatan Mendapatkan Dukungan Bipartisan Parlemen",
+            source: "Capitol Hill News",
+            source_name: "Capitol Hill News",
+            url: "https://www.congress.gov/",
+            time: "3 jam lalu",
+            impact: "Sedang",
+            category: "Regulasi Pasar",
+          },
         ];
       default:
         return [
-          { title: "Kalender Berita TradingView: Pasar Menantikan Rilis Data Ketenagakerjaan Global", source: "TradingView", time: "10 menit lalu", impact: "Tinggi", category: "Makroekonomi" },
-          { title: "Indeks Dolar Amerika Mengalami Pelemahan Tipis Memberi Dorongan pada Aset Acuan", source: "Reuters", time: "30 menit lalu", impact: "Tinggi", category: "Valuta Asing" },
-          { title: "Survei Sentimen Manajer Pembelian Manufaktur Global Menunjukkan Pemulihan Bertahap", source: "S and P Global", time: "1 jam lalu", impact: "Sedang", category: "Ekonomi Riil" }
+          {
+            title:
+              "Kalender Berita TradingView: Pasar Menantikan Rilis Data Ketenagakerjaan Global",
+            source: "TradingView",
+            source_name: "TradingView",
+            url: "https://www.tradingview.com/news/",
+            time: "10 menit lalu",
+            impact: "Tinggi",
+            category: "Makroekonomi",
+          },
+          {
+            title:
+              "Indeks Dolar Amerika Mengalami Pelemahan Tipis Memberi Dorongan pada Aset Acuan",
+            source: "Reuters",
+            source_name: "Reuters",
+            url: "https://www.reuters.com/markets/",
+            time: "30 menit lalu",
+            impact: "Tinggi",
+            category: "Valuta Asing",
+          },
+          {
+            title:
+              "Survei Sentimen Manajer Pembelian Manufaktur Global Menunjukkan Pemulihan Bertahap",
+            source: "S&P Global",
+            source_name: "S&P Global",
+            url: "https://www.spglobal.com/",
+            time: "1 jam lalu",
+            impact: "Sedang",
+            category: "Ekonomi Riil",
+          },
         ];
     }
   })();
 
-  async function fetchMarketNews() {
-    isLoading = true;
-    try {
-      let endpoint = "/api/v1/macro/hot-news";
-      if (currentMarket === 'idx') endpoint = "/api/v1/idx/news";
-      else if (currentMarket === 'us') endpoint = "/api/v1/us/news";
-      else if (currentMarket === 'btc') endpoint = "/api/v1/crypto/btc/news";
-      else if (currentMarket === 'congress') endpoint = "/api/v1/us/congress/recent";
+  function formatDateSafe(rawDate?: string): string {
+    if (!rawDate) return "";
+    const d = new Date(rawDate);
+    if (Number.isNaN(d.getTime())) return rawDate;
+    return d.toLocaleDateString("id-ID", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+  }
 
-      const res = await fetch(`http://localhost:8045${endpoint}`);
-      if (res.ok) {
-        const json = await res.json();
-        const items = json.news || json.data || json || [];
-        if (Array.isArray(items) && items.length > 0) {
-          newsItems = items.slice(0, 6);
-          await clientCacheDB.saveNavbarCategoryCache(currentMarket, "hot_news", newsItems, 300000);
-        } else {
-          newsItems = sampleNews;
-        }
+  function normalizeItem(raw: any): NormalizedNewsItem | null {
+    if (!raw || typeof raw !== "object") return null;
+    const title =
+      raw.title ||
+      (raw.representative && raw.ticker
+        ? `${raw.representative}: ${raw.transaction_type || "Trade"} ${raw.ticker}`
+        : "");
+    if (!title) return null;
+    const src =
+      raw.source_name ||
+      raw.source ||
+      (raw.chamber ? `US ${raw.chamber}` : "Bursa Feed");
+    const url = String(raw.url || raw.source_url || "");
+    const lowerUrl = url.toLowerCase();
+    const upperSrc = String(src).toUpperCase();
+    if (
+      lowerUrl.includes("idx.co.id/staticdata/newsandannouncement") ||
+      upperSrc === "BEI KETERBUKAAN" ||
+      upperSrc === "BEI_OFFICIAL"
+    ) {
+      return null;
+    }
+    const dateVal =
+      raw.date ||
+      formatDateSafe(
+        raw.publication_date || raw.published_at || raw.disclosure_date,
+      );
+    return {
+      title: String(title),
+      source: String(src),
+      source_name: String(src),
+      url: url ? String(url) : undefined,
+      source_url: url ? String(url) : undefined,
+      date: dateVal || undefined,
+      time: raw.time ? String(raw.time) : (dateVal ? $t("news.time_recent") : $t("news.time_just_now")),
+      category: raw.category
+        ? String(raw.category)
+        : raw.ticker
+          ? `Emiten ${raw.ticker}`
+          : $t("news.capital_market"),
+      impact: raw.impact ? String(raw.impact) : "Tinggi",
+      ticker: raw.ticker ? String(raw.ticker) : undefined,
+      stock_effect: raw.stock_effect ? String(raw.stock_effect) : undefined,
+      beneficiary_tickers: Array.isArray(raw.beneficiary_tickers)
+        ? raw.beneficiary_tickers
+        : undefined,
+      affected_sectors: Array.isArray(raw.affected_sectors)
+        ? raw.affected_sectors
+        : undefined,
+    };
+  }
+
+  function extractItemsAndSources(json: any): {
+    items: NormalizedNewsItem[];
+    sources: string[];
+    ai_briefing?: AIBriefing | null;
+  } {
+    const rawCandidate = json?.news ?? json?.data ?? json?.trades ?? json;
+    let rawList: any[] = [];
+    if (Array.isArray(rawCandidate)) {
+      rawList = rawCandidate;
+    } else if (rawCandidate && typeof rawCandidate === "object") {
+      rawList = Object.values(rawCandidate).filter(Array.isArray).flat();
+    }
+
+    const items = rawList
+      .map(normalizeItem)
+      .filter((x): x is NormalizedNewsItem => x !== null)
+      .slice(0, 20);
+
+    const apiSources: string[] = Array.isArray(json?.sources)
+      ? json.sources
+          .map((s: unknown) => String(s))
+          .filter(
+            (s: string) =>
+              Boolean(s) &&
+              !["BEI KETERBUKAAN", "BEI_OFFICIAL"].includes(s.toUpperCase()),
+          )
+      : [];
+    const derivedSources = Array.from(
+      new Set(items.map((it) => it.source_name || it.source).filter(Boolean)),
+    );
+
+    return {
+      items,
+      sources: apiSources.length > 0 ? apiSources : derivedSources,
+      ai_briefing: json?.ai_briefing || null,
+    };
+  }
+
+  async function fetchMarketNews(market: string) {
+    isLoading = true;
+    showAllNews = false;
+    try {
+      let endpoint = "/api/v1/news/feed?market=macro&limit=20";
+      if (market === "idx") endpoint = "/api/v1/idx/news?limit=20";
+      else if (market === "us") endpoint = "/api/v1/us/news";
+      else if (market === "btc") endpoint = "/api/v1/crypto/btc/news";
+      else if (market === "congress") endpoint = "/api/v1/us/congress/recent";
+
+      const json = await apiFetch<any>(endpoint);
+      const parsed = extractItemsAndSources(json);
+      if (parsed.items.length > 0) {
+        newsItems = parsed.items;
+        newsSources = parsed.sources;
+        aiBriefing = parsed.ai_briefing || null;
+        await clientCacheDB.saveNavbarCategoryCache(
+          market,
+          "hot_news",
+          {
+            items: newsItems,
+            sources: newsSources,
+            ai_briefing: aiBriefing,
+          },
+          300000,
+        );
       } else {
-        const cached = await clientCacheDB.getNavbarCategoryCache<any[]>(currentMarket, "hot_news");
-        newsItems = (cached && cached.data) ? cached.data : sampleNews;
+        newsItems = sampleNews;
+        newsSources = market === "idx" ? DEFAULT_IDX_SOURCES : [];
+        aiBriefing = parsed.ai_briefing || null;
       }
     } catch {
-      const cached = await clientCacheDB.getNavbarCategoryCache<any[]>(currentMarket, "hot_news");
-      newsItems = (cached && cached.data) ? cached.data : sampleNews;
+      const cached = await clientCacheDB.getNavbarCategoryCache<any>(
+        market,
+        "hot_news",
+      );
+      if (cached && cached.data) {
+        if (Array.isArray(cached.data)) {
+          newsItems = cached.data.length > 0 ? cached.data : sampleNews;
+          newsSources = market === "idx" ? DEFAULT_IDX_SOURCES : [];
+          aiBriefing = null;
+        } else if (cached.data && typeof cached.data === "object") {
+          newsItems =
+            cached.data.items && cached.data.items.length > 0
+              ? cached.data.items
+              : sampleNews;
+          newsSources =
+            cached.data.sources ||
+            (market === "idx" ? DEFAULT_IDX_SOURCES : []);
+          aiBriefing = cached.data.ai_briefing || null;
+        } else {
+          newsItems = sampleNews;
+          newsSources = market === "idx" ? DEFAULT_IDX_SOURCES : [];
+          aiBriefing = null;
+        }
+      } else {
+        newsItems = sampleNews;
+        newsSources = market === "idx" ? DEFAULT_IDX_SOURCES : [];
+        aiBriefing = null;
+      }
     } finally {
       isLoading = false;
     }
   }
 
-  $: if (currentMarket) {
-    fetchMarketNews();
+  $: if (
+    typeof window !== "undefined" &&
+    currentMarket &&
+    currentMarket !== lastLoadedMarket
+  ) {
+    lastLoadedMarket = currentMarket;
+    fetchMarketNews(currentMarket);
   }
 
-  onMount(() => {
-    fetchMarketNews();
-  });
+  $: activeNews = newsItems.length > 0 ? newsItems : sampleNews;
+  $: displayedNews = showAllNews
+    ? activeNews.slice(0, 20)
+    : activeNews.slice(0, 3);
+  $: effectiveSources =
+    newsSources.length > 0
+      ? newsSources
+      : currentMarket === "idx"
+        ? DEFAULT_IDX_SOURCES
+        : Array.from(new Set(activeNews.map((n) => n.source_name || n.source)));
 </script>
 
 <section class="w-full mt-10 pt-8 border-t border-slate-800/80 space-y-6">
-  <!-- Section Title -->
-  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-    <div>
-      <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-purple-500/40 bg-purple-500/10 text-xs font-semibold text-purple-300 mb-1.5">
-        <Broadcast size={14} class="text-purple-400 animate-pulse" />
-        <span>Hot News and AI Market Briefing</span>
-      </div>
-      <h3 class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
-        Berita Terhangat Pasar
-      </h3>
-      <p class="text-xs text-slate-400">
-        Berita aktual bursa terintegrasi dengan ringkasan sentimen kecerdasan buatan
-      </p>
-    </div>
-
-    <!-- Quick Link to Dedicated News Route -->
-    <a
-      href="/news"
-      class="self-start sm:self-auto inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-purple-600/20 hover:bg-purple-600 text-purple-300 hover:text-white border border-purple-500/40 text-xs font-bold transition group"
+  <!-- Vertical Top-Bottom Stack (matching MacroNewsCouncilSuite) -->
+  <div class="flex flex-col gap-6">
+    <!-- Top Section: Ringkasan Eksekutif AI Card -->
+    <div
+      class="w-full bg-gradient-to-br from-slate-900/95 via-[#0F172A] to-slate-900/90 border border-slate-800 rounded-2xl p-5 md:p-6 shadow-xl"
     >
-      <span>Buka Pusat Berita dan Putusan AI Lengkap</span>
-      <ArrowUpRight size={14} class="group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-    </a>
-  </div>
-
-  <!-- 1. AI EXECUTIVE SUMMARY (TOP BANNER) -->
-  <div class="rounded-2xl p-5 md:p-6 bg-gradient-to-r from-slate-900 via-slate-900 to-purple-950/25 border border-purple-500/30 shadow-xl space-y-3">
-    <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
-      <div class="flex items-center gap-2">
-        <Sparkle size={18} class="text-purple-400 animate-pulse" />
-        <span class="font-bold text-white text-sm sm:text-base">
-          {marketSummary.title}
-        </span>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div class="flex items-center gap-2">
+          <Sparkle size={18} class="text-amber-400 animate-pulse" />
+          <h3 class="font-outfit font-bold text-sm md:text-base text-white">
+            {activeBriefingTitle}
+          </h3>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          {#if activeBriefingDate}
+            <span class="text-[11px] text-slate-400 font-mono">
+              {activeBriefingDate}
+            </span>
+          {/if}
+          <span
+            class={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border tracking-wide uppercase ${normalizedStance.badgeClass}`}
+          >
+            {$t(normalizedStance.key)}
+          </span>
+        </div>
       </div>
 
-      <span class={`text-[10px] font-extrabold px-2.5 py-1 rounded-full border tracking-wide uppercase ${marketSummary.badgeColor}`}>
-        {marketSummary.badge}
-      </span>
-    </div>
-
-    <!-- 3 Core Points -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
-      {#each marketSummary.points as point, idx}
-        <div class="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-1.5">
-          <div class="flex items-center gap-1.5 text-[10px] text-purple-400 font-bold uppercase font-mono">
-            <span>Poin Utama {idx + 1}</span>
-          </div>
-          <p class="text-xs text-slate-200 leading-relaxed">
-            {point}
-          </p>
-        </div>
-      {/each}
-    </div>
-
-    <div class="text-[10px] text-slate-500 font-mono pt-1">
-      {marketSummary.sourceHint}
-    </div>
-  </div>
-
-  <!-- 2. HOT NEWS CARDS GRID (BOTTOM FEED) -->
-  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-    {#each (newsItems.length > 0 ? newsItems : sampleNews) as item}
-      <div class="p-4 rounded-xl bg-slate-900/60 hover:bg-slate-900/90 border border-slate-800 hover:border-purple-500/50 transition-all duration-200 flex flex-col justify-between space-y-3 group">
-        <div class="space-y-2">
-          <div class="flex items-center justify-between gap-2 text-[10px] text-slate-400 font-mono">
-            <span class="px-2 py-0.5 rounded bg-slate-800 text-purple-300 font-bold border border-slate-700">
-              {item.source || "Bursa Feed"}
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+        {#each activeBriefingPoints as point, idx}
+          <div
+            class="flex items-start gap-2.5 bg-slate-950/40 p-3 rounded-xl border border-slate-800/60"
+          >
+            <span
+              class="flex items-center justify-center w-5 h-5 rounded-md bg-[#E1242E]/20 text-[#E1242E] font-bold text-[10px] shrink-0 mt-0.5"
+            >
+              {idx + 1}
             </span>
-            <div class="flex items-center gap-2 text-slate-500">
-              {#if item.date}
-                <span class="text-slate-400">{item.date}</span>
-                <span>•</span>
-              {/if}
-              <span class="flex items-center gap-1">
-                <Clock size={11} />
-                <span>{item.time || "Baru saja"}</span>
+            <span class="text-xs text-slate-300 leading-relaxed">{point}</span>
+          </div>
+        {/each}
+      </div>
+
+      <!-- Tactical Market Recommendation Bar -->
+      <div
+        class="mt-3 p-3 rounded-xl bg-slate-950/60 border border-slate-800/80 flex items-start sm:items-center gap-2.5 text-xs text-slate-200"
+      >
+        <span class="text-base shrink-0 leading-none">🎯</span>
+        <div class="leading-relaxed font-sans">
+          <span class="font-bold text-amber-300 mr-1.5 font-outfit">
+            {$t("news.market_recommendation.label")}:
+          </span>
+          <span class="text-slate-200">{activeMarketRecommendation}</span>
+        </div>
+      </div>
+
+      <div
+        class="mt-4 pt-3 border-t border-slate-800/80 text-[10px] text-slate-500 flex flex-wrap items-center justify-between gap-2 font-mono"
+      >
+        <span>{$t("news.sources_verified")} {effectiveSources.join(", ")}</span>
+        <span class="text-emerald-400 font-semibold">{$t("news.verified_badge")}</span>
+      </div>
+    </div>
+
+    <!-- Bottom Section: 1-Column Vertical News Stack -->
+    <div class="w-full flex flex-col space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 px-1 mb-1">
+        <div class="flex items-center gap-2">
+          <Newspaper size={16} class="text-purple-400" />
+          <h3 class="font-outfit font-bold text-sm text-white">
+            {$t("news.top_stories")}
+          </h3>
+        </div>
+
+        <div class="flex items-center gap-3 flex-wrap">
+          <span class="text-[11px] text-slate-500 font-mono hidden sm:inline">
+            {effectiveSources.slice(0, 5).join(" • ")}
+          </span>
+          <a
+            href="/news"
+            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-500/15 hover:bg-purple-500/30 text-purple-300 hover:text-white border border-purple-500/30 text-[11px] font-semibold transition-all"
+          >
+            <span>{$t("news.news_center")}</span>
+            <ArrowUpRight size={12} />
+          </a>
+        </div>
+      </div>
+
+      {#if isLoading && newsItems.length === 0}
+        <div class="grid grid-cols-1 gap-3">
+          {#each Array(3) as _}
+            <div
+              class="bg-slate-900/50 border border-slate-800 rounded-xl p-3.5 animate-pulse h-20"
+            ></div>
+          {/each}
+        </div>
+      {:else}
+        <div class="grid grid-cols-1 gap-3">
+          {#each displayedNews as item}
+            <div
+              class="bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-purple-500/40 rounded-xl p-3.5 transition-all duration-200 group flex items-start justify-between gap-3 shadow-md"
+            >
+              <div class="flex-1 min-w-0">
+                <div
+                  class="flex items-center gap-2 text-[10px] text-slate-400 font-mono mb-1.5 flex-wrap"
+                >
+                  {#if item.url || item.source_url}
+                    <a
+                      href={item.url || item.source_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-500/15 hover:bg-purple-500/30 text-purple-300 hover:text-white border border-purple-500/30 hover:border-purple-400/60 font-bold uppercase tracking-wider transition-all cursor-pointer"
+                      title={$t("news.publisher_article")}
+                    >
+                      <span
+                        >{item.source_name || item.source || $t("news.bursa_feed")}</span
+                      >
+                      <ArrowUpRight
+                        size={11}
+                        class="text-purple-400 group-hover:text-purple-200"
+                      />
+                    </a>
+                  {:else}
+                    <span
+                      class="px-2 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 font-bold uppercase tracking-wider"
+                    >
+                      {item.source_name || item.source || $t("news.bursa_feed")}
+                    </span>
+                  {/if}
+
+                  {#if item.date}
+                    <span>•</span>
+                    <span
+                      class="flex items-center gap-1 text-slate-300 font-mono"
+                    >
+                      <CalendarBlank size={11} class="text-purple-400" />
+                      <span>{item.date}</span>
+                    </span>
+                  {/if}
+
+                  <span>•</span>
+                  <span class="flex items-center gap-1">
+                    <Clock size={11} />
+                    <span>{item.time || $t("news.time_just_now")}</span>
+                  </span>
+
+                  {#if item.category}
+                    <span>•</span>
+                    <span class="text-slate-400">{item.category}</span>
+                  {/if}
+                </div>
+
+                {#if item.url || item.source_url}
+                  <a
+                    href={item.url || item.source_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="group/link inline-flex items-start gap-1.5 text-xs md:text-sm font-semibold text-slate-200 hover:text-purple-300 leading-snug transition-colors cursor-pointer"
+                  >
+                    <span>{item.title}</span>
+                    <ArrowUpRight
+                      size={13}
+                      class="shrink-0 text-slate-500 group-hover/link:text-purple-400 transition-colors mt-0.5"
+                    />
+                  </a>
+                {:else}
+                  <h4
+                    class="text-xs md:text-sm font-semibold text-slate-200 group-hover:text-white leading-snug"
+                  >
+                    {item.title}
+                  </h4>
+                {/if}
+
+                <!-- Efek ke Saham Langsung (Stock Effect Quote) -->
+                {#if item.stock_effect}
+                  <div
+                    class="mt-2 text-xs text-slate-300 leading-relaxed bg-slate-950/50 p-2.5 rounded-lg border border-slate-800/80"
+                  >
+                    <span class="text-emerald-400 font-medium">{$t("news.stock_effect")}</span
+                    >
+                    {item.stock_effect}
+                  </div>
+                {/if}
+
+                <!-- Beneficiary Tickers & Affected Sectors -->
+                {#if (item.beneficiary_tickers && item.beneficiary_tickers.length > 0) || (item.affected_sectors && item.affected_sectors.length > 0)}
+                  <div class="mt-2 flex items-center gap-2 flex-wrap">
+                    {#if item.beneficiary_tickers && item.beneficiary_tickers.length > 0}
+                      <span
+                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300"
+                      >
+                        <span>{$t("news.beneficiary")}</span>
+                        <span class="font-mono"
+                          >{item.beneficiary_tickers
+                            .slice(0, 3)
+                            .map((t) => `$${t.replace(/^\$/, "")}`)
+                            .join(", ")}</span
+                        >
+                      </span>
+                    {/if}
+                    {#if item.affected_sectors && item.affected_sectors.length > 0}
+                      <span
+                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-800/60 border border-slate-700/60 text-[10px] text-slate-400"
+                      >
+                        <span>{$t("news.sector")} {item.affected_sectors.join(", ")}</span>
+                      </span>
+                    {/if}
+                  </div>
+                {/if}
+              </div>
+
+              <!-- 3-Tier Impact Badge -->
+              <span
+                class={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded border uppercase tracking-wider ${getImpactBadgeClass(item.impact)}`}
+              >
+                {formatImpact(item.impact)}
               </span>
             </div>
-          </div>
-
-          <h4 class="text-xs md:text-sm font-semibold text-white group-hover:text-purple-300 transition-colors line-clamp-2">
-            {item.title}
-          </h4>
+          {/each}
         </div>
+      {/if}
 
-        <div class="pt-2.5 border-t border-slate-800/60 flex items-center justify-between text-[11px]">
-          <span class="text-slate-400 flex items-center gap-1">
-            <Tag size={12} class="text-purple-400" />
-            <span>{item.category || "Pasar Modal"}</span>
-          </span>
-
-          <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-bold uppercase">
-            {item.impact || "Tinggi"}
-          </span>
+      <!-- Lihat Selengkapnya Expander (3 -> up to 20 items) -->
+      {#if activeNews.length > 3}
+        <div class="flex justify-center pt-2">
+          <button
+            type="button"
+            on:click={() => (showAllNews = !showAllNews)}
+            class="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 hover:border-purple-500/40 text-xs font-medium text-slate-300 hover:text-white transition-all cursor-pointer shadow-sm"
+          >
+            {#if showAllNews}
+              <CaretUp size={14} class="text-purple-400" />
+              <span>{$t("news.show_less")}</span>
+            {:else}
+              <CaretDown size={14} class="text-purple-400" />
+              <span>{$t("news.show_more")}</span>
+            {/if}
+          </button>
         </div>
-      </div>
-    {/each}
+      {/if}
+    </div>
   </div>
 </section>
-

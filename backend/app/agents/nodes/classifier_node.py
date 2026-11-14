@@ -156,8 +156,9 @@ def _fallback_keyword_classify(ticker: str, title: str, text: str, is_us: bool =
         else:
             nature = "OWNER_MOVE"
 
+        cat = "SMART_MONEY_MOVE" if is_us else "KONGLO_MOVE"
         return EventClassificationResult(
-            category="SMART_MONEY_MOVE",
+            category=cat,
             event_nature=nature,
             confidence_score=0.90,
             reasoning="Keyword-based detection of Top 200 Konglomerat / Smart Money accumulation.",
@@ -239,7 +240,9 @@ async def classifier_node(state: AgentState) -> dict:
         result: EventClassificationResult = await llm.ainvoke(prompt_messages)
         LLMCircuitBreaker.record_success()
         category = result.category
-        if category == "KONGLO_MOVE":
+        if not is_us and category == "SMART_MONEY_MOVE":
+            category = "KONGLO_MOVE"
+        elif is_us and category == "KONGLO_MOVE":
             category = "SMART_MONEY_MOVE"
         event_nature = getattr(result, "event_nature", "ROUTINE_NOISE")
 

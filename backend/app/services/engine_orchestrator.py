@@ -25,11 +25,13 @@ CARA MENGGANTI DEFAULT ENGINE:
 """
 
 import asyncio
+import json
 import time
 from typing import Any, Dict, List, Literal, Optional
 from datetime import datetime, timezone
 
 from app.config import get_settings
+from app.utils.redis import get_redis_client
 from app.schemas.hermes_schema import (
     HermesForensicResponse,
     HermesXAUAnalysisResponse,
@@ -92,7 +94,21 @@ class EngineOrchestrator:
         """
         effective_engine = self.resolve_engine(engine)
         ticker_clean = ticker.strip().upper()
+        market_clean = market.strip().lower()
         start_time = time.perf_counter()
+        redis_key = f"cache:forensics:{market_clean}:{ticker_clean}:{effective_engine}"
+
+        try:
+            redis = await get_redis_client()
+            if redis:
+                cached_json = await redis.get(redis_key)
+                if cached_json:
+                    cached_obj = json.loads(cached_json)
+                    if isinstance(cached_obj, dict) and cached_obj.get("forensic_report"):
+                        cached_obj["latency_seconds"] = round(time.perf_counter() - start_time, 3)
+                        return HermesForensicResponse(**cached_obj)
+        except Exception as rc_err:
+            logger.debug(f"[execute_emiten_forensics] Redis read skipped for {redis_key}: {rc_err}")
 
         logger.info(
             f"Orchestrating emiten forensics for {ticker_clean} ({market.upper()}) | engine={effective_engine}"
@@ -103,7 +119,7 @@ class EngineOrchestrator:
         # ---------------------------------------------------------------------
         if effective_engine == "hermes":
             dossier_text: Optional[str] = None
-            if market.lower() == "idx":
+            if market_clean == "idx":
                 # Injeksi dossier resmi BEI (Ground Truth Entity & Beneficial Ownership)
                 try:
                     from app.services.ihsg_service import IHSGDossierService
@@ -133,11 +149,18 @@ class EngineOrchestrator:
                 except Exception as e:
                     logger.warning(f"Failed to fetch US stock profile for {ticker_clean}: {e}")
 
-            return await self.hermes_svc.analyze_emiten_forensics(
+            hermes_resp = await self.hermes_svc.analyze_emiten_forensics(
                 ticker=ticker_clean,
                 market=market,
                 context=dossier_text,
             )
+            try:
+                redis = await get_redis_client()
+                if redis and hermes_resp.forensic_report:
+                    await redis.set(redis_key, hermes_resp.model_dump_json(), ex=1800)
+            except Exception as rw_err:
+                logger.debug(f"[execute_emiten_forensics] Redis write skipped for {redis_key}: {rw_err}")
+            return hermes_resp
 
         # ---------------------------------------------------------------------
         # STRATEGI 2: LANGGRAPH / LLMFACTORY — FAST QUANTITATIVE FORENSICS
@@ -220,15 +243,22 @@ class EngineOrchestrator:
             )
 
         duration = round(time.perf_counter() - start_time, 2)
-        return HermesForensicResponse(
+        lg_resp = HermesForensicResponse(
             success=True,
             ticker=ticker_clean,
-            market=market.lower(),
+            market=market_clean,
             forensic_report=report,
             latency_seconds=duration,
             engine="langgraph",
             model="langgraph-deterministic",
         )
+        try:
+            redis = await get_redis_client()
+            if redis and lg_resp.forensic_report:
+                await redis.set(redis_key, lg_resp.model_dump_json(), ex=300)
+        except Exception as rw_err:
+            logger.debug(f"[execute_emiten_forensics] Redis write skipped for {redis_key}: {rw_err}")
+        return lg_resp
 
     # =========================================================================
     # 2. 🟡 FORENSIK MAKRO XAU/USD (EMAS)

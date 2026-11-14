@@ -1,7 +1,9 @@
+import time
 from typing import Any
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Request, status
 from app.agents.chat import ChatAgentService
 from app.schemas.fundamental_schema import PersonaChatRequest, PersonaChatResponse
+from app.services.rag_knowledge_service import RAGKnowledgeService
 from app.utils.logger import get_logger
 
 logger = get_logger("routers.chat")
@@ -24,24 +26,38 @@ chat_service = ChatAgentService()
 )
 async def chat_endpoint(
     request: PersonaChatRequest,
+    raw_req: Request,
     engine: str | None = None,
 ):
     """
     Clean HTTP Transport Boundary:
-    Delegates multi-persona orchestration (AUTO_HERMES, Warren Buffett, Peter Lynch, Jerome Powell,
-    The Fed, 30Y Veteran Trader, SMC Expert, Customer Service) and RAG context injection
+    Delegates multi-persona orchestration and RAG context injection
     to ChatAgentService.
-
-    Dual-Engine Support:
-    Allows passing ?engine=hermes or ?engine=langgraph via query string or 'engine' in JSON body.
+    Captures client IP, latency, and logs structured telemetry to terminal.
     """
+    start_time = time.perf_counter()
+    client_ip = (
+        raw_req.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        or getattr(raw_req.client, "host", "unknown")
+    )
+
     if engine and hasattr(request, "engine"):
         clean_eng = engine.strip().lower()
         if clean_eng in ("hermes", "langgraph", "auto"):
             request.engine = clean_eng  # type: ignore
 
-    logger.info(f"Incoming chat request for persona '{request.persona}' | engine={request.engine}")
-    return await chat_service.handle_chat_request(request)
+    logger.info(
+        f"🌐 [CLIENT IP ACCESS] IP: {client_ip} | Endpoint: {raw_req.url.path} | "
+        f"Persona: {request.persona} | MsgLen: {len(request.message or '')} chars"
+    )
+
+    response = await chat_service.handle_chat_request(request)
+    duration = round(time.perf_counter() - start_time, 2)
+    logger.info(
+        f"🏁 [CLIENT IP COMPLETE] IP: {client_ip} | Total Latency: {duration}s | "
+        f"Status: OK | ReplyLen: {len(response.reply or '')} chars"
+    )
+    return response
 
 
 @router.get(
@@ -54,4 +70,17 @@ async def get_available_personas():
     Returns available AI expert personas, philosophies, and sample inquiries.
     """
     return chat_service.get_available_personas()
+
+
+@router.get(
+    "/ai/rag/status",
+    summary="Get status and document count of the Qdrant Vector Database RAG Knowledge Base",
+    status_code=status.HTTP_200_OK,
+)
+async def get_rag_status():
+    """
+    Returns the real-time operational status, storage path, embedding model,
+    and indexed document count of the Qdrant Vector Database RAG Knowledge Base.
+    """
+    return RAGKnowledgeService.get_status()
 

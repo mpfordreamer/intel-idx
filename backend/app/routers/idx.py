@@ -239,11 +239,20 @@ async def get_idx_stock_insider(ticker: str):
     summary="Get real-time IDX corporate actions & domestic market news feed",
     status_code=status.HTTP_200_OK,
 )
-async def get_idx_news():
+async def get_idx_news(
+    limit: int = Query(default=20, ge=1, le=20, description="Max news items to return (capped at 20)"),
+    include_briefing: bool = Query(default=True, description="Whether to include daily AI macro/commodity/politic briefing"),
+    force_refresh: bool = Query(default=False, description="Force re-generation of news & briefing cache"),
+):
     """
-    Returns real-time BEI corporate action disclosure and domestic market news headlines.
+    Returns real-time BEI corporate action disclosure and domestic market news headlines
+    filtered by Macro, Commodities, and Speculative Politics with dual-tier AI briefing.
     """
-    return await idx_stock_service.get_news()
+    return await idx_stock_service.get_news(
+        limit=limit,
+        include_briefing=include_briefing,
+        force_refresh=force_refresh,
+    )
 
 
 # =====================================================================

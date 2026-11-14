@@ -6,7 +6,7 @@ Employs atomic ACID upsert (ON CONFLICT DO UPDATE) for sub-2ms write operations.
 
 from typing import Any, List, Optional
 from datetime import datetime, timezone
-from sqlalchemy import select, or_, func
+from sqlalchemy import select, or_, func, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +15,29 @@ from app.repositories.base_repository import BaseRepository
 from app.utils.logger import get_logger
 
 logger = get_logger("repositories.realtime_quote")
+
+# ---------------------------------------------------------------------------
+# DDL Auto-Migration: Ensure custom_metrics JSONB column exists.
+# Executed once at startup to recover from PostgreSQL column-missing errors.
+# Using IF NOT EXISTS guarantees idempotency — safe to run on every boot.
+# ---------------------------------------------------------------------------
+_DDL_CUSTOM_METRICS = text(
+    "ALTER TABLE realtime_market_quotes ADD COLUMN IF NOT EXISTS custom_metrics JSONB;"
+)
+
+
+async def run_startup_migrations(session: AsyncSession) -> None:
+    """
+    Executes lightweight DDL migrations required to keep the schema
+    consistent with model additions without full Alembic revision.
+    Called once from application lifespan startup.
+    """
+    try:
+        await session.execute(_DDL_CUSTOM_METRICS)
+        await session.commit()
+        logger.info("DDL migration applied: realtime_market_quotes.custom_metrics JSONB OK.")
+    except Exception as exc:
+        logger.warning(f"DDL migration skipped or already applied: {exc}")
 
 
 class RealtimeQuoteRepository(BaseRepository[RealtimeMarketQuote]):

@@ -142,15 +142,38 @@ class MarketDataService:
                                     chart_meta = result[0].get("meta", {})
                                     timestamps = result[0].get("timestamp", [])
                                     indicators = result[0].get("indicators", {}).get("quote", [{}])[0]
+                                    opens = indicators.get("open", [])
+                                    highs = indicators.get("high", [])
+                                    lows = indicators.get("low", [])
                                     closes = indicators.get("close", [])
+                                    volumes = indicators.get("volume", [])
 
-                                    # Filter out nulls
+                                    # Filter out nulls and construct OHLCV candles
                                     clean_points = []
                                     clean_ts = []
-                                    for t, c in zip(timestamps, closes):
-                                        if c is not None:
-                                            clean_points.append(round(float(c), 2))
+                                    clean_candles = []
+                                    for idx, t in enumerate(timestamps):
+                                        c = closes[idx] if idx < len(closes) else None
+                                        if c is not None and float(c) > 0:
+                                            c_val = round(float(c), 2)
+                                            o_val = round(float(opens[idx]), 2) if idx < len(opens) and opens[idx] is not None else c_val
+                                            h_val = round(float(highs[idx]), 2) if idx < len(highs) and highs[idx] is not None else max(o_val, c_val)
+                                            l_val = round(float(lows[idx]), 2) if idx < len(lows) and lows[idx] is not None else min(o_val, c_val)
+                                            v_val = float(volumes[idx]) if idx < len(volumes) and volumes[idx] is not None else 0.0
+
+                                            h_val = max(h_val, o_val, c_val)
+                                            l_val = min(l_val, o_val, c_val)
+
+                                            clean_points.append(c_val)
                                             clean_ts.append(int(t))
+                                            clean_candles.append({
+                                                "time": int(t),
+                                                "open": o_val,
+                                                "high": h_val,
+                                                "low": l_val,
+                                                "close": c_val,
+                                                "volume": v_val,
+                                            })
 
                                     if len(clean_points) >= 5:
                                         last_val = clean_points[-1]
@@ -176,9 +199,10 @@ class MarketDataService:
                                             "timeframe": tf,
                                             "points": clean_points,
                                             "timestamps": clean_ts,
+                                            "candles": clean_candles,
                                             "current_price": clean_points[-1],
-                                            "min_val": min(clean_points),
-                                            "max_val": max(clean_points),
+                                            "min_val": min([c["low"] for c in clean_candles]) if clean_candles else min(clean_points),
+                                            "max_val": max([c["high"] for c in clean_candles]) if clean_candles else max(clean_points),
                                             "currency": chart_meta.get("currency", "IDR" if sym == "IHSG" else "USD"),
                                             "source": "yahoo_finance_v8",
                                         }
@@ -229,14 +253,28 @@ class MarketDataService:
                     if isinstance(data, list) and len(data) >= 5:
                         clean_points: List[float] = []
                         clean_ts: List[int] = []
+                        clean_candles: List[Dict[str, Any]] = []
 
                         for kline in data:
                             # Kline structure: [open_time, open, high, low, close, volume, close_time, ...]
-                            if len(kline) >= 5 and kline[4] is not None:
-                                close_val = round(float(kline[4]), 2)
+                            if len(kline) >= 6 and kline[4] is not None:
                                 open_ts = int(kline[0]) // 1000  # Convert ms to sec
-                                clean_points.append(close_val)
+                                o_val = round(float(kline[1]), 2)
+                                h_val = round(float(kline[2]), 2)
+                                l_val = round(float(kline[3]), 2)
+                                c_val = round(float(kline[4]), 2)
+                                v_val = float(kline[5])
+
+                                clean_points.append(c_val)
                                 clean_ts.append(open_ts)
+                                clean_candles.append({
+                                    "time": open_ts,
+                                    "open": o_val,
+                                    "high": h_val,
+                                    "low": l_val,
+                                    "close": c_val,
+                                    "volume": v_val,
+                                })
 
                         if len(clean_points) >= 5:
                             return {
@@ -245,9 +283,10 @@ class MarketDataService:
                                 "timeframe": timeframe,
                                 "points": clean_points,
                                 "timestamps": clean_ts,
+                                "candles": clean_candles,
                                 "current_price": clean_points[-1],
-                                "min_val": min(clean_points),
-                                "max_val": max(clean_points),
+                                "min_val": min([c["low"] for c in clean_candles]) if clean_candles else min(clean_points),
+                                "max_val": max([c["high"] for c in clean_candles]) if clean_candles else max(clean_points),
                                 "currency": "USD",
                                 "source": f"binance_klines_{binance_symbol.lower()}",
                             }
@@ -285,14 +324,9 @@ class MarketDataService:
 
         pts_count = TIMEFRAME_CONFIG.get(timeframe, {}).get("expected_points", 40)
         points = []
+        candles = []
         curr = base * 0.99
 
-        for _ in range(pts_count):
-            drift = random.uniform(-0.008, 0.009)
-            curr = round(curr * (1 + drift), 2)
-            points.append(curr)
-
-        points[-1] = base
         now_ts = int(time.time())
         step_seconds = {
             "1D": 300,        # 5m
@@ -300,10 +334,37 @@ class MarketDataService:
             "1M": 86400,      # 1d
             "YTD": 86400,     # 1d
             "1Y": 604800,     # 1w
-            "3Y": 1814400,    # 3w
+            "3Y": 604800,     # 1w
             "5Y": 2592000,    # 1mo
         }.get(timeframe, 300)
         ts = [now_ts - (pts_count - i) * step_seconds for i in range(pts_count)]
+
+        for i in range(pts_count):
+            drift = random.uniform(-0.008, 0.009)
+            next_price = round(curr * (1 + drift), 2)
+            t_val = ts[i]
+            o_val = curr
+            c_val = next_price
+            wick_spread = abs(c_val - o_val) * random.uniform(0.2, 0.8)
+            h_val = round(max(o_val, c_val) + wick_spread, 2)
+            l_val = round(min(o_val, c_val) - wick_spread, 2)
+            v_val = round(random.uniform(500, 5000), 1)
+
+            points.append(c_val)
+            candles.append({
+                "time": t_val,
+                "open": o_val,
+                "high": h_val,
+                "low": l_val,
+                "close": c_val,
+                "volume": v_val,
+            })
+            curr = next_price
+
+        points[-1] = base
+        candles[-1]["close"] = base
+        candles[-1]["high"] = max(candles[-1]["high"], base)
+        candles[-1]["low"] = min(candles[-1]["low"], base)
 
         return {
             "status": "success",
@@ -311,9 +372,10 @@ class MarketDataService:
             "timeframe": timeframe,
             "points": points,
             "timestamps": ts,
+            "candles": candles,
             "current_price": base,
-            "min_val": min(points),
-            "max_val": max(points),
+            "min_val": min([c["low"] for c in candles]) if candles else min(points),
+            "max_val": max([c["high"] for c in candles]) if candles else max(points),
             "currency": "IDR" if ticker == "IHSG" else "USD",
             "source": "postgresql_ssot_fallback",
         }

@@ -11,6 +11,9 @@ import type {
   CommoditiesChartsResponse,
 } from "../models/stockGrid.types";
 
+const forensicMemoryCache = new Map<string, { data: any; expiresAt: number }>();
+const forensicInFlight = new Map<string, Promise<any>>();
+
 export const stockGridService = {
   /**
    * Browse multi-asset stocks grid feed (IDX, US S&P 500, Congress Trades, BTC, XAU)
@@ -30,6 +33,43 @@ export const stockGridService = {
     if (params?.limit) sp.append("limit", params.limit.toString());
 
     return apiFetch<StockBrowseResponse>(`/api/v1/macro/stocks/browse?${sp.toString()}`);
+  },
+
+  /**
+   * Stale-While-Revalidate: Retrieves cached stock grid results from clientCacheDB for instant 0ms render.
+   */
+  async getCachedStocks(
+    market = "idx",
+    page = 1,
+    q = ""
+  ): Promise<StockBrowseResponse | null> {
+    const key = `grid_${market}_p${page}_q${q ? encodeURIComponent(q.trim()) : "all"}`;
+    try {
+      const cached = await clientCacheDB.getNavbarCategoryCache<StockBrowseResponse>(market, key);
+      if (cached && !cached.isExpired && cached.data) {
+        return cached.data;
+      }
+    } catch {
+      // Non-blocking fallback
+    }
+    return null;
+  },
+
+  /**
+   * Saves stock grid results to clientCacheDB for SWR replay (30m TTL).
+   */
+  async saveCachedStocks(
+    market = "idx",
+    page = 1,
+    q = "",
+    data: StockBrowseResponse
+  ): Promise<void> {
+    const key = `grid_${market}_p${page}_q${q ? encodeURIComponent(q.trim()) : "all"}`;
+    try {
+      await clientCacheDB.saveNavbarCategoryCache(market, key, data, 30 * 60 * 1000);
+    } catch {
+      // Non-blocking fallback
+    }
   },
 
   /**
@@ -104,15 +144,55 @@ export const stockGridService = {
 
   /**
    * Dual-engine forensics execution (Hermes Cognitive or LangGraph Quantitative)
+   * Uses in-memory cache, IndexedDB (30m TTL), and in-flight deduplication for instant modal opens.
    */
   async getForensicDossier(
     ticker: string,
     market: "idx" | "us" = "us",
-    engine: "hermes" | "langgraph" = "hermes"
+    engine: "hermes" | "langgraph" = "hermes",
+    signal?: AbortSignal
   ): Promise<any> {
     const clean = ticker.toUpperCase().replace("$", "").trim();
+    const cacheKey = `forensic_${market}_${clean}_${engine}`;
+    const now = Date.now();
+    const ttlMs = 30 * 60 * 1000;
+
+    // 1. Synchronous in-memory cache check (0ms)
+    const memHit = forensicMemoryCache.get(cacheKey);
+    if (memHit && memHit.expiresAt > now) {
+      return memHit.data;
+    }
+
+    // 2. IndexedDB persistent cache check
+    try {
+      const cached = await clientCacheDB.getNavbarCategoryCache<any>(market, cacheKey);
+      if (cached && !cached.isExpired && cached.data) {
+        forensicMemoryCache.set(cacheKey, { data: cached.data, expiresAt: now + ttlMs });
+        return cached.data;
+      }
+    } catch {
+      // Non-blocking IndexedDB fallback
+    }
+
+    // 3. In-flight promise deduplication
     const endpoint = `/api/v1/${market}/stocks/${clean}/forensics?engine=${engine}`;
-    return apiFetch<any>(endpoint);
+    let pending = forensicInFlight.get(cacheKey);
+    if (!pending) {
+      pending = apiFetch<any>(endpoint, signal ? { signal } : {})
+        .then((res) => {
+          if (res && res.forensic_report) {
+            forensicMemoryCache.set(cacheKey, { data: res, expiresAt: Date.now() + ttlMs });
+            clientCacheDB.saveNavbarCategoryCache(market, cacheKey, res, ttlMs).catch(() => {});
+          }
+          return res;
+        })
+        .finally(() => {
+          forensicInFlight.delete(cacheKey);
+        });
+      forensicInFlight.set(cacheKey, pending);
+    }
+
+    return pending;
   },
 
   /**
@@ -248,11 +328,16 @@ export const stockGridService = {
           cached?.source === "postgresql_ssot_fallback" &&
           Date.now() - (cached.cached_at || 0) > 30000;
 
+        // Invalidate legacy cached series missing candlestick OHLCV data
+        const hasValidCandles =
+          Array.isArray(cached?.candles) && cached.candles.length > 0;
+
         if (
           cached &&
           !isCorruptIhsg &&
           !isStuckPoints &&
           !isOldFallback &&
+          hasValidCandles &&
           Date.now() - cached.cached_at < ttlMs &&
           cached.points?.length > 0
         ) {
@@ -282,6 +367,13 @@ export const stockGridService = {
   async getCommoditiesCharts(timeframe: string = "1D"): Promise<CommoditiesChartsResponse> {
     const tf = timeframe.toUpperCase();
     return apiFetch<CommoditiesChartsResponse>(`/api/v1/macro/commodities/charts?timeframe=${tf}`);
+  },
+
+  /**
+   * Get Hermes AI-recommended and curated IDX stocks with cognitive thinking and 3 pillars
+   */
+  async getAIRecommendedStocks(): Promise<any> {
+    return apiFetch<any>("/api/v1/macro/stocks/ai-recommended");
   },
 };
 

@@ -18,6 +18,61 @@ import time
 
 logger = get_logger("scrapers.base")
 
+# =========================================================================
+# ANTI 'SELL THE NEWS' RETAIL BROKER CALL FILTER
+# Discards sensational retail broker calls and daily watchlists before caching
+# =========================================================================
+_RETAIL_BROKER_NOISE_PATTERNS = (
+    "simak analisa",
+    "perhatikan saham",
+    "cek analisa",
+    "rekomendasi saham",
+    "menu saham",
+    "ide trading",
+    "saham pilihan sekuritas",
+    "saham potensi cuan",
+    "saham berpeluang cuan",
+    "rekomendasi teknikal",
+    "analisa teknikal",
+    "analisis teknikal",
+    "saham layak cermati",
+    "saham untuk trading",
+    "saham pilihan hari ini",
+    "rekomendasi broker",
+    "menu trading",
+    "pilihan saham hari ini",
+    "cermati saham pilihan",
+    "pantau saham",
+    "koleksi saham ini",
+    "saham potensial cuan",
+    "rekomendasi analis",
+    "saham jagoan sekuritas",
+    "saham-saham pilihan sekuritas",
+    "ide trading harian",
+    "rekomendasi beli sekuritas",
+    "rekomendasi beli analis",
+    "saham pilihan analis",
+    "saham potensial profit",
+    "cermati saham-saham ini",
+    "saham pilihan:",
+    "menu saham hari ini",
+    "rekomendasi saham hari ini",
+    "saham yang patut dicermati",
+    "daftar saham pilihan",
+    "saham pilihan bursa",
+)
+
+
+def is_retail_broker_noise(title: str) -> bool:
+    """
+    Evaluates whether an article title is a retail broker call noise pattern.
+    Returns True if title should be skipped/dropped before caching or cognitive analysis.
+    """
+    if not title:
+        return False
+    t_clean = title.lower().strip()
+    return any(pat in t_clean for pat in _RETAIL_BROKER_NOISE_PATTERNS)
+
 
 class CircuitBreaker:
     """
@@ -85,8 +140,14 @@ class BaseScraper(ABC):
     def save_to_cache(self, documents: list[ScrapedRawDocument], category: str | None = None):
         """
         Saves scraped documents to a JSON Lines history file under target category.
+        Filters out retail broker calls to prevent cache pollution.
         """
         if not documents:
+            return
+
+        # Skip retail broker calls before caching
+        clean_docs = [doc for doc in documents if not is_retail_broker_noise(doc.title)]
+        if not clean_docs:
             return
 
         cat = (category.lower().strip() if category else self.category)
@@ -96,7 +157,7 @@ class BaseScraper(ABC):
         file_path = target_dir / f"{self.source_name.lower()}_history.jsonl"
 
         with open(file_path, "a", encoding="utf-8") as f:
-            for doc in documents:
+            for doc in clean_docs:
                 doc_dict = doc.model_dump(mode="json")
                 f.write(json.dumps(doc_dict, ensure_ascii=False) + "\n")
 
@@ -220,6 +281,9 @@ class BaseRSSScraper(BaseScraper):
         documents: list[ScrapedRawDocument] = []
         for entry in getattr(feed, "entries", [])[:max_items]:
             title = getattr(entry, "title", "").strip()
+            if is_retail_broker_noise(title):
+                logger.debug(f"Skipping retail broker call noise in feed: {title}")
+                continue
             link = getattr(entry, "link", "")
             summary_html = getattr(entry, "summary", "")
             summary = BeautifulSoup(summary_html, "html.parser").get_text().strip()

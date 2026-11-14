@@ -22,9 +22,9 @@ class EventClassificationResult(BaseModel):
     Output schema for ClassifierNode LLM decision.
     Strictly categorizes into BACKDOOR_LISTING, SMART_MONEY_MOVE, or IRRELEVANT.
     """
-    category: Literal["BACKDOOR_LISTING", "SMART_MONEY_MOVE", "SURPRISE_FUNDAMENTAL", "BIG_CONTRACT", "IRRELEVANT"] = Field(
+    category: Literal["BACKDOOR_LISTING", "KONGLO_MOVE", "SMART_MONEY_MOVE", "SURPRISE_FUNDAMENTAL", "BIG_CONTRACT", "IRRELEVANT"] = Field(
         ...,
-        description="Must be BACKDOOR_LISTING, SMART_MONEY_MOVE, SURPRISE_FUNDAMENTAL, BIG_CONTRACT, or IRRELEVANT",
+        description="Must be BACKDOOR_LISTING, KONGLO_MOVE, SMART_MONEY_MOVE, SURPRISE_FUNDAMENTAL, BIG_CONTRACT, or IRRELEVANT",
     )
     event_nature: Literal[
         "REAL_CORPORATE_ACTION",

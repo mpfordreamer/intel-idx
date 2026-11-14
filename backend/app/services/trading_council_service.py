@@ -646,7 +646,7 @@ class TradingCouncilService:
         impact_min: Optional[int] = None,
         category: Optional[str] = None,
         query: Optional[str] = None,
-        limit: int = 60,
+        limit: int = 300,
     ) -> EconomicCalendarResponse:
         """
         Retrieves filtered economic calendar events with week strip navigator.
@@ -689,7 +689,7 @@ class TradingCouncilService:
             filtered.append(ev)
 
         if not date_exact and not date_from:
-            recent_cutoff = (datetime.utcnow() - timedelta(days=14)).strftime("%Y-%m-%d")
+            recent_cutoff = (datetime.utcnow() - timedelta(days=2)).strftime("%Y-%m-%d")
             filtered = [e for e in filtered if e.get("date", "") >= recent_cutoff]
 
         # Sort chronologically by date and time
@@ -764,6 +764,31 @@ class TradingCouncilService:
                 "query": query,
             },
         )
+
+    async def get_upcoming_high_impact_events(self, limit: int = 7) -> List[Dict[str, Any]]:
+        """
+        Fast extractor for high and medium impact upcoming economic calendar events (Impact >= 2)
+        scheduled from today up to 14 days ahead.
+        Used to enrich Tanya AI context with accurate upcoming catalysts (FOMC, CPI, NFP, etc.).
+        """
+        if not self._cached_events:
+            await self._load_calendar_tiered_cache()
+
+        all_events = self._cached_events or []
+        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        cutoff_str = (datetime.now(timezone.utc) + timedelta(days=14)).strftime("%Y-%m-%d")
+
+        upcoming = []
+        for ev in all_events:
+            ev_date = ev.get("date", "")
+            if today_str <= ev_date <= cutoff_str:
+                impact = ev.get("impact", 1)
+                if impact >= 2:  # High or Medium impact
+                    upcoming.append(ev)
+
+        # Sort chronologically, then by impact descending
+        upcoming.sort(key=lambda x: (x.get("date", ""), -x.get("impact", 1), x.get("time", "")))
+        return upcoming[:limit]
 
     # =========================================================================
     # 3. 15 Specialist Arguments & Consensus Stance Engine

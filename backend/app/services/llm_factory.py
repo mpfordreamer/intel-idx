@@ -45,7 +45,7 @@ class LLMFactory:
                 "model": settings.GEMINI_MODEL or "gemini-3.8-flash",
                 "base_url": settings.GEMINI_BASE_URL or "https://generativelanguage.googleapis.com/v1beta/openai/",
                 "api_key": settings.GEMINI_API_KEY,
-                "timeout": 20.0,
+                "timeout": 12.0,
                 "max_tokens": 3000,
             },
             {
@@ -54,7 +54,7 @@ class LLMFactory:
                 "model": settings.GROQ_MODEL or "openai/gpt-oss-120b",
                 "base_url": settings.GROQ_BASE_URL or "https://api.groq.com/openai/v1",
                 "api_key": settings.GROQ_API_KEY,
-                "timeout": 20.0,
+                "timeout": 12.0,
                 "max_tokens": 3000,
             },
             {
@@ -63,7 +63,7 @@ class LLMFactory:
                 "model": settings.LOCAL_QWEN_MODEL or "qwen2.5:7b",
                 "base_url": settings.LOCAL_QWEN_URL or "http://11.20.2.201:11434/v1",
                 "api_key": settings.LOCAL_QWEN_API_KEY or "ollama",
-                "timeout": 30.0,
+                "timeout": 2.5,
                 "max_tokens": 2048,
             },
         ]

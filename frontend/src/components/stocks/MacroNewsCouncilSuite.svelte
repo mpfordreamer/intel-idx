@@ -5,7 +5,6 @@
     Sparkle,
     Clock,
     Tag,
-    Globe,
     ArrowsClockwise,
     CaretRight,
     CaretLeft,
@@ -259,11 +258,11 @@
         }
       }
 
-      // 3. Fetch Economic Calendar
+      // 3. Fetch Economic Calendar (Up to 300 events covering past 2 days and upcoming month)
       calendarLoading = true;
-      let res = await fetch("http://localhost:8045/api/v1/news/calendar?limit=100");
+      let res = await fetch("http://localhost:8045/api/v1/news/calendar?limit=300");
       if (!res.ok) {
-        res = await fetch("http://localhost:8045/api/v1/macro/calendar?limit=100");
+        res = await fetch("http://localhost:8045/api/v1/macro/calendar?limit=300");
       }
       if (res.ok) {
         const json = await res.json();
@@ -291,9 +290,9 @@
     if (calendarLoading) return;
     calendarLoading = true;
     try {
-      let res = await fetch("http://localhost:8045/api/v1/news/calendar?limit=100");
+      let res = await fetch("http://localhost:8045/api/v1/news/calendar?limit=300");
       if (!res.ok) {
-        res = await fetch("http://localhost:8045/api/v1/macro/calendar?limit=100");
+        res = await fetch("http://localhost:8045/api/v1/macro/calendar?limit=300");
       }
       if (res.ok) {
         const json = await res.json();
@@ -342,6 +341,7 @@
 <div class="w-full mt-8 pt-8 border-t border-slate-800/80 text-white font-inter">
   <!-- Suite Section Title -->
   <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+    <!-- [LEGACY COMMENTED — non-destruktif]
     <div>
       <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-purple-500/30 bg-purple-500/10 text-purple-300 text-xs font-semibold mb-2">
         <Globe size={14} class="text-purple-400" />
@@ -350,6 +350,11 @@
       <p class="text-xs md:text-sm text-slate-400">
         {$t("macro.suite.subtitle")}
       </p>
+    </div>
+    -->
+    <div class="flex items-center gap-2">
+      <Newspaper size={16} class="text-purple-400" />
+      <h3 class="font-outfit font-bold text-sm text-white">{$t("macro.suite.title")}</h3>
     </div>
 
     <div class="flex items-center gap-2 text-xs">
@@ -494,6 +499,19 @@
           </button>
         </div>
       {/if}
+    </div>
+  </div>
+
+  <!-- XAU Analysis Section Title -->
+  <div class="flex items-center justify-between mb-4 mt-6">
+    <div class="flex items-center gap-2.5">
+      <div class="w-2.5 h-6 bg-gradient-to-b from-amber-400 to-amber-600 rounded-full shadow-[0_0_8px_rgba(251,191,36,0.4)]"></div>
+      <h3 class="text-base md:text-lg font-bold font-outfit text-white tracking-tight flex items-center gap-2">
+        <span>{$t("macro.xau_analysis.title")}</span>
+      </h3>
+      <span class="px-2.5 py-0.5 text-[10px] md:text-[11px] font-extrabold rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono tracking-wider shadow-sm">
+        {$t("macro.xau_analysis.badge")}
+      </span>
     </div>
   </div>
 

@@ -8,6 +8,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import HTMLResponse
 from app.config import get_settings
+from app.schemas.waha_schema import WAHASendTextRequest
 from app.services.waha import WAHAClient
 from app.utils.logger import get_logger
 
@@ -236,5 +237,25 @@ async def get_waha_chats(session_id: Optional[str] = Query(default=None, descrip
         "total": len(chats),
         "data": chats,
     }
+
+
+@router.post(
+    "/send-text",
+    summary="Send outbound WhatsApp text message via WAHA",
+    status_code=status.HTTP_200_OK,
+)
+async def send_waha_text(request: WAHASendTextRequest):
+    """
+    Sends outbound WhatsApp message directly via WAHAClient.
+    Auto-normalizes group JID (120363* -> 120363*@g.us).
+    """
+    success = await waha_client.send_text(
+        chat_id=request.chatId,
+        text=request.text,
+        session_id=request.session if request.session != "default" else None,
+    )
+    if not success:
+        return {"success": False, "status": "failed", "detail": "WAHA dispatch rejected or session not WORKING"}
+    return {"success": True, "status": "sent", "chatId": request.chatId}
 
 

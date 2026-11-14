@@ -95,9 +95,16 @@ class Settings(BaseSettings):
     LOCAL_QWEN_URL: str = Field(default="http://11.20.2.201:11434/v1", description="Local Qwen API base URL")
     LOCAL_QWEN_API_KEY: str = Field(default="ollama", description="Local Qwen API key")
 
-    # Hermes Agent Gateway Configuration
+    # Hermes Agent Gateway Configuration (Dedicated External Container on port 8642)
+    HERMES_BASE_URL: str = Field(default="http://127.0.0.1:8642/v1", description="Hermes OpenAI-compatible base URL")
+    HERMES_CHAT_ENDPOINT: str = Field(default="http://127.0.0.1:8642/v1/chat/completions", description="Hermes chat completions endpoint")
+    HERMES_API_KEY: str = Field(default="hermes-secret-api-key-2026", description="API Key for Hermes authentication")
+    HERMES_MODEL: str = Field(default="hermes", description="Target Hermes Model name")
     HERMES_GATEWAY_URL: str = Field(default="http://localhost:8642", description="Nous Research Hermes Agent Gateway URL")
     HERMES_API_SERVER_KEY: str = Field(default="f94d87b491914d13fabbcfe8973fcbd8183268c82e647ef9b5767e7fc5679378", description="API server key for Hermes Agent Gateway")
+
+    # Qdrant Vector Database Configuration
+    QDRANT_URL: str = Field(default="http://qdrant:6333", description="Qdrant Vector Database REST URL")
 
     # Finnhub Financial API Configuration
     FINNHUB_API_KEY: str | None = Field(default=None, description="Finnhub Financial API Key for US market data")
@@ -119,7 +126,7 @@ class Settings(BaseSettings):
     WAHA_SESSION_ID: str = Field(default="default", description="WAHA WhatsApp session ID")
     WAHA_WEBHOOK_SECRET: str = Field(description="Webhook authentication secret")
     DEFAULT_WHATSAPP_PHONE: str = Field(default="6285128071646", description="Default WhatsApp phone number for direct alerts")
-    BROADCAST_CHAT_ID: str = Field(description="Target WhatsApp Group ID for alerts")
+    BROADCAST_CHAT_ID: str = Field(default="120363413148121187@g.us", description="Target WhatsApp Group ID for alerts")
     BROADCAST_CHAT_ID_SP500: str | None = Field(default="120363433329604841@g.us", description="Target WhatsApp Group ID for S&P 500 & Global alerts")
     BROADCAST_CHAT_ID_TERNAK_NEWS: str | None = Field(default="120363410893963015@g.us", description="Target WhatsApp Group ID for Global Macro & Ternak Saham News")
     BROADCAST_CHAT_ID_CRYPTO: str | None = Field(default=None, description="Dedicated Target WhatsApp Group ID for Crypto & WhaleAlpha alerts")
@@ -127,6 +134,27 @@ class Settings(BaseSettings):
     BROADCAST_CHAT_ID_COMMODITY: str | None = Field(default=None, description="Dedicated Target WhatsApp Group ID for Global Commodity alerts (separate from Ternak News)")
     BROADCAST_CHANNELS_CONFIG: str | None = Field(default=None, description="JSON string mapping categories to multi-target platforms (WhatsApp, Telegram, Discord)")
     ALWAYS_NOTIFY_WA: bool = Field(default=False, description="Send all events to WA regardless of category for testing")
+
+    @field_validator(
+        "BROADCAST_CHAT_ID",
+        "BROADCAST_CHAT_ID_SP500",
+        "BROADCAST_CHAT_ID_TERNAK_NEWS",
+        "BROADCAST_CHAT_ID_CRYPTO",
+        "BROADCAST_CHAT_ID_XAU",
+        "BROADCAST_CHAT_ID_COMMODITY",
+        mode="before",
+    )
+    @classmethod
+    def clean_chat_id(cls, v):
+        if isinstance(v, str):
+            v = v.split("#")[0].strip()
+            if not v:
+                return v
+            if "@" not in v and v.startswith("120363"):
+                return f"{v}@g.us"
+            if v.startswith("120363") and v.endswith("@c.us"):
+                return f"{v[:-5]}@g.us"
+        return v
 
     # Telegram Bot API Configuration
     TELEGRAM_BOT_TOKEN: str | None = Field(default=None, description="Telegram Bot Token from @BotFather")

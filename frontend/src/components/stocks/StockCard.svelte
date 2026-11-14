@@ -1,12 +1,13 @@
 <script lang="ts">
   import { t } from '../../lib/i18n';
   import type { StockCardItem } from '../../models/stockGrid.types';
-  import { TrendUp, TrendDown, ShieldCheck, Scales, Sparkle, Buildings } from 'phosphor-svelte';
+  import { TrendUp, TrendDown, ShieldCheck, Scales, Sparkle, ChartLineUp, Coin } from 'phosphor-svelte';
 
   export let stock: StockCardItem;
   export let isSelected: boolean = false;
   export let onSelectStock: (stock: StockCardItem) => void = () => {};
   export let onOpenDetails: (stock: StockCardItem) => void = () => {};
+  void onSelectStock;
 
   $: isPositive = stock.change_24h_pct >= 0;
 
@@ -56,13 +57,75 @@
   })();
 
   $: currPrefix = stock.currency === "IDR" ? "Rp " : "$ ";
+
+  // Trading style badge config with indicator tooltip
+  $: tradingStyleConfig = (() => {
+    switch (stock.trading_style) {
+      case "DAILY_TRADE":
+        return {
+          label: "DAILY TRADE",
+          cls: "bg-rose-500/15 text-rose-400 border-rose-500/30",
+          tooltip: "Day Trade (Intraday / <1 minggu): RelVol >= 1.2x, lonjakan harga harian > +1%, di atas EMA20, RSI 45-78, likuiditas > Rp5M.",
+        };
+      case "SWING_TRADE":
+        return {
+          label: "SWING TRADE",
+          cls: "bg-sky-500/15 text-sky-400 border-sky-500/30",
+          tooltip: "Swing Trade (1 minggu - 3 bulan): Harga > EMA20/EMA50/EMA200, EMA20 > EMA50, RSI 45-72, plus penyelarasan rotasi sektor & rezim makro.",
+        };
+      case "INVESTING":
+        return {
+          label: "INVESTING",
+          cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
+          tooltip: "Investing (>3 bulan - tahunan): PER < 22x, PBV < 3.5x, ROE >= 12%, DER sehat, margin stabil, plus tailwind sektor & makro.",
+        };
+      default:
+        return null;
+    }
+  })();
+
+  function formatMetric(val: number | null | undefined, suffix = ""): string {
+    return val !== undefined && val !== null ? `${val}${suffix}` : "-";
+  }
+
+  function formatGrowth(val: number | null | undefined): string {
+    if (val === undefined || val === null) return "-";
+    return `${val > 0 ? "+" : ""}${val}%`;
+  }
+
+  function growthColor(val: number | null | undefined): string {
+    if (val === undefined || val === null) return "text-slate-200";
+    if (val > 0) return "text-emerald-400";
+    if (val < 0) return "text-rose-400";
+    return "text-slate-200";
+  }
+
+  $: hasGrowthMetrics =
+    (stock.revenue_growth_pct !== undefined && stock.revenue_growth_pct !== null) ||
+    (stock.eps_growth_pct !== undefined && stock.eps_growth_pct !== null);
+
+  $: fallbackMetrics = [
+    { label: $t("stocks.card.pe"), value: formatMetric(stock.pe_ratio, "x"), color: "text-slate-200" },
+    { label: $t("stocks.card.forwardPe"), value: formatMetric(stock.forward_pe, "x"), color: "text-slate-200" },
+    { label: $t("stocks.card.peg"), value: formatMetric(stock.peg_ratio), color: "text-slate-200" },
+    { label: $t("stocks.card.pbv"), value: formatMetric(stock.pbv_ratio, "x"), color: "text-slate-200" },
+    { label: $t("stocks.card.roe"), value: formatMetric(stock.roe_pct, "%"), color: "text-emerald-400" },
+    { label: $t("stocks.card.divYield"), value: formatMetric(stock.dividend_yield_pct, "%"), color: "text-teal-300" },
+    ...(hasGrowthMetrics
+      ? [
+          { label: "Rev Grw", value: formatGrowth(stock.revenue_growth_pct), color: growthColor(stock.revenue_growth_pct) },
+          { label: "EPS Grw", value: formatGrowth(stock.eps_growth_pct), color: growthColor(stock.eps_growth_pct) },
+          { label: $t("stocks.card.der"), value: formatMetric(stock.der_ratio, "x"), color: "text-slate-200" },
+        ]
+      : []),
+  ];
 </script>
 
 <div
   role="button"
   tabindex="0"
-  on:click={() => onSelectStock(stock)}
-  on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && onSelectStock(stock)}
+  on:click={() => onOpenDetails(stock)}
+  on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && onOpenDetails(stock)}
   class="bg-slate-900/60 hover:bg-slate-900/90 border rounded-2xl p-4 md:p-5 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-[#E1242E]/10 group backdrop-blur-sm relative shadow-md cursor-pointer {isSelected ? 'border-[#E1242E] ring-2 ring-[#E1242E] bg-slate-900/95' : 'border-slate-800 hover:border-[#E1242E]/70'}"
 >
   <!-- Top Header: Ticker, Badges & 24h Change -->
@@ -106,18 +169,34 @@
       </p>
     </div>
 
-    <!-- Conglomerate or Congress Trades Pill -->
-    {#if stock.conglomerate}
-      <div class="mb-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-[10px] text-amber-300 font-medium max-w-full truncate">
-        <Buildings size={12} class="shrink-0" />
-        <span class="truncate">{stock.conglomerate}</span>
-      </div>
-    {/if}
+    <!-- Congress Trades Pill -->
 
     {#if stock.congress_trades_count > 0}
       <div class="mb-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-purple-500/15 border border-purple-500/30 text-[10px] text-purple-300 font-medium">
         <Scales size={12} />
         <span>{stock.congress_trades_count} Transaksi Kongres AS</span>
+      </div>
+    {/if}
+
+    <!-- Hermes AI: Trading Style & Jumbo Dividen Badges -->
+    {#if tradingStyleConfig || stock.is_jumbo_dividend}
+      <div class="flex flex-wrap items-center gap-1.5 mb-2">
+        {#if tradingStyleConfig}
+          <div
+            title={tradingStyleConfig.tooltip}
+            class={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-bold tracking-wider ${tradingStyleConfig.cls}`}
+          >
+            <ChartLineUp size={12} class="shrink-0" />
+            <span>{tradingStyleConfig.label}</span>
+          </div>
+        {/if}
+
+        {#if stock.is_jumbo_dividend}
+          <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-yellow-500/15 border border-yellow-500/30 text-[10px] text-yellow-300 font-bold">
+            <Coin size={12} class="shrink-0" />
+            <span>Jumbo Dividen</span>
+          </div>
+        {/if}
       </div>
     {/if}
 
@@ -175,53 +254,16 @@
       </div>
     {:else}
       <div class="grid grid-cols-3 gap-1.5 text-xs mb-3">
-        <!-- P/E Ratio -->
-        <div class="bg-slate-800/40 p-1.5 rounded-md border border-slate-800/80 text-center">
-          <div class="text-[9px] text-slate-500 uppercase font-medium">{$t("stocks.card.pe")}</div>
-          <div class="font-mono font-semibold text-slate-200 text-[11px] mt-0.5">
-            {stock.pe_ratio !== null ? `${stock.pe_ratio}x` : "-"}
+        {#each fallbackMetrics as metric}
+          <div class="bg-slate-800/40 p-1.5 rounded-md border border-slate-800/80 text-center">
+            <div class="text-[9px] text-slate-500 uppercase font-medium truncate" title={metric.label}>
+              {metric.label}
+            </div>
+            <div class={`font-mono font-semibold text-[11px] mt-0.5 truncate ${metric.color}`}>
+              {metric.value}
+            </div>
           </div>
-        </div>
-
-        <!-- Forward P/E -->
-        <div class="bg-slate-800/40 p-1.5 rounded-md border border-slate-800/80 text-center">
-          <div class="text-[9px] text-slate-500 uppercase font-medium">{$t("stocks.card.forwardPe")}</div>
-          <div class="font-mono font-semibold text-slate-200 text-[11px] mt-0.5">
-            {stock.forward_pe !== undefined && stock.forward_pe !== null ? `${stock.forward_pe}x` : "-"}
-          </div>
-        </div>
-
-        <!-- PEG Ratio -->
-        <div class="bg-slate-800/40 p-1.5 rounded-md border border-slate-800/80 text-center">
-          <div class="text-[9px] text-slate-500 uppercase font-medium">{$t("stocks.card.peg")}</div>
-          <div class="font-mono font-semibold text-slate-200 text-[11px] mt-0.5">
-            {stock.peg_ratio !== null ? `${stock.peg_ratio}` : "-"}
-          </div>
-        </div>
-
-        <!-- PBV Ratio -->
-        <div class="bg-slate-800/40 p-1.5 rounded-md border border-slate-800/80 text-center">
-          <div class="text-[9px] text-slate-500 uppercase font-medium">{$t("stocks.card.pbv")}</div>
-          <div class="font-mono font-semibold text-slate-200 text-[11px] mt-0.5">
-            {stock.pbv_ratio !== undefined && stock.pbv_ratio !== null ? `${stock.pbv_ratio}x` : "-"}
-          </div>
-        </div>
-
-        <!-- ROE % -->
-        <div class="bg-slate-800/40 p-1.5 rounded-md border border-slate-800/80 text-center">
-          <div class="text-[9px] text-slate-500 uppercase font-medium">{$t("stocks.card.roe")}</div>
-          <div class="font-mono font-semibold text-emerald-400 text-[11px] mt-0.5">
-            {stock.roe_pct !== undefined && stock.roe_pct !== null ? `${stock.roe_pct}%` : "-"}
-          </div>
-        </div>
-
-        <!-- Dividend Yield -->
-        <div class="bg-slate-800/40 p-1.5 rounded-md border border-slate-800/80 text-center">
-          <div class="text-[9px] text-slate-500 uppercase font-medium">{$t("stocks.card.divYield")}</div>
-          <div class="font-mono font-semibold text-teal-300 text-[11px] mt-0.5">
-            {stock.dividend_yield_pct !== undefined && stock.dividend_yield_pct !== null ? `${stock.dividend_yield_pct}%` : "-"}
-          </div>
-        </div>
+        {/each}
       </div>
     {/if}
 

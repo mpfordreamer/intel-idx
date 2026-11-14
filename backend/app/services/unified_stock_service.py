@@ -19,6 +19,8 @@ from app.services.ihsg_service import IHSGDossierService
 from app.services.us_stock_service import USStockService
 from app.services.congress_service import CongressService
 from app.services.realtime_market_sync_service import SEED_ASSETS, RealtimeMarketSyncService
+from app.services.hermes_service import HermesService
+from app.services.fundamental_scraper import FundamentalScraperService
 from app.utils.logger import get_logger
 
 logger = get_logger("services.unified_stock")
@@ -34,6 +36,44 @@ class UnifiedStockService:
         self.idx_dossier_svc = IHSGDossierService()
         self.us_stock_svc = USStockService()
         self.congress_svc = CongressService()
+        self.hermes_svc = HermesService()
+
+    @staticmethod
+    def _merge_tv_scanner_into_idx_item(em: Dict[str, Any], tv_item: Dict[str, Any]) -> None:
+        """
+        Fallback-merges live TradingView IDX scanner metrics into an IDX item
+        only where fields are missing/empty so existing curated or DB quotes are preserved.
+        """
+        metric_keys = (
+            "pe_ratio",
+            "pbv_ratio",
+            "peg_ratio",
+            "roe_pct",
+            "der_ratio",
+            "net_margin_pct",
+            "dividend_yield_pct",
+            "revenue_growth_pct",
+            "eps_growth_pct",
+            "operating_margin_pct",
+            "fcf_ttm",
+            "perf_w_pct",
+            "perf_1m_pct",
+            "perf_3m_pct",
+            "high_52w",
+            "low_52w",
+        )
+        for key in metric_keys:
+            if em.get(key) is None and tv_item.get(key) is not None:
+                em[key] = tv_item[key]
+
+        if not em.get("market_cap") and tv_item.get("market_cap"):
+            em["market_cap"] = tv_item["market_cap"]
+
+        if (em.get("price") is None or em.get("price") == 0) and tv_item.get("price") is not None:
+            em["price"] = float(tv_item["price"])
+
+        if em.get("change_24h_pct") is None and tv_item.get("change_24h_pct") is not None:
+            em["change_24h_pct"] = float(tv_item["change_24h_pct"])
 
     async def get_barometer_quotes(self) -> List[Dict[str, Any]]:
         """
@@ -258,71 +298,168 @@ class UnifiedStockService:
                 })
 
         # -------------------------------------------------------------
-        # 3. INDONESIA STOCKS (IDX BEI)
+        # 3. INDONESIA STOCKS (IDX BEI) — Kurasi AI via HermesService
+        # NOTE: Blok pengambilan 100 emiten mentah lama dikomentari di bawah
+        #       (non-destruktif) dan digantikan oleh kurasi cerdas HermesService.
         # -------------------------------------------------------------
         if market_lower in ("idx", "bei", "all") and market_lower != "congress":
-            idx_list = await self.idx_dossier_svc.search_emitens(query=query or "", limit=100)
+            tv_scanner_map: Dict[str, Dict[str, Any]] = {}
+            try:
+                tv_scanner_map = await FundamentalScraperService.fetch_all_idx_fundamentals_scanner()
+            except Exception as tv_err:
+                logger.debug(f"TradingView scanner fetch skipped in browse_stocks: {tv_err}")
 
-            # Prominent conglomerate mapping
-            conglos_map = {
-                "BBCA": "Djarum Group (Hartono)",
-                "BREN": "Barito Pacific Group (Prajogo Pangestu)",
-                "BRPT": "Barito Pacific Group (Prajogo Pangestu)",
-                "CUAN": "Barito Pacific Group (Prajogo Pangestu)",
-                "TPIA": "Barito Pacific Group (Prajogo Pangestu)",
-                "ICBP": "Salim Group (Anthony Salim)",
-                "INDF": "Salim Group (Anthony Salim)",
-                "AMMN": "Salim & Medco Group (Anthony Salim / Panigoro)",
-                "ASII": "Jardine Matheson / Astra Group",
-                "BMRI": "BUMN Bank",
-                "BBRI": "BUMN Bank",
-                "BBNI": "BUMN Bank",
-                "TLKM": "BUMN Telco",
-                "ADRO": "Garibaldi Thohir / Adaro",
-            }
-
-            for em in idx_list:
-                sym = em.get("ticker", "")
-                if sector and sector.lower() not in em.get("sector", "").lower():
-                    continue
-
-                conglo_name = conglos_map.get(sym)
-                pg_item = pg_quotes.get(sym) or {}
-
-                base_price = pg_item.get("price") or (
-                    10450.0 if sym == "BBCA" else 7200.0 if sym == "BREN" else 6650.0 if sym == "BMRI" else 4850.0 if sym == "BBRI" else 3050.0
+            try:
+                hermes_curated = await self.hermes_svc.get_ai_recommended_idx_stocks()
+                if isinstance(hermes_curated, dict):
+                    stock_list = hermes_curated.get("stocks", [])
+                elif hasattr(hermes_curated, "stocks"):
+                    stock_list = [s.model_dump(mode="json") if hasattr(s, "model_dump") else s for s in hermes_curated.stocks]
+                elif isinstance(hermes_curated, list):
+                    stock_list = hermes_curated
+                else:
+                    stock_list = []
+                for em in stock_list:
+                    sym = str(em.get("ticker", "")).upper().strip()
+                    if sector and sector.lower() not in em.get("sector", "").lower():
+                        continue
+                    pg_item = pg_quotes.get(sym) or {}
+                    # Merge live prices from PostgreSQL into Hermes-curated data
+                    if pg_item.get("price"):
+                        em["price"] = float(pg_item["price"])
+                    if pg_item.get("change_24h_pct") is not None:
+                        em["change_24h_pct"] = float(pg_item["change_24h_pct"])
+                    if pg_item.get("sparkline_points"):
+                        em["sparkline_points"] = pg_item["sparkline_points"]
+                    if pg_item.get("custom_metrics"):
+                        em["custom_metrics"] = pg_item["custom_metrics"]
+                    tv_item = tv_scanner_map.get(sym)
+                    if tv_item:
+                        self._merge_tv_scanner_into_idx_item(em, tv_item)
+                    items.append(em)
+            except Exception as hermes_err:
+                logger.warning(
+                    f"HermesService.get_ai_recommended_idx_stocks failed, falling back to raw IDX list: {hermes_err}"
                 )
-                chg = pg_item.get("change_24h_pct") or (
-                    1.21 if sym == "BBCA" else 3.45 if sym == "BREN" else 0.76 if sym == "BMRI" else -0.61 if sym == "BBRI" else 0.0
-                )
-
-                items.append({
-                    "ticker": sym,
-                    "company_name": em.get("company_name", sym),
-                    "market": "IDX",
-                    "sector": em.get("sector", "IDX Equities"),
-                    "sub_industry": em.get("sub_industry", "General"),
-                    "price": float(base_price),
-                    "change_24h_pct": float(chg),
-                    "currency": "IDR",
-                    "pe_ratio": pg_item.get("pe_ratio", 24.1 if sym == "BBCA" else 45.2 if sym == "BREN" else 11.2 if sym == "BMRI" else 11.8),
-                    "forward_pe": pg_item.get("forward_pe", 21.3 if sym == "BBCA" else 38.0 if sym == "BREN" else 9.8 if sym == "BMRI" else 10.4),
-                    "peg_ratio": pg_item.get("peg_ratio", 1.45 if sym == "BBCA" else 1.85 if sym == "BREN" else 0.95),
-                    "pbv_ratio": pg_item.get("pbv_ratio", 4.85 if sym == "BBCA" else 18.2 if sym == "BREN" else 2.25 if sym == "BMRI" else 2.38),
-                    "roe_pct": pg_item.get("roe_pct", 22.4 if sym == "BBCA" else 38.5 if sym == "BREN" else 20.8 if sym == "BMRI" else 19.5),
-                    "der_ratio": pg_item.get("der_ratio", 4.80 if sym == "BBCA" else 1.85 if sym == "BREN" else 5.40 if sym == "BMRI" else 5.10),
-                    "net_margin_pct": pg_item.get("net_margin_pct", 49.5 if sym == "BBCA" else 42.1 if sym == "BREN" else 38.2 if sym == "BMRI" else 33.4),
-                    "dividend_yield_pct": pg_item.get("dividend_yield_pct", 2.75 if sym == "BBCA" else 0.45 if sym == "BREN" else 5.35 if sym == "BMRI" else 6.10),
-                    "market_cap": pg_item.get("market_cap", "1,288T IDR" if sym == "BBCA" else "963T IDR" if sym == "BREN" else "620T IDR"),
-                    "moat": pg_item.get("moat", "WIDE" if sym == "BBCA" else "NARROW"),
-                    "recommendation": pg_item.get("recommendation", "STRONG BUY AKUMULASI" if conglo_name else "BUY"),
-                    "congress_trades_count": 0,
-                    "conglomerate": conglo_name,
-                    "high_52w": pg_item.get("high_52w", round(base_price * 1.15, 2)),
-                    "low_52w": pg_item.get("low_52w", round(base_price * 0.80, 2)),
-                    "sparkline_points": pg_item.get("sparkline_points", []),
-                    "custom_metrics": pg_item.get("custom_metrics", []),
-                })
+                # --------------------------------------------------------
+                # FALLBACK: Blok lama pengambilan 100 emiten mentah IDX
+                # (non-destruktif, hanya dieksekusi jika Hermes tidak tersedia)
+                # --------------------------------------------------------
+                # idx_list = await self.idx_dossier_svc.search_emitens(query=query or "", limit=100)
+                #
+                # conglos_map = {
+                #     "BBCA": "Djarum Group (Hartono)",
+                #     "BREN": "Barito Pacific Group (Prajogo Pangestu)",
+                #     "BRPT": "Barito Pacific Group (Prajogo Pangestu)",
+                #     "CUAN": "Barito Pacific Group (Prajogo Pangestu)",
+                #     "TPIA": "Barito Pacific Group (Prajogo Pangestu)",
+                #     "ICBP": "Salim Group (Anthony Salim)",
+                #     "INDF": "Salim Group (Anthony Salim)",
+                #     "AMMN": "Salim & Medco Group (Anthony Salim / Panigoro)",
+                #     "ASII": "Jardine Matheson / Astra Group",
+                #     "BMRI": "BUMN Bank",
+                #     "BBRI": "BUMN Bank",
+                #     "BBNI": "BUMN Bank",
+                #     "TLKM": "BUMN Telco",
+                #     "ADRO": "Garibaldi Thohir / Adaro",
+                # }
+                #
+                # for em in idx_list:
+                #     sym = em.get("ticker", "")
+                #     if sector and sector.lower() not in em.get("sector", "").lower():
+                #         continue
+                #     conglo_name = conglos_map.get(sym)
+                #     pg_item = pg_quotes.get(sym) or {}
+                #     base_price = pg_item.get("price") or (
+                #         10450.0 if sym == "BBCA" else 7200.0 if sym == "BREN" else 6650.0 if sym == "BMRI" else 4850.0 if sym == "BBRI" else 3050.0
+                #     )
+                #     chg = pg_item.get("change_24h_pct") or (
+                #         1.21 if sym == "BBCA" else 3.45 if sym == "BREN" else 0.76 if sym == "BMRI" else -0.61 if sym == "BBRI" else 0.0
+                #     )
+                #     items.append({
+                #         "ticker": sym,
+                #         "company_name": em.get("company_name", sym),
+                #         "market": "IDX",
+                #         "sector": em.get("sector", "IDX Equities"),
+                #         "sub_industry": em.get("sub_industry", "General"),
+                #         "price": float(base_price),
+                #         "change_24h_pct": float(chg),
+                #         "currency": "IDR",
+                #         "pe_ratio": pg_item.get("pe_ratio", 24.1 if sym == "BBCA" else 45.2 if sym == "BREN" else 11.2 if sym == "BMRI" else 11.8),
+                #         "forward_pe": pg_item.get("forward_pe", 21.3 if sym == "BBCA" else 38.0 if sym == "BREN" else 9.8 if sym == "BMRI" else 10.4),
+                #         "peg_ratio": pg_item.get("peg_ratio", 1.45 if sym == "BBCA" else 1.85 if sym == "BREN" else 0.95),
+                #         "pbv_ratio": pg_item.get("pbv_ratio", 4.85 if sym == "BBCA" else 18.2 if sym == "BREN" else 2.25 if sym == "BMRI" else 2.38),
+                #         "roe_pct": pg_item.get("roe_pct", 22.4 if sym == "BBCA" else 38.5 if sym == "BREN" else 20.8 if sym == "BMRI" else 19.5),
+                #         "der_ratio": pg_item.get("der_ratio", 4.80 if sym == "BBCA" else 1.85 if sym == "BREN" else 5.40 if sym == "BMRI" else 5.10),
+                #         "net_margin_pct": pg_item.get("net_margin_pct", 49.5 if sym == "BBCA" else 42.1 if sym == "BREN" else 38.2 if sym == "BMRI" else 33.4),
+                #         "dividend_yield_pct": pg_item.get("dividend_yield_pct", 2.75 if sym == "BBCA" else 0.45 if sym == "BREN" else 5.35 if sym == "BMRI" else 6.10),
+                #         "market_cap": pg_item.get("market_cap", "1,288T IDR" if sym == "BBCA" else "963T IDR" if sym == "BREN" else "620T IDR"),
+                #         "moat": pg_item.get("moat", "WIDE" if sym == "BBCA" else "NARROW"),
+                #         "recommendation": pg_item.get("recommendation", "STRONG BUY AKUMULASI" if conglo_name else "BUY"),
+                #         "congress_trades_count": 0,
+                #         "conglomerate": conglo_name,
+                #         "high_52w": pg_item.get("high_52w", round(base_price * 1.15, 2)),
+                #         "low_52w": pg_item.get("low_52w", round(base_price * 0.80, 2)),
+                #         "sparkline_points": pg_item.get("sparkline_points", []),
+                #         "custom_metrics": pg_item.get("custom_metrics", []),
+                #     })
+                idx_list = await self.idx_dossier_svc.search_emitens(query=query or "", limit=100)
+                for em in idx_list:
+                    sym = str(em.get("ticker", "")).upper().strip()
+                    if sector and sector.lower() not in em.get("sector", "").lower():
+                        continue
+                    conglo_name = None
+                    pg_item = pg_quotes.get(sym) or {}
+                    tv_item = tv_scanner_map.get(sym) or {}
+                    base_price = pg_item.get("price") or tv_item.get("price") or (
+                        10450.0 if sym == "BBCA" else 7200.0 if sym == "BREN" else 6650.0 if sym == "BMRI" else 4850.0 if sym == "BBRI" else 3050.0
+                    )
+                    chg = (
+                        pg_item["change_24h_pct"]
+                        if pg_item.get("change_24h_pct") is not None
+                        else tv_item["change_24h_pct"]
+                        if tv_item.get("change_24h_pct") is not None
+                        else (1.21 if sym == "BBCA" else 3.45 if sym == "BREN" else 0.76 if sym == "BMRI" else -0.61 if sym == "BBRI" else 0.0)
+                    )
+                    fallback_item = {
+                        "ticker": sym,
+                        "company_name": em.get("company_name", sym),
+                        "market": "IDX",
+                        "sector": em.get("sector", "IDX Equities"),
+                        "sub_industry": em.get("sub_industry", "General"),
+                        "price": float(base_price),
+                        "change_24h_pct": float(chg),
+                        "currency": "IDR",
+                        "pe_ratio": pg_item.get("pe_ratio") if pg_item.get("pe_ratio") is not None else tv_item.get("pe_ratio"),
+                        "forward_pe": pg_item.get("forward_pe"),
+                        "peg_ratio": pg_item.get("peg_ratio") if pg_item.get("peg_ratio") is not None else tv_item.get("peg_ratio"),
+                        "pbv_ratio": pg_item.get("pbv_ratio") if pg_item.get("pbv_ratio") is not None else tv_item.get("pbv_ratio"),
+                        "roe_pct": pg_item.get("roe_pct") if pg_item.get("roe_pct") is not None else tv_item.get("roe_pct"),
+                        "der_ratio": pg_item.get("der_ratio") if pg_item.get("der_ratio") is not None else tv_item.get("der_ratio"),
+                        "net_margin_pct": pg_item.get("net_margin_pct") if pg_item.get("net_margin_pct") is not None else tv_item.get("net_margin_pct"),
+                        "dividend_yield_pct": pg_item.get("dividend_yield_pct") if pg_item.get("dividend_yield_pct") is not None else tv_item.get("dividend_yield_pct"),
+                        "revenue_growth_pct": tv_item.get("revenue_growth_pct"),
+                        "eps_growth_pct": tv_item.get("eps_growth_pct"),
+                        "operating_margin_pct": tv_item.get("operating_margin_pct"),
+                        "fcf_ttm": tv_item.get("fcf_ttm"),
+                        "perf_w_pct": tv_item.get("perf_w_pct"),
+                        "perf_1m_pct": tv_item.get("perf_1m_pct"),
+                        "perf_3m_pct": tv_item.get("perf_3m_pct"),
+                        "market_cap": pg_item.get("market_cap") or tv_item.get("market_cap") or (
+                            "1,288T IDR" if sym == "BBCA" else "963T IDR" if sym == "BREN" else "620T IDR"
+                        ),
+                        "moat": pg_item.get("moat", "WIDE" if sym == "BBCA" else "NARROW"),
+                        "recommendation": pg_item.get("recommendation", "BUY"),
+                        "congress_trades_count": 0,
+                        "conglomerate": None,
+                        "high_52w": pg_item.get("high_52w") or tv_item.get("high_52w") or round(float(base_price) * 1.15, 2),
+                        "low_52w": pg_item.get("low_52w") or tv_item.get("low_52w") or round(float(base_price) * 0.80, 2),
+                        "sparkline_points": pg_item.get("sparkline_points", []),
+                        "custom_metrics": pg_item.get("custom_metrics", []),
+                    }
+                    if tv_item:
+                        self._merge_tv_scanner_into_idx_item(fallback_item, tv_item)
+                    items.append(fallback_item)
 
         # Pagination calculation
         total_items = len(items)
@@ -341,3 +478,11 @@ class UnifiedStockService:
             "total_pages": max(1, (total_items + limit - 1) // limit),
             "rows": paginated_items,
         }
+
+    async def get_ai_recommended_idx_stocks(self, force_refresh: bool = False) -> Dict[str, Any]:
+        """
+        Delegation endpoint: Retrieves AI-curated IDX stock recommendations
+        synthesized by HermesService (3-pillar: Makro + IHSG + Komoditas).
+        Returns the full structured payload from HermesService.synthesize_ai_recommended_stocks.
+        """
+        return await self.hermes_svc.get_ai_recommended_idx_stocks(force_refresh=force_refresh)

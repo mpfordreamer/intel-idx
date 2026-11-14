@@ -14,6 +14,8 @@
  * - Durability: Write promises resolve strictly upon transaction 'oncomplete'.
  */
 
+import type { CandleDataPoint } from "./stockGrid.types";
+
 export type AssetCategory = "BTC" | "IHSG" | "SPX" | "XAU";
 
 export interface CachedQuoteItem {
@@ -38,6 +40,7 @@ export interface CachedChartSeries {
   timeframe: string;
   points: number[];
   timestamps?: number[];
+  candles?: CandleDataPoint[];
   current_price: number;
   min_val: number;
   max_val: number;

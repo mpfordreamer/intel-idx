@@ -38,7 +38,22 @@ Setiap endpoint API wajib mematuhi pemisahan tanggung jawab 3 lapis secara ketat
 
 ---
 
-## 2. Standar Skema Output Ganda (*Dual Schema Output*)
+## 2. Invariant Mutlak: Anti-Hardcode Seed Data (Zero Mock/Seed Invariant)
+
+Seluruh komponen backend, service, pipeline AI, dan repositori IDX-Intel AI terikat pada aturan mutlak **Zero Mock / Zero Synthetic Seed**:
+1. ❌ **DILARANG KERAS** menanamkan daftar saham tiruan (*hardcoded dummy tickers*), harga statis buatan (*fabricated stock prices*), metrik valuasi palsu, atau berita tiruan (*sample/mock curated news*) di dalam kode produksi service maupun router.
+2. ❌ **DILARANG KERAS** menggunakan array fallback sintetis yang memalsukan data (contoh: URL berita buatan atau ticker statis) saat scraper atau cache kosong.
+3. ✅ **WAJIB Grounded pada Sumber Otoritatif:** Seluruh data pasar, pergerakan harga, rasio keuangan, dan berita bursa wajib bersumber dari:
+   - Live scraping real-time / live external API.
+   - Cache JSONL terverifikasi (`backend/cache/idx/`, `backend/cache/macro/`).
+   - Basis data PostgreSQL resmi melalui Repository layer.
+   - Basis pengetahuan RAG resmi (`backend/rag/politicial_konglo_stock.md`, `idx.csv`, `us.csv`).
+4. ✅ **Honest Empty Response:** Jika live source atau cache kosong, sistem WAJIB mengembalikan list kosong (`[]`), status `warning`, atau error terstruktur yang jujur. Dilarang memalsukan data demi tampilan UI.
+5. ✅ **Dedicated Seeding Scripts:** Injeksi data awal (seeding) hanya boleh dilakukan melalui script migrasi atau pipeline RAG resmi yang membaca berkas ground truth, bukan dengan cara menyisipkan mock dictionary di dalam runtime logic.
+
+---
+
+## 3. Standar Skema Output Ganda (*Dual Schema Output*)
 
 Setiap endpoint instrumen wajib menghasilkan:
 1. **JSON Data:** Data bersih dan terstruktur untuk frontend website/dashboard.
@@ -46,7 +61,7 @@ Setiap endpoint instrumen wajib menghasilkan:
 
 ---
 
-## 3. Standar 9-Pilar Prompt Persona Ahli & AUTO_HERMES
+## 4. Standar 9-Pilar Prompt Persona Ahli & AUTO_HERMES
 
 1. **Auto-Persona Routing ("AUTO_HERMES"):**
    - Menganalisis konteks pertanyaan pengguna secara mandiri dan memilih persona ahli yang paling relevan.
@@ -57,7 +72,7 @@ Setiap endpoint instrumen wajib menghasilkan:
 
 ---
 
-## 4. Standarisasi Endpoint Berita (`/news` di Setiap Pilar)
+## 5. Standarisasi Endpoint Berita (`/news` di Setiap Pilar)
 
 - `/api/v1/idx/news`
 - `/api/v1/us/news`
@@ -67,7 +82,7 @@ Setiap endpoint instrumen wajib menghasilkan:
 
 ---
 
-## 5. Taksonomi Endpoint Kanonikal Bersih
+## 6. Taksonomi Endpoint Kanonikal Bersih
 
 1. 🇮🇩 **IDX:** `/api/v1/idx/sectors`, `/api/v1/idx/stocks/{ticker}`, `/api/v1/idx/stocks`, `/api/v1/idx/news`
 2. 🇺🇸 **US:** `/api/v1/us/sectors`, `/api/v1/us/stocks/{ticker}`, `/api/v1/us/stocks`, `/api/v1/us/news`

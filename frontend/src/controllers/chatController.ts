@@ -4,6 +4,7 @@
 
 import { writable, get } from 'svelte/store';
 import { aiChatService } from '../services/aiChatService';
+import { t, language } from '../lib/i18n';
 
 export interface ChatMessage {
   id: string;
@@ -15,14 +16,36 @@ export interface ChatMessage {
   timestamp: string;
 }
 
-export const chatMessages = writable<ChatMessage[]>([
-  {
+function getInitialMessage(): ChatMessage {
+  const currentT = get(t);
+  const currentLang = get(language);
+  return {
     id: "init",
     sender: "ai",
-    text: "Inisialisasi sistem berhasil. Memuat data intelijen pasar BEI & Wall Street...\n\n💡 Ketik pertanyaan Anda atau gunakan perintah cepat seperti 'Bagaimana moat BBCA?' atau 'Analisis rasio PEG NVDA'. Sistem AI Intelijen akan merutekan konteks Anda secara cerdas.",
-    timestamp: "Baru saja",
-  },
-]);
+    text: currentT("chat.welcome.message"),
+    timestamp: currentLang === 'en' ? "Just now" : "Baru saja",
+  };
+}
+
+export const chatMessages = writable<ChatMessage[]>([getInitialMessage()]);
+
+// Keep initial welcome message reactive to language toggle before user interacts
+language.subscribe(($lang) => {
+  chatMessages.update((msgs) => {
+    if (msgs.length === 1 && msgs[0].id === 'init') {
+      const currentT = get(t);
+      return [
+        {
+          id: 'init',
+          sender: 'ai',
+          text: currentT('chat.welcome.message'),
+          timestamp: $lang === 'en' ? 'Just now' : 'Baru saja',
+        },
+      ];
+    }
+    return msgs;
+  });
+});
 
 export const inputChatText = writable<string>('');
 export const selectedChatPersona = writable<string>('AUTO_HERMES');
@@ -45,20 +68,31 @@ export async function submitChatMessage(): Promise<void> {
   inputChatText.set('');
   isChatLoading.set(true);
 
+  const isEn = get(language) === 'en';
+
   try {
     const res = await aiChatService.sendMessage({
       message: text,
       persona: get(selectedChatPersona),
       ticker: get(selectedChatTicker) || undefined,
+      include_scraped_context: true,
     });
+
+    const cleanReply = res.reply
+      ? res.reply.replace(/\*\*/g, '')
+      : (isEn ? 'Analysis data is currently unavailable.' : 'Data analisis tidak tersedia saat ini.');
+
+    const cleanPersona = (res.persona_name && !res.persona_name.toLowerCase().includes('hermes') && res.persona_name !== 'AUTO_HERMES')
+      ? res.persona_name
+      : 'AI Analyst';
 
     const aiMsg: ChatMessage = {
       id: `ai_${Date.now()}`,
       sender: 'ai',
-      text: res.reply || 'Data analisis tidak tersedia saat ini.',
+      text: cleanReply,
       thinking: (res as any).thinking_process || undefined,
       socialText: res.social_text,
-      personaName: res.persona_name || res.routed_persona,
+      personaName: cleanPersona,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
@@ -67,7 +101,9 @@ export async function submitChatMessage(): Promise<void> {
     const errorMsg: ChatMessage = {
       id: `err_${Date.now()}`,
       sender: 'ai',
-      text: `⚠️ Maaf, terjadi kendala saat memproses permintaan: ${err?.message || 'Server backend sedang sibuk.'}`,
+      text: isEn
+        ? `⚠️ Sorry, an issue occurred while processing your request: ${err?.message || 'Backend server is currently busy.'}`
+        : `⚠️ Maaf, terjadi kendala saat memproses permintaan: ${err?.message || 'Server backend sedang sibuk.'}`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
     chatMessages.update((prev) => [...prev, errorMsg]);

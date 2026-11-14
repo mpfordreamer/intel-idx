@@ -319,7 +319,7 @@ async def get_economic_calendar(
     impact: Optional[int] = Query(default=None, ge=1, le=3, description="Min impact: 1 Low, 2 Med, 3 High"),
     category: Optional[str] = Query(default=None, description="Category filter"),
     query: Optional[str] = Query(default=None, description="Keyword search query"),
-    limit: int = Query(default=60, ge=1, le=300, description="Max calendar events to return"),
+    limit: int = Query(default=300, ge=1, le=500, description="Max calendar events to return"),
 ):
     """
     Standardized TradingView economic calendar gateway with weekly strip navigation.

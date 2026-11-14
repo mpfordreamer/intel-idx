@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { page } from '$app/stores';
-  import { t } from '../../lib/i18n';
+  import { t, language } from '../../lib/i18n';
   import {
     chatMessages,
     inputChatText,
@@ -62,26 +62,26 @@
           </div>
           <div>
             <div class="flex items-center gap-1.5">
-              <span class="font-outfit font-bold text-sm text-white">AI Konsultasi Pasar</span>
-              <span class="relative flex h-2 w-2">
+              <span class="font-outfit font-bold text-sm text-white">{$t("floating.tanyaAi")}</span>
+              <span class="relative flex h-2 w-2" title={$t("floating.onlineStatus")}>
                 <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                 <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
               </span>
             </div>
             <p class="text-[10px] text-slate-400 leading-none mt-0.5">
-              Didukung AUTO_HERMES Intelijen
+              {$language === 'en' ? "Autonomous Market Intelligence" : "Didukung AI Autonomous Mode"}
             </p>
           </div>
         </div>
 
         <div class="flex items-center gap-2">
-          <!-- Autonomous Hermes Engine Badge (Replaces manual persona select) -->
+          <!-- Autonomous AI Engine Badge (Replaces manual persona select) -->
           <div
             class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E1242E]/10 border border-[#E1242E]/25 text-[#E1242E] text-[10px] font-semibold"
-            title="AUTO_HERMES Autonomous Intelligence Active"
+            title="AI Autonomous Mode Active"
           >
             <Sparkle size={12} weight="fill" />
-            <span class="hidden sm:inline">AUTO_HERMES</span>
+            <span class="hidden sm:inline">AI Autonomous Mode</span>
             <span class="sm:hidden">AI</span>
           </div>
 
@@ -90,7 +90,7 @@
             type="button"
             on:click={() => (isChatOpen = false)}
             class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-            aria-label="Tutup Chat"
+            aria-label={$language === 'en' ? "Close Chat" : "Tutup Chat"}
           >
             <X size={18} />
           </button>
@@ -120,7 +120,7 @@
               <div class="max-w-[85%] bg-slate-900/90 border border-slate-800 text-slate-200 px-3.5 py-2.5 rounded-2xl rounded-tl-sm shadow-sm">
                 {#if msg.personaName}
                   <div class="text-[10px] font-bold text-amber-400 mb-1 flex items-center gap-1">
-                    <span>✦ {msg.personaName}</span>
+                    <span>✦ {msg.personaName && !msg.personaName.toLowerCase().includes('hermes') && msg.personaName !== 'AUTO_HERMES' ? msg.personaName : 'AI Analyst'}</span>
                   </div>
                 {/if}
                 {#if msg.thinking}
@@ -132,9 +132,9 @@
                     >
                       <span class="flex items-center gap-1.5">
                         <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
-                        <span>Proses Berpikir Analisis Pasar</span>
+                        <span>{$language === 'en' ? "Market Analysis Reasoning" : "Proses Berpikir Analisis Pasar"}</span>
                       </span>
-                      <span class="text-[10px] text-slate-500">{openThinkingIds[msg.id] ? "Tutup" : "Lihat"}</span>
+                      <span class="text-[10px] text-slate-500">{openThinkingIds[msg.id] ? ($language === 'en' ? "Hide" : "Tutup") : ($language === 'en' ? "View" : "Lihat")}</span>
                     </button>
                     {#if openThinkingIds[msg.id]}
                       <div class="mt-2 pt-2 border-t border-slate-800/80 text-slate-400 font-mono text-[10px] whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
@@ -143,7 +143,7 @@
                     {/if}
                   </div>
                 {/if}
-                <div class="whitespace-pre-wrap font-sans">{msg.text}</div>
+                <div class="whitespace-pre-wrap font-sans text-xs sm:text-sm leading-relaxed text-slate-200">{msg.text.replace(/\*\*/g, '')}</div>
                 <div class="text-[9px] text-slate-500 mt-1 font-mono">
                   {msg.timestamp}
                 </div>
@@ -159,11 +159,38 @@
             </div>
             <div class="bg-slate-900/90 border border-slate-800 text-slate-400 px-3.5 py-2 rounded-2xl rounded-tl-sm flex items-center gap-2">
               <span class="w-1.5 h-1.5 rounded-full bg-[#E1242E] animate-ping"></span>
-              <span class="text-[11px]">Menganalisis pasar secara mendalam...</span>
+              <span class="text-[11px]">{$language === 'en' ? "Analyzing market dynamics in depth..." : "Menganalisis pasar secara mendalam..."}</span>
             </div>
           </div>
         {/if}
       </div>
+
+      <!-- Quick Prompt Suggestion Pills if only welcome message exists -->
+      {#if $chatMessages.length === 1 && $chatMessages[0].id === 'init' && !$isChatLoading}
+        <div class="px-3 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+          <button
+            type="button"
+            on:click={() => { $inputChatText = $language === 'en' ? 'How is BBCA economic moat and valuation?' : 'Bagaimana moat dan valuasi saham BBCA?'; }}
+            class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
+          >
+            📊 BBCA
+          </button>
+          <button
+            type="button"
+            on:click={() => { $inputChatText = $language === 'en' ? 'What is the macro outlook for Spot Gold XAU/USD?' : 'Bagaimana prospek makro emas spot XAU/USD?'; }}
+            class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
+          >
+            🥇 Gold XAU
+          </button>
+          <button
+            type="button"
+            on:click={() => { $inputChatText = $language === 'en' ? 'Analyze NVDA forward PE and PEG ratio' : 'Analisis rasio forward PE dan PEG NVDA'; }}
+            class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
+          >
+            🚀 NVDA PEG
+          </button>
+        </div>
+      {/if}
 
       <!-- Chat Input Footer -->
       <form
@@ -173,7 +200,7 @@
         <input
           type="text"
           bind:value={$inputChatText}
-          placeholder="Tanya pergerakan saham, BTC, emas, atau konglomerat..."
+          placeholder={$t("chat.input.placeholder")}
           class="flex-1 bg-slate-900 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-[#E1242E] transition-colors"
           disabled={$isChatLoading}
         />
@@ -181,7 +208,7 @@
           type="submit"
           disabled={$isChatLoading || !$inputChatText.trim()}
           class="p-2 rounded-xl bg-[#E1242E] hover:bg-[#B91C1C] disabled:opacity-50 disabled:cursor-not-allowed text-white transition-all cursor-pointer shadow-md shadow-[#E1242E]/30"
-          aria-label="Kirim Pesan"
+          aria-label={$language === 'en' ? "Send Message" : "Kirim Pesan"}
         >
           <PaperPlaneRight size={16} weight="fill" />
         </button>

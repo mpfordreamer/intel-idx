@@ -12,6 +12,7 @@
   import HotNewsSection from '../../components/stocks/HotNewsSection.svelte';
   import MacroNewsCouncilSuite from '../../components/stocks/MacroNewsCouncilSuite.svelte';
   import FloatingTanyaAI from '../../components/common/FloatingTanyaAI.svelte';
+  import HermesReasoningModal from '../../components/stocks/HermesReasoningModal.svelte';
 
   import {
     currentMarket,
@@ -35,9 +36,10 @@
 
   import { initMarketStream, marketTicks } from '../../controllers/marketStreamController';
   import type { MarketType } from '../../models/stockGrid.types';
-  import { Sparkle, Scales } from 'phosphor-svelte';
+  import { Sparkle, Scales, Brain, ArrowsClockwise } from 'phosphor-svelte';
 
   let cleanupWs: () => void = () => {};
+  let isHermesModalOpen = false;
 
   // URL searchParams sync (Defaults to 'idx' - IHSG first when no param provided)
   $: {
@@ -93,12 +95,39 @@
         <Sparkle size={14} class="text-[#E1242E] animate-pulse" />
         <span>Market Intelligence System</span>
       </div>
-      <h1 class="font-outfit font-extrabold text-2xl sm:text-3xl md:text-4xl text-white tracking-tight">
-        {$t("stocks.title")}
-      </h1>
-      <p class="text-sm md:text-base text-slate-400 mt-2 max-w-3xl">
-        {$t("stocks.subtitle")}
-      </p>
+      <div class="flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <h1 class="font-outfit font-extrabold text-2xl sm:text-3xl md:text-4xl text-white tracking-tight">
+            {$t("stocks.title")}
+          </h1>
+          <p class="text-sm md:text-base text-slate-400 mt-2 max-w-3xl">
+            {$t("stocks.subtitle")}
+          </p>
+        </div>
+        <!-- Hermes AI Action Buttons -->
+        <div class="flex items-center gap-2 shrink-0 mt-1">
+          <!-- Force Refresh Button -->
+          <button
+            type="button"
+            on:click={() => fetchStocks()}
+            title="Force Refresh Data"
+            class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-900/80 border border-slate-700 text-slate-300 hover:text-white hover:border-slate-600 hover:bg-slate-800 transition-all cursor-pointer"
+          >
+            <ArrowsClockwise size={14} />
+            <span class="hidden sm:inline">Refresh</span>
+          </button>
+          <!-- AI Reasoning Modal Button -->
+          <button
+            type="button"
+            on:click={() => (isHermesModalOpen = true)}
+            title="Lihat Penalaran AI"
+            class="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-[#E1242E]/10 border border-[#E1242E]/40 text-[#E1242E] hover:bg-[#E1242E]/20 hover:border-[#E1242E]/70 transition-all cursor-pointer"
+          >
+            <Brain size={15} />
+            <span>Penalaran AI</span>
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- 0. Dynamic Dual Marquee Ticker Strip (Sesi Bursa & Kurs Acuan WITA) -->
@@ -148,13 +177,7 @@
         totalPages={$totalPagesCount}
         totalCount={$totalStocksCount}
         selectedTicker={$selectedBarometer}
-        onSelectStock={(stock) => {
-          selectedBarometer.set(stock.ticker);
-          const heroEl = document.getElementById('marketHeroChartSection');
-          if (heroEl) {
-            heroEl.scrollIntoView({ behavior: 'smooth' });
-          }
-        }}
+        onSelectStock={() => {}}
         onPageChange={(p) => setGridPage(p)}
         onOpenDetails={(stock) => openStockDetail(stock)}
       />
@@ -168,6 +191,12 @@
   <StockDetailModal
     stock={$activeDetailStock}
     onClose={() => closeStockDetail()}
+  />
+
+  <!-- Hermes Reasoning Modal -->
+  <HermesReasoningModal
+    isOpen={isHermesModalOpen}
+    onClose={() => (isHermesModalOpen = false)}
   />
 
   <!-- Floating Tanya AI with Live Thinking Process -->

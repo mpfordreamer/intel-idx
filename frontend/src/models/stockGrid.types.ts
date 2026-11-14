@@ -8,6 +8,9 @@ export interface CustomMetric {
   color?: string;
 }
 
+// Hermes AI Trading Style Classification
+export type TradingStyle = "DAILY_TRADE" | "SWING_TRADE" | "INVESTING";
+
 export interface StockCardItem {
   ticker: string;
   company_name: string;
@@ -35,6 +38,38 @@ export interface StockCardItem {
   low_52w: number | null;
   sparkline_points?: number[] | null;
   custom_metrics?: CustomMetric[] | null;
+  // Hermes AI-enriched fields
+  trading_style?: TradingStyle | null;
+  is_jumbo_dividend?: boolean | null;
+  primary_catalyst?: string | null;
+  hermes_reasoning?: string | null;
+  revenue_growth_pct?: number | null;
+  eps_growth_pct?: number | null;
+  perf_w_pct?: number | null;
+  perf_1m_pct?: number | null;
+  perf_3m_pct?: number | null;
+}
+
+export interface HermesAIStocksResponse {
+  success?: boolean;
+  is_pre_market?: boolean;
+  pre_market_note?: string;
+  total_recommended?: number;
+  total_selected?: number;
+  macro_regime?: string;
+  macro_context?: string;
+  commodity_signal?: string;
+  commodity_context?: string;
+  ihsg_coverage?: number;
+  ihsg_context?: string;
+  idx_news_sources?: string[];
+  idx_news_headlines?: string[];
+  fundamental_scanner_count?: number;
+  stocks?: StockCardItem[];
+  cognitive_reasoning?: string;
+  hermes_thinking?: string;
+  timestamp?: string;
+  generated_at?: string;
 }
 
 export interface StockBrowseResponse {
@@ -169,4 +204,29 @@ export interface CommoditiesChartsResponse {
   total: number;
   commodities: CommodityChartItem[];
 }
+
+export interface CandleDataPoint {
+  time: number;
+  timestamp?: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume?: number;
+}
+
+export interface TimeframeChartResponse {
+  status: string;
+  ticker: string;
+  timeframe: string;
+  points: number[];
+  timestamps: number[];
+  candles?: CandleDataPoint[];
+  current_price: number;
+  min_val: number;
+  max_val: number;
+  currency: string;
+  source: string;
+}
+
 

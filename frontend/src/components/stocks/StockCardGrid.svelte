@@ -2,16 +2,20 @@
   import { t } from '../../lib/i18n';
   import type { StockCardItem } from '../../models/stockGrid.types';
   import StockCard from './StockCard.svelte';
-  import { CaretLeft, CaretRight, WarningCircle, CircleNotch } from 'phosphor-svelte';
+  import { WarningCircle, CircleNotch } from 'phosphor-svelte';
 
   export let stocks: StockCardItem[] = [];
   export let isLoading: boolean = false;
   export let page: number = 1;
   export let totalPages: number = 1;
   export let totalCount: number = 0;
+  void page;
+  void totalPages;
+  void totalCount;
   export let selectedTicker: string = '';
   export let onSelectStock: (stock: StockCardItem) => void = () => {};
   export let onPageChange: (newPage: number) => void = () => {};
+  void onPageChange;
   export let onOpenDetails: (stock: StockCardItem) => void = () => {};
 </script>
 
@@ -46,15 +50,20 @@
       </p>
     </div>
   {:else}
-    <!-- Total count summary -->
-    <div class="flex items-center justify-between text-xs text-slate-400 mb-4 px-1">
+    <!-- AI Recommendation Header -->
+    <div class="flex items-center justify-between mb-4 px-1">
       <div class="flex items-center gap-2">
-        <span>Menampilkan {stocks.length} dari {totalCount} instrumen</span>
+        <h2 class="text-sm font-bold text-white flex items-center gap-1.5">
+          <span class="text-[#E1242E]">✦</span>
+          Saham Pilihan Rekomendasi AI
+          <span class="ml-1 px-2 py-0.5 rounded-full bg-[#E1242E]/15 border border-[#E1242E]/30 text-[#E1242E] text-[10px] font-bold tracking-wider">
+            {stocks.length} terpilih
+          </span>
+        </h2>
         {#if isLoading}
           <CircleNotch size={14} class="animate-spin text-[#E1242E]" />
         {/if}
       </div>
-      <span>Halaman {page} dari {totalPages || 1}</span>
     </div>
 
     <!-- Grid Container with smooth opacity transition -->
@@ -72,35 +81,6 @@
         />
       {/each}
     </div>
-
-    <!-- Pagination Controls -->
-    {#if totalPages > 1}
-      <div class="flex items-center justify-center gap-3 pt-4 border-t border-slate-800/80">
-        <button
-          type="button"
-          disabled={page <= 1}
-          on:click={() => onPageChange(page - 1)}
-          class="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900/80 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
-        >
-          <CaretLeft size={14} />
-          <span>{$t("stocks.pagination.prev")}</span>
-        </button>
-
-        <span class="text-xs text-slate-400 font-mono px-3">
-          {page} / {totalPages}
-        </span>
-
-        <button
-          type="button"
-          disabled={page >= totalPages}
-          on:click={() => onPageChange(page + 1)}
-          class="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900/80 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
-        >
-          <span>{$t("stocks.pagination.next")}</span>
-          <CaretRight size={14} />
-        </button>
-      </div>
-    {/if}
   {/if}
 </div>
 

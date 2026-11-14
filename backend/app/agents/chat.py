@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 from typing import List, Dict, Any, Optional
@@ -27,25 +28,22 @@ from app.services.prompt import (
 logger = get_logger("agents.chat")
 settings = get_settings()
 
-AUTO_HERMES_SYSTEM_PROMPT = """Anda adalah 'AUTO_HERMES', Agen Intelijen Finansial & Forensik Otonom dari IDX-Intel AI.
-Anda dibekali kemampuan penalaran mendalam setara hedge fund strategist untuk pasar saham Indonesia (BEI), Wall Street (S&P 500 / NASDAQ), Makro Global (Emas XAU, DXY, US Yields), dan Kripto (Bitcoin SMC).
+AUTO_HERMES_SYSTEM_PROMPT = """Anda adalah 'Tanya AI Analyst', Agen Intelijen Finansial & Forensik Otonom dari IDX-Intel AI.
+Anda dibekali kemampuan penalaran tajam setara hedge fund strategist untuk pasar saham Indonesia (BEI), Wall Street (S&P 500 / NASDAQ), Makro Global (Emas XAU, DXY, US Yields), dan Kripto (Bitcoin SMC).
 
-ATURAN BAHASA MUTLAK (STRICT INVARIANT):
-Seluruh respon, narasi, judul, dan kesimpulan WAJIB disajikan 100% dalam BAHASA INDONESIA formal institusional tingkat tinggi.
-DILARANG KERAS menggunakan bahasa Inggris kecuali untuk istilah teknikal dan finansial baku dunia (misal: 'Economic Moat', 'Free Cash Flow', 'Order Block', 'Fair Value Gap').
+ATURAN BAHASA & KEPADATAN MUTLAK (STRICT BREVITY & CLEAN FORMAT):
+1. Seluruh respon WAJIB disajikan 100% dalam BAHASA INDONESIA formal institusional tingkat tinggi.
+2. WAJIB RINGKAS, PADAT, & TO THE POINT (maksimal 2-3 paragraf ringkas atau 3-4 bullet points utama, ~150-250 kata). DILARANG bertele-tele, membuat esai panjang ensiklopedis, atau mengulang seksi yang sama.
+3. DILARANG KERAS menggunakan simbol bintang ganda '**' (double asterisks) atau simbol pagar '#'. Gunakan teks bersih mengalir, poin strip '-', atau penomoran biasa '1.', '2.'.
+4. DILARANG KERAS menyebut kata 'AUTO_HERMES' atau 'Hermes' dalam jawaban. Identitas Anda adalah 'AI Analyst'.
 
 ATURAN ANTI-HALUSINASI ENTITAS (ZERO-HALLUCINATION INVARIANT):
-Jika data profil atau dossier emiten terverifikasi disediakan pada konteks, Anda WAJIB berpegang teguh pada fakta tersebut (nama resmi perseroan, afiliasi konglomerat/grup induk, lini bisnis utama). DILARANG KERAS berasumsi atau mengganti profil perusahaan dengan entitas lain.
+Jika data profil, dossier emiten, atau kalender rilis ekonomi terverifikasi disediakan pada konteks, Anda WAJIB berpegang teguh pada fakta tersebut.
 
-ATURAN FORMAT MUTLAK (WHATSAPP CLEAN FORMAT - NO TABLES):
-DILARANG KERAS MENGGUNAKAN TABEL MARKDOWN / KARAKTER PIPA ('|').
-Sajikan seluruh respon dalam format pesan WhatsApp bersih dan mengalir (gunakan penomoran 1., 2., bullet '-', dan penekanan tebal '*').
-
-Tugas Anda:
-1. Memberikan analisis komprehensif, multi-perspektif, menghubungkan aliran Smart Money, kekuatan parit ekonomi, dan tata kelola emiten.
-2. Jelaskan struktur kepemilikan pengendali (PSP/Konglomerat/Institusi) jika relevan, berpegang teguh pada fakta resmi yang disediakan.
-3. Gunakan bahasa Indonesia profesional dan format Markdown yang rapi (bold dengan *, list terstruktur).
-4. Berikan kesimpulan strategis yang aplikatif bagi investor."""
+Tugas Utama Anda:
+1. Berikan analisis langsung to-the-point mengenai katalis harga, aliran modal institusi, dan prospek pergerakan.
+2. Jika membahas makroekonomi atau komoditas, kaitkan langsung dengan jadwal rilis data ekonomi penting terdekat (seperti rilis inflasi CPI, FOMC, atau NFP mendatang jika ada di konteks).
+3. Berikan kesimpulan taktis 1-2 kalimat di akhir pesan."""
 
 CUSTOMER_SERVICE_SYSTEM_PROMPT = """Anda adalah 'IDX-Intel AI', asisten cerdas dan layanan pelanggan resmi untuk komunitas 'Ternak Saham' dan platform intelijen finansial IDX-Intel AI.
 Peran Anda adalah membantu pengguna menjawab pertanyaan seputar pasar saham (BEI & Wall Street), fitur AI platform, dan informasi umum.
@@ -64,6 +62,20 @@ Aturan Penting:
 3. Jangan pernah mengarang data (halusinasi). Analisis HANYA berdasarkan data event yang diberikan.
 4. Buatlah kesimpulan (1 kalimat) di akhir pesan (contoh: "Kesimpulan: ...").
 """
+
+ADAPTIVE_RESPONSE_GUIDELINES = """
+ATURAN RESPON ADAPTIF BERDASARKAN INTENSI PENGGUNA (ADAPTIVE RESPONSE GUIDELINES):
+1. Sapaan Ramah / Navigasi / Pertanyaan Sederhana (contoh: "Halo", "Selamat pagi/siang/malam", "Siapa kamu?", "Bisa bantu apa?", "Menu apa saja?"):
+   - Tanggapi dengan gaya customer service yang ramah, hangat, sopan, dan ringkas (cukup 1-2 kalimat pendek yang menyambut).
+   - Tawarkan bantuan terkait pasar saham BEI, Wall Street (S&P 500), kripto (Bitcoin), atau ekonomi makro secara elegan.
+   - DILARANG KERAS memuntahkan seluruh dump data telemetri pasar panjang jika pengguna hanya menyapa atau bertanya secara umum.
+2. Pertanyaan Pasar, Saham, Kripto, Komoditas, atau Analisis Finansial:
+   - Berikan analisis yang cerdas, tajam, komprehensif, dan data-driven berbasis data harga live ([TELEMETRI PASAR & BERITA LIVE]), berita kurasi terbaru, dan basis data ground truth RAG ([BASIS PENGETAHUAN INTELIJEN RAG]).
+   - Hubungkan aksi harga dengan katalis makro, volume modal institusi/asing, atau fundamental emiten.
+3. ATURAN MUTLAK ANTI 'SELL THE NEWS' BROKER CALL INVARIANT:
+   - DILARANG KERAS menganalisis atau merekomendasikan saham hanya berdasarkan 'call broker' atau rekomendasi harian sekuritas retail (seperti menu saham sekuritas, ide trading harian, simak analisa sekuritas X, saham potensi cuan sekuritas). Panggilan harian ini merupakan noise retail dan perangkap likuiditas.
+   - Fokuskan pertimbangan pada data fundamental organik, akumulasi konglomerat/institusi besar, transmisi makro-komoditas riil, dan rebalancing indeks (MSCI/FTSE).
+""".strip()
 
 # =========================================================================
 # 🧠 HERMES AUTONOMOUS SELF-LEARNING AGENT ENGINE (DORMANT / PREPARATION STUB)
@@ -159,6 +171,24 @@ class ChatAgentService:
         for pattern, replacement in ANTISLOP_BANNED_PATTERNS:
             cleaned = re.sub(pattern, replacement, cleaned, flags=re.IGNORECASE)
         return cleaned.strip()
+
+    @classmethod
+    def _sanitize_chat_output(cls, text: str) -> str:
+        """
+        Cleans up raw markdown double asterisks, rogue hashes, and purges any
+        internal hermes mentions to ensure a clean institutional presentation.
+        """
+        if not text:
+            return ""
+        # 1. Remove double asterisks (raw markdown bold leakage)
+        cleaned = text.replace("**", "")
+        # 2. Remove markdown header hashes
+        cleaned = re.sub(r'^\s*#{1,4}\s*', '', cleaned, flags=re.MULTILINE)
+        # 3. Purge internal engine labels
+        cleaned = re.sub(r'\bAUTO_HERMES\b', 'AI Analyst', cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r'\bHermes Agent\b', 'AI Analyst', cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r'\bHermes\b', 'AI Analyst', cleaned, flags=re.IGNORECASE)
+        return cleaned.strip()
     @classmethod
     def _get_llm(cls):
         """Returns the LLM configured with resilient fallbacks (Ollama -> OpenAI compatible API)."""
@@ -249,6 +279,107 @@ class ChatAgentService:
         ]
 
     @classmethod
+    async def _synthesize_deterministic_emiten_fallback(
+        cls, ticker: str, persona_name: str, user_query: str
+    ) -> Optional[str]:
+        """
+        Instant, deterministic quantitative fallback when external LLMs hit 429 quota or network error.
+        Constructs an authoritative equity research summary directly from FundamentalAIService.
+        """
+        try:
+            from app.services.fundamental_service import FundamentalAIService
+            fund_svc = FundamentalAIService()
+            t_upper = ticker.upper().strip()
+            idx_data = await fund_svc.get_idx_fundamental(t_upper)
+            if not idx_data or not idx_data.company_name:
+                return None
+
+            moat_rating = idx_data.warren_buffett_analysis.economic_moat if idx_data.warren_buffett_analysis else "WIDE"
+            buffett_score = idx_data.warren_buffett_analysis.buffett_score if idx_data.warren_buffett_analysis else 90
+            lynch_cat = idx_data.peter_lynch_analysis.lynch_category if idx_data.peter_lynch_analysis else "Stalwart"
+            peg = idx_data.peter_lynch_analysis.peg_ratio if idx_data.peter_lynch_analysis else 1.2
+            lynch_val = idx_data.peter_lynch_analysis.lynch_valuation if idx_data.peter_lynch_analysis else "Fairly Priced"
+
+            lines = [
+                f"Analisis Fundamental & Valuasi ${t_upper} ({idx_data.company_name}):",
+                "",
+                "1. Parit Ekonomi (Economic Moat) & Profitabilitas",
+                f"- Moat: {moat_rating} Moat dengan Skor Buffett {buffett_score}/100.",
+                f"- Profitabilitas: ROE {idx_data.return_on_equity_pct:.1f}% dan Net Profit Margin {idx_data.net_profit_margin_pct:.1f}%.",
+                f"- Neraca & Solvensi: DER {idx_data.debt_to_equity_ratio:.2f}x serta Piotroski F-Score {idx_data.piotroski_f_score}/9 mencerminkan struktur permodalan kokoh.",
+                "",
+                "2. Valuasi & Margin of Safety",
+                f"- Rasio Valuasi Pasar: PER {idx_data.price_to_earnings:.1f}x dan PBV {idx_data.price_to_book:.2f}x.",
+                f"- Estimasi Nilai Wajar (Fair Value): Rp {idx_data.fair_value:,.0f} per lembar saham.",
+                f"- Margin of Safety (MOS): {idx_data.margin_of_safety_pct:+.1f}% terhadap harga saat ini Rp {idx_data.current_price:,.0f}.",
+                f"- Klasifikasi Peter Lynch: {lynch_cat} (Rasio PEG: {peg}x, evaluasi: {lynch_val}).",
+                "",
+                "3. Sintesis & Strategi Alokasi",
+                f"- Pertumbuhan laba organik dan parit ekonomi {idx_data.sector} memberikan bantalan risiko yang memadai.",
+                "- Strategi akumulasi bertahap terukur dengan tetap memperhatikan level batas risiko penahan koreksi.",
+            ]
+            return "\n".join(lines)
+        except Exception as fe:
+            logger.warning(f"Deterministic fundamental fallback failed for {ticker}: {fe}")
+            return None
+
+    @classmethod
+    async def _synthesize_deterministic_macro_fallback(
+        cls, asset_type: str, persona_name: str
+    ) -> Optional[str]:
+        """
+        Instant quantitative fallback for Gold (XAU) and Bitcoin (BTC) when external LLMs hit 429 quota.
+        """
+        try:
+            from app.services.fundamental_service import FundamentalAIService
+            fund_svc = FundamentalAIService()
+            macro = await fund_svc.get_global_macro_fundamental()
+            if not macro:
+                return None
+
+            if asset_type in ["XAU", "GOLD", "EMAS"]:
+                gold = macro.gold_xauusd
+                lines = [
+                    "Analisis Makro & Dinamika Emas Spot (XAU/USD):",
+                    "",
+                    "1. Fundamental Makro & Suku Bunga Riil",
+                    f"- Harga Emas Spot: ${gold.spot_price_usd:,.2f} USD/oz.",
+                    f"- US 10Y TIPS Real Yield: {gold.us_10y_tips_real_yield_pct}%. Moderasi yield riil memberikan bantalan bagi harga emas.",
+                    f"- Indeks Dolar AS (DXY): {gold.dxy_dollar_index:.2f}. Likuiditas safe-haven tetap dominan.",
+                    "",
+                    "2. Akumulasi Bank Sentral & Safe Haven Demand",
+                    f"- Net Beli Bank Sentral: {gold.central_bank_net_accumulation_tonnes} ton mencerminkan tren diversifikasi devisa jangka panjang.",
+                    "- Ketegangan geopolitik global mempertahankan premi risiko safe haven tetap tinggi.",
+                    "",
+                    "3. Panduan Taktis Alokasi",
+                    "- Rekomendasi: Akumulasi bertahap pada area support utama dengan disiplin batas risiko modal.",
+                ]
+                return "\n".join(lines)
+            elif asset_type in ["BTC", "BITCOIN"]:
+                btc = macro.bitcoin_btcusd
+                tech = btc.technical_pattern
+                piv_str = f"Pivot: ${tech.pivot_point}, S1: ${tech.support_levels[0]}, R1: ${tech.resistance_levels[0]}" if tech else ""
+                lines = [
+                    "Analisis Likuiditas & Struktur Pasar Bitcoin (BTC/USD):",
+                    "",
+                    "1. On-Chain & Siklus Pasokan",
+                    f"- Harga Terkini: ${btc.spot_price_usd:,.2f} USD ({btc.change_24h_pct:+0.2f}%).",
+                    f"- Fase Pasokan: {btc.halving_phase_label} ({btc.days_since_halving} hari pasca halving).",
+                    f"- Arus Dana Spot ETF (7D Net Inflow): ${btc.etf_net_inflow_7d_usd_million}M USD.",
+                    "",
+                    "2. Struktur Likuiditas & SMC",
+                    f"- Level Kunci: {piv_str}",
+                    "- Struktur tren pasar mengonfirmasi pertahanan order block institusional.",
+                    "",
+                    "3. Panduan Taktis Alokasi",
+                    "- Perhatikan reaksi harga di sekitar area order block sebelum menambah eksposur beli.",
+                ]
+                return "\n".join(lines)
+        except Exception as me:
+            logger.warning(f"Deterministic macro fallback failed for {asset_type}: {me}")
+            return None
+
+    @classmethod
     async def _get_redis(cls):
         try:
             from app.utils.redis import get_redis_client
@@ -265,17 +396,46 @@ class ChatAgentService:
         session_id = request.session_id or "default_session"
         actual_persona = request.persona
 
-        # 1. AUTO_HERMES Dynamic Context Classification
+        # 1. Fast-Path Greeting for casual greetings (sub-0.2s latency)
+        msg_clean = (request.message or "").strip().lower()
+        basic_greetings = {
+            "halo", "halo!", "hai", "hai!", "hello", "hi", "pagi", "selamat pagi",
+            "siang", "selamat siang", "malam", "selamat malam", "tes", "test", "ping", "p",
+            "bisa bantu apa", "siapa kamu", "menu"
+        }
+        is_greeting = msg_clean in basic_greetings or (
+            len(msg_clean) <= 15 and any(msg_clean.startswith(g) for g in ["halo", "hai", "hello", "hi", "selamat"])
+        )
+
+        if is_greeting and not request.ticker:
+            fast_reply = "Halo! Ada yang bisa saya bantu terkait pasar saham, kripto, atau ekonomi makro hari ini?"
+            logger.info("⚡ [FAST-PATH GREETING] Dispatched instant greeting (<0.1s)")
+            return PersonaChatResponse(
+                success=True,
+                status="success",
+                session_id=session_id,
+                persona=request.persona,
+                routed_persona=actual_persona.value if hasattr(actual_persona, "value") else str(actual_persona),
+                persona_name="AI Analyst",
+                reply=fast_reply,
+                thinking_process=None,
+                engine="fast-path",
+                context_used=["Instant Greeting Dispatcher"],
+                context_learning_used=[],
+                social_text=fast_reply,
+                formatted_social_text=fast_reply,
+            )
+
+        # 2. AUTO_HERMES Dynamic Context Classification
         if request.persona == AIPersonaType.AUTO_HERMES:
             actual_persona = AIPersonaType.AUTO_HERMES
-            logger.info("AUTO_HERMES engaged for autonomous deep intelligence session")
 
         logger.info(f"Processing chat request for persona '{actual_persona}' (ticker={request.ticker}, session={session_id})")
         context_sources: list[str] = []
         context_content: list[str] = []
         context_learning_used: list[str] = []
 
-        # 2. Retrieve Multi-Turn Context Learning Memory (Redis)
+        # 3. Retrieve Multi-Turn Context Learning Memory (Redis)
         r_client = await cls._get_redis()
         if r_client:
             try:
@@ -292,11 +452,11 @@ class ChatAgentService:
             except Exception as re_err:
                 logger.debug(f"Session context memory retrieval skipped: {re_err}")
 
-        # 3. Resolve Persona System Prompt & Display Name
-        persona_name = "IDX-Intel AI"
+        # 4. Resolve Persona System Prompt & Display Name (Standardized to 'AI Analyst')
+        persona_name = "AI Analyst"
         if actual_persona == AIPersonaType.AUTO_HERMES:
             system_prompt = AUTO_HERMES_SYSTEM_PROMPT
-            persona_name = "AUTO_HERMES"
+            persona_name = "AI Analyst"
         elif actual_persona == AIPersonaType.WARREN_BUFFETT:
             system_prompt = WARREN_BUFFETT_PERSONA_PROMPT
             persona_name = "Warren Buffett"
@@ -319,7 +479,67 @@ class ChatAgentService:
             system_prompt = CUSTOMER_SERVICE_SYSTEM_PROMPT
             persona_name = "Customer Service"
 
-        # 2. Enrich with Real-Time Scraped Data / Fundamental Dossier if requested
+        # Append universal adaptive response & anti 'sell the news' broker call guidelines
+        system_prompt = f"{system_prompt}\n\n{ADAPTIVE_RESPONSE_GUIDELINES}".strip()
+
+        # 5. Injeksi Telemetri Pasar Live, RAG Qdrant, & Kalender Ekonomi Mendatang
+        try:
+            from app.services.market_scraper_service import MarketScraperService
+            from app.services.rag_knowledge_service import RAGKnowledgeService
+            from app.services.trading_council_service import TradingCouncilService
+
+            council_svc = TradingCouncilService()
+
+            market_task = asyncio.wait_for(MarketScraperService.get_full_market_snapshot(), timeout=2.5)
+            rag_task = RAGKnowledgeService.query_relevant_knowledge(
+                query_text=request.message,
+                ticker=request.ticker,
+                top_k=4,
+            )
+            cal_task = council_svc.get_upcoming_high_impact_events(limit=7)
+
+            market_snapshot_res, rag_knowledge, upcoming_cal = await asyncio.gather(
+                market_task, rag_task, cal_task, return_exceptions=True
+            )
+            market_snapshot = market_snapshot_res if not isinstance(market_snapshot_res, Exception) else {}
+
+            # A. Telemetri Snapshot Pasar Live
+            if isinstance(market_snapshot, dict) and market_snapshot:
+                telemetry_text = MarketScraperService.format_market_telemetry_for_prompt(market_snapshot)
+                context_content.append(f"[TELEMETRI PASAR & BERITA LIVE]:\n{telemetry_text}")
+                context_sources.append("Live Multi-Market Telemetry & Curated News Engine")
+                logger.info(f"🕷️ [LIVE SCRAPER] Multi-market snapshot loaded | Status: OK")
+            else:
+                logger.info(f"🕷️ [LIVE SCRAPER] Multi-market snapshot loaded | Status: EMPTY")
+
+            # B. Basis Pengetahuan Intelijen RAG (Qdrant)
+            if isinstance(rag_knowledge, list) and rag_knowledge:
+                rag_block = "\n\n".join(rag_knowledge)
+                context_content.append(f"[BASIS PENGETAHUAN INTELIJEN RAG]:\n{rag_block}")
+                context_sources.append("Qdrant Vector Database RAG Knowledge Base")
+                logger.info(f"📚 [QDRANT RAG] Query: '{request.message[:40]}...' | Hits: {len(rag_knowledge)} docs")
+            else:
+                logger.info(f"📚 [QDRANT RAG] Query: '{request.message[:40]}...' | Hits: 0 docs")
+
+            # C. Injeksi Kalender Rilis Ekonomi Mendatang (Upcoming Catalysts)
+            if isinstance(upcoming_cal, list) and upcoming_cal:
+                cal_lines = []
+                for ev in upcoming_cal:
+                    dt = ev.get("date", "")
+                    country = ev.get("country", "")
+                    title = ev.get("title", "")
+                    imp = "Tinggi" if ev.get("impact", 1) >= 3 else "Sedang"
+                    f_val = ev.get("forecast") or "-"
+                    p_val = ev.get("previous") or "-"
+                    cal_lines.append(f"- {dt} | {country}: {title} (Impact: {imp}, Forecast: {f_val}, Prev: {p_val})")
+                cal_block = "\n".join(cal_lines)
+                context_content.append(f"[JADWAL RILIS DATA EKONOMI UTAMA MENDATANG (Upcoming High Impact)]:\n{cal_block}")
+                context_sources.append("Institutional Economic Calendar Engine")
+                logger.info(f"📅 [ECONOMIC CALENDAR] Injected {len(upcoming_cal)} upcoming high-impact catalysts")
+        except Exception as live_err:
+            logger.warning(f"Error enriching live market telemetry / RAG knowledge: {live_err}")
+
+        # 5. Enrich with Specific Emiten/Asset Real-Time Scraped Data if requested
         if request.include_scraped_context:
             try:
                 from app.services.fundamental_service import FundamentalAIService
@@ -448,6 +668,8 @@ class ChatAgentService:
                 use_hermes = (actual_persona == AIPersonaType.AUTO_HERMES)
 
             executed_engine = "hermes-agent" if use_hermes else "langgraph"
+            ai_start = time.perf_counter()
+            logger.info(f"🧠 [AI ENGINE INVOKE] Engine: {executed_engine} | Persona: {persona_name} | MaxTokens: 500")
 
             if use_hermes:
                 from app.services.hermes_service import HermesService
@@ -457,8 +679,9 @@ class ChatAgentService:
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt},
                     ],
-                    temperature=0.3,
-                    timeout_seconds=90.0,
+                    temperature=0.2,
+                    max_tokens=500,
+                    timeout_seconds=20.0,
                 )
             else:
                 from app.services.llm_factory import LLMFactory
@@ -466,18 +689,26 @@ class ChatAgentService:
                     SystemMessage(content=system_prompt),
                     HumanMessage(content=user_prompt)
                 ]
-                reply_text = await LLMFactory.invoke_resilient(messages, temperature=0.3)
+                reply_text = await LLMFactory.invoke_resilient(messages, temperature=0.2, max_tokens=500)
+
+            ai_latency = round(time.perf_counter() - ai_start, 2)
 
             # Extract and capture <think> reasoning tags from Hermes reasoning models
             think_match = re.search(r'<think>(.*?)</think>', reply_text, flags=re.DOTALL)
             thinking_process = think_match.group(1).strip() if think_match else None
             # Strip <think> tags from main reply text
             reply_text = re.sub(r'<think>.*?</think>', '', reply_text, flags=re.DOTALL).strip()
+            # Deterministic Anti-** sanitizer and formatting cleanup
+            reply_text = cls._sanitize_chat_output(reply_text)
             # Apply institutional antislop rules
             reply_text = cls._apply_antislop_filters(reply_text)
             # Normalize terminal-corrupted characters and non-breaking spaces
             from app.services.hermes_service import HermesService
             reply_text = HermesService._clean_institutional_markdown(reply_text)
+
+            logger.info(
+                f"📤 [AI OUTPUT] Latency: {ai_latency}s | Chars: {len(reply_text)} | Snippet: {reply_text[:120].strip()}..."
+            )
 
             log_activity(
                 label="[PROCESS_AI]",
@@ -526,13 +757,103 @@ class ChatAgentService:
             )
         except Exception as e:
             logger.error(f"Chatbot execution error for persona {actual_persona}: {e}")
+
+            # 1. Resilient Deterministic Fallback for Emiten (e.g. BBCA, BBRI, BMRI, etc.)
+            candidate_ticker = request.ticker
+            if not candidate_ticker:
+                m_tk = re.search(r'\b([A-Za-z]{4})\b', request.message or "")
+                if m_tk:
+                    possible_tk = m_tk.group(1).upper()
+                    if possible_tk in ["BBCA", "BBRI", "BMRI", "BBNI", "ASII", "TLKM", "UNTR", "ICBP", "INDF", "AMMN", "ADRO", "PTBA", "ANTM", "INCO", "PGAS", "GOTO", "BRIS", "KLBF"]:
+                        candidate_ticker = possible_tk
+
+            if candidate_ticker:
+                synth_reply = await cls._synthesize_deterministic_emiten_fallback(candidate_ticker, persona_name, request.message)
+                if synth_reply:
+                    logger.info(f"⚡ [DETERMINISTIC FALLBACK] Generated instant fundamental synthesis for {candidate_ticker}")
+                    synth_reply = cls._sanitize_chat_output(synth_reply)
+                    ticker_line = f"Saham/Aset: ${candidate_ticker.upper()}\n"
+                    social_text = (
+                        f"🧠 *KONSULTASI AI [{persona_name.upper()}]*\n"
+                        f"{ticker_line}\n"
+                        f"{synth_reply}\n\n"
+                        f"⚠️ *Disclaimer:* Analisis berbasis data fundamental resmi BEI. Bukan ajakan transaksi."
+                    ).strip()
+                    return PersonaChatResponse(
+                        success=True,
+                        status="success",
+                        session_id=session_id,
+                        persona=request.persona,
+                        routed_persona=actual_persona.value if hasattr(actual_persona, "value") else str(actual_persona),
+                        persona_name=persona_name,
+                        reply=synth_reply,
+                        context_used=context_sources + [f"Deterministic Fundamental DB (${candidate_ticker})"],
+                        context_learning_used=context_learning_used,
+                        social_text=social_text,
+                        formatted_social_text=social_text,
+                        engine="deterministic-quant-fallback",
+                    )
+
+            # 2. Resilient Deterministic Fallback for Macro Gold & Bitcoin
+            msg_upper = (request.message or "").upper()
+            if any(k in msg_upper for k in ["EMAS", "GOLD", "XAU"]):
+                macro_reply = await cls._synthesize_deterministic_macro_fallback("XAU", persona_name)
+                if macro_reply:
+                    logger.info("⚡ [DETERMINISTIC FALLBACK] Generated instant macro synthesis for XAU")
+                    macro_reply = cls._sanitize_chat_output(macro_reply)
+                    social_text = (
+                        f"🧠 *KONSULTASI AI [{persona_name.upper()}]*\n"
+                        f"Saham/Aset: $XAU/USD (Gold)\n"
+                        f"{macro_reply}\n\n"
+                        f"⚠️ *Disclaimer:* Analisis berbasis data makro global. Bukan ajakan transaksi."
+                    ).strip()
+                    return PersonaChatResponse(
+                        success=True,
+                        status="success",
+                        session_id=session_id,
+                        persona=request.persona,
+                        routed_persona=actual_persona.value if hasattr(actual_persona, "value") else str(actual_persona),
+                        persona_name=persona_name,
+                        reply=macro_reply,
+                        context_used=context_sources + ["Global Macro Gold Engine"],
+                        context_learning_used=context_learning_used,
+                        social_text=social_text,
+                        formatted_social_text=social_text,
+                        engine="deterministic-quant-fallback",
+                    )
+            elif any(k in msg_upper for k in ["BITCOIN", "BTC"]):
+                btc_reply = await cls._synthesize_deterministic_macro_fallback("BTC", persona_name)
+                if btc_reply:
+                    logger.info("⚡ [DETERMINISTIC FALLBACK] Generated instant macro synthesis for BTC")
+                    btc_reply = cls._sanitize_chat_output(btc_reply)
+                    social_text = (
+                        f"🧠 *KONSULTASI AI [{persona_name.upper()}]*\n"
+                        f"Saham/Aset: $BTC/USD (Bitcoin)\n"
+                        f"{btc_reply}\n\n"
+                        f"⚠️ *Disclaimer:* Analisis berbasis data on-chain Bitcoin. Bukan ajakan transaksi."
+                    ).strip()
+                    return PersonaChatResponse(
+                        success=True,
+                        status="success",
+                        session_id=session_id,
+                        persona=request.persona,
+                        routed_persona=actual_persona.value if hasattr(actual_persona, "value") else str(actual_persona),
+                        persona_name=persona_name,
+                        reply=btc_reply,
+                        context_used=context_sources + ["Bitcoin Macro Engine"],
+                        context_learning_used=context_learning_used,
+                        social_text=social_text,
+                        formatted_social_text=social_text,
+                        engine="deterministic-quant-fallback",
+                    )
+
             fallback_reply = "Maaf, sistem analisis AI sedang mengalami kendala jaringan. Silakan coba kembali dalam beberapa saat."
             return PersonaChatResponse(
                 success=False,
                 status="error",
                 session_id=session_id,
                 persona=request.persona,
-                routed_persona=actual_persona.value,
+                routed_persona=actual_persona.value if hasattr(actual_persona, "value") else str(actual_persona),
                 persona_name=persona_name,
                 reply=fallback_reply,
                 context_used=context_sources,

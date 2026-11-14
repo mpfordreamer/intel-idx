@@ -290,11 +290,15 @@ class BroadcastService:
 
     @staticmethod
     def _clean_phone_to_chat_id(phone_or_chat: str) -> str:
-        """Normalizes phone string or chat ID to WAHA format."""
-        target = phone_or_chat.strip()
+        """Normalizes phone string or chat ID to WAHA format, supporting group JIDs (120363*@g.us)."""
+        target = str(phone_or_chat or "").split("#")[0].strip()
         if "@" in target:
+            if target.startswith("120363") and target.endswith("@c.us"):
+                return f"{target[:-5]}@g.us"
             return target
         clean_num = re.sub(r"[^\d]", "", target)
+        if clean_num.startswith("120363"):
+            return f"{clean_num}@g.us"
         if clean_num.startswith("0"):
             clean_num = "62" + clean_num[1:]
         elif not clean_num.startswith("62") and len(clean_num) > 8:

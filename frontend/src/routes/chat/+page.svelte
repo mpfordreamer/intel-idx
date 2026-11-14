@@ -61,7 +61,7 @@
       <div class="flex items-center gap-2">
         <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
         <span class="text-xs font-bold text-emerald-400 tracking-wider">
-          ONLINE · Qwen-3.8 / Hermes
+          ONLINE · AI Intelligence
         </span>
       </div>
     </div>
@@ -79,7 +79,7 @@
               Terminal Konsultasi AI Pasar Modal
             </h1>
             <p class="text-[11px] text-slate-400">
-              Didukung AUTO_HERMES Autonomous Context & Intelligence Classifier
+              Didukung AI Autonomous Mode Context & Intelligence Classifier
             </p>
           </div>
         </div>
@@ -91,7 +91,7 @@
             title="Sistem mengenali konteks dan persona ahli secara otonom dari pertanyaan Anda"
           >
             <Sparkle size={14} weight="fill" />
-            <span>AUTO_HERMES Autonomous</span>
+            <span>AI Autonomous Mode</span>
           </div>
 
           <input
@@ -121,10 +121,10 @@
               {#if m.sender === "ai" && m.personaName}
                 <div class="text-[11px] font-bold text-amber-400 mb-1 flex items-center gap-1.5">
                   <Sparkle size={13} weight="fill" />
-                  <span>{m.personaName}</span>
+                  <span>{m.personaName && !m.personaName.toLowerCase().includes('hermes') && m.personaName !== 'AUTO_HERMES' ? m.personaName : 'AI Analyst'}</span>
                 </div>
               {/if}
-              {m.text}
+              {m.text.replace(/\*\*/g, '')}
 
               <!-- Social copy button if available -->
               {#if m.socialText}

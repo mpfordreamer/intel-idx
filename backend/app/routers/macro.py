@@ -170,6 +170,38 @@ async def browse_multi_asset_stocks(
         )
 
 
+@router.get(
+    "/stocks/ai-recommended",
+    summary="[AI Rekomendasi Saham IDX] Kurasi saham IDX AI 3-pilar (Makro + IHSG + Komoditas) via HermesService",
+    status_code=status.HTTP_200_OK,
+)
+async def get_ai_recommended_idx_stocks(
+    force_refresh: bool = Query(default=False, description="Paksa refresh kalkulasi dari sumber live"),
+):
+    """
+    Mengembalikan daftar saham IDX yang dikurasi secara cerdas oleh Hermes AI Engine
+    berdasarkan 3 pilar analitik:
+    - Pilar 1: Rezim Makro Global (DXY, Yields, Komoditas) via MacroService
+    - Pilar 2: Kondisi IHSG & Sentimen Pasar Domestik via IHSGDossierService
+    - Pilar 3: Rekomendasi Sektor Komoditas via SectorService (category='commodity')
+
+    Menyertakan evaluasi gaya trading (DAILY_TRADE, SWING_TRADE, INVESTING),
+    persona Warren Buffett dengan kriteria Jumbo Dividen (yield > 5%),
+    blok penalaran kognitif <think>, dan penyesuaian pre-market sebelum 10:00 WITA.
+    Dilengkapi Multi-Tier Persistent Cache (<5ms cold start recovery).
+    """
+    from app.services.unified_stock_service import UnifiedStockService
+    unified_svc = UnifiedStockService()
+    try:
+        return await unified_svc.get_ai_recommended_idx_stocks(force_refresh=force_refresh)
+    except Exception as e:
+        logger.error(f"Error fetching AI-recommended IDX stocks: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to fetch AI-recommended IDX stocks: {str(e)}",
+        )
+
+
 # =====================================================================
 # 2. 🌐 12 KOMODITAS FISIK GLOBAL & PROKSI ETF ACUAN
 # =====================================================================
@@ -405,7 +437,7 @@ async def get_macro_economic_calendar(
     impact: Optional[int] = Query(default=None, ge=1, le=3, description="Filter dampak minimum: 1 (Low), 2 (Medium), 3 (High)"),
     category: Optional[str] = Query(default=None, description="Filter kategori (Employment, Inflation, Central Bank, Growth)"),
     query: Optional[str] = Query(default=None, description="Pencarian kata kunci"),
-    limit: int = Query(default=60, ge=1, le=300, description="Batas jumlah peristiwa"),
+    limit: int = Query(default=300, ge=1, le=500, description="Batas jumlah peristiwa"),
 ):
     """
     Fungsi/Tujuan:

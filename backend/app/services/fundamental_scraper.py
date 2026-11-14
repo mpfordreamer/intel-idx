@@ -1,8 +1,14 @@
+import asyncio
 import hashlib
+import json
+import math
+import time
 from typing import Any
 import httpx
 from app.utils.logger import get_logger
 from app.utils.db_session import async_session_factory
+from app.utils.redis import get_redis_client
+from app.utils.circuit_breaker import CircuitBreaker
 from app.repositories.fundamental_repository import FundamentalRepository
 
 logger = get_logger("services.fundamental_scraper")
@@ -20,6 +26,79 @@ class FundamentalScraperService:
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
         "Accept": "application/json",
     }
+
+    _IDX_SCANNER_URL = "https://scanner.tradingview.com/indonesia/scan"
+    _IDX_SCANNER_REDIS_KEY = "cache:tv:idx_fundamentals_scanner_v2"
+    _IDX_SCANNER_REDIS_TTL = 60
+    _IDX_SCANNER_COOLDOWN_SEC = 5.0
+    _idx_scanner_cache: dict[str, dict[str, Any]] = {}
+    _idx_scanner_last_fetch: float = 0.0
+    _idx_scanner_lock: asyncio.Lock | None = None
+    _idx_scanner_lock_loop: asyncio.AbstractEventLoop | None = None
+
+    @classmethod
+    def _get_scanner_lock(cls) -> asyncio.Lock:
+        loop = asyncio.get_running_loop()
+        if cls._idx_scanner_lock is None or cls._idx_scanner_lock_loop is not loop:
+            cls._idx_scanner_lock = asyncio.Lock()
+            cls._idx_scanner_lock_loop = loop
+        return cls._idx_scanner_lock
+
+    @staticmethod
+    def _safe_float(val: Any, digits: int | None = 2) -> float | None:
+        if val is None:
+            return None
+        try:
+            f = float(val)
+            if math.isnan(f) or math.isinf(f):
+                return None
+            return round(f, digits) if digits is not None else f
+        except (TypeError, ValueError):
+            return None
+
+    @classmethod
+    def _resolve_tv_dividend_yield(
+        cls,
+        yield_current: Any,
+        yield_indicated: Any,
+        yield_recent: Any,
+        dps_fy: Any,
+        close_price: Any,
+    ) -> float | None:
+        """
+        Resolves TradingView dividend yield (%) across multiple screener columns
+        with DPS/Close fallback so missing 'dividend_yield_recent' never masks real payouts.
+        """
+        candidates = (
+            cls._safe_float(yield_current, 2),
+            cls._safe_float(yield_indicated, 2),
+            cls._safe_float(yield_recent, 2),
+        )
+        for val in candidates:
+            if val is not None and 0.0 < val <= 50.0:
+                return val
+
+        dps_val = cls._safe_float(dps_fy, None)
+        px_val = cls._safe_float(close_price, None)
+        if dps_val is not None and dps_val > 0 and px_val is not None and px_val > 0:
+            computed = round((dps_val / px_val) * 100.0, 2)
+            if 0.0 < computed <= 50.0:
+                return computed
+
+        if any(val == 0.0 for val in candidates):
+            return 0.0
+        return None
+
+    @staticmethod
+    def _format_idr_market_cap(raw_cap: float | None) -> str:
+        if raw_cap is None or raw_cap <= 0:
+            return ""
+        if raw_cap >= 1e12:
+            trillions = raw_cap / 1e12
+            return f"{trillions:,.1f}T IDR" if trillions < 100 else f"{trillions:,.0f}T IDR"
+        if raw_cap >= 1e9:
+            return f"{raw_cap / 1e9:,.0f}B IDR"
+        return f"{raw_cap / 1e6:,.0f}M IDR"
 
     @classmethod
     def compute_fundamental_hash(cls, ticker: str, market: str, data: dict[str, Any]) -> str:
@@ -56,6 +135,213 @@ class FundamentalScraperService:
     # =====================================================================
 
     @classmethod
+    async def fetch_all_idx_fundamentals_scanner(
+        cls, force_refresh: bool = False
+    ) -> dict[str, dict[str, Any]]:
+        """
+        Bulk-scrapes live fundamental, growth, valuation, and technical metrics for all
+        IDX common stocks via TradingView Indonesia Scanner (range [0, 1000]).
+        Protected by Redis cache (60s TTL), in-memory 5s rate-limit cooldown guard,
+        asyncio.Lock concurrency coalescing, and CircuitBreaker('scraper:tradingview').
+        """
+        now = time.monotonic()
+        if cls._idx_scanner_cache and (now - cls._idx_scanner_last_fetch) < cls._IDX_SCANNER_COOLDOWN_SEC:
+            return cls._idx_scanner_cache
+
+        if not force_refresh:
+            try:
+                redis = await get_redis_client()
+                if redis:
+                    cached_raw = await redis.get(cls._IDX_SCANNER_REDIS_KEY)
+                    if cached_raw:
+                        parsed = json.loads(cached_raw)
+                        if isinstance(parsed, dict) and parsed:
+                            cls._idx_scanner_cache = parsed
+                            cls._idx_scanner_last_fetch = time.monotonic()
+                            return parsed
+            except Exception as re_err:
+                logger.debug(f"Redis cache read skipped for IDX scanner: {re_err}")
+
+        async with cls._get_scanner_lock():
+            now_locked = time.monotonic()
+            if cls._idx_scanner_cache and (now_locked - cls._idx_scanner_last_fetch) < cls._IDX_SCANNER_COOLDOWN_SEC:
+                return cls._idx_scanner_cache
+
+            if not force_refresh:
+                try:
+                    redis = await get_redis_client()
+                    if redis:
+                        cached_raw = await redis.get(cls._IDX_SCANNER_REDIS_KEY)
+                        if cached_raw:
+                            parsed = json.loads(cached_raw)
+                            if isinstance(parsed, dict) and parsed:
+                                cls._idx_scanner_cache = parsed
+                                cls._idx_scanner_last_fetch = time.monotonic()
+                                return parsed
+                except Exception:
+                    pass
+
+            if not await CircuitBreaker.can_execute("scraper:tradingview"):
+                logger.warning("CircuitBreaker OPEN for scraper:tradingview; returning last IDX scanner snapshot.")
+                return cls._idx_scanner_cache or {}
+
+            columns = [
+                "name",
+                "description",
+                "sector",
+                "close",
+                "change",
+                "price_earnings_ttm",
+                "price_book_fq",
+                "price_book_ratio",
+                "price_earnings_growth_ttm",
+                "total_revenue_yoy_growth_ttm",
+                "earnings_per_share_diluted_yoy_growth_ttm",
+                "return_on_equity",
+                "return_on_assets",
+                "debt_to_equity",
+                "net_margin",
+                "operating_margin",
+                "free_cash_flow_ttm",
+                "dividend_yield_recent",
+                "dividends_yield_current",
+                "dividends_yield",
+                "dps_common_stock_prim_issue_fy",
+                "market_cap_basic",
+                "price_52_week_high",
+                "price_52_week_low",
+                "volume",
+                "relative_volume_10d_calc",
+                "RSI",
+                "EMA20",
+                "EMA50",
+                "EMA200",
+                "Volatility.D",
+                "Perf.W",
+                "Perf.1M",
+                "Perf.3M",
+                "Perf.Y",
+            ]
+            col_idx = {col: idx for idx, col in enumerate(columns)}
+
+            payload = {
+                "filter": [
+                    {"left": "type", "operation": "equal", "right": "stock"},
+                    {"left": "subtype", "operation": "in_range", "right": ["common", ""]},
+                ],
+                "options": {"lang": "en"},
+                "markets": ["indonesia"],
+                "symbols": {"query": {"types": []}, "tickers": []},
+                "columns": columns,
+                "sort": {"sortBy": "market_cap_basic", "sortOrder": "desc"},
+                "range": [0, 1000],
+            }
+            headers = {
+                **cls.HEADERS,
+                "Content-Type": "application/json",
+                "Origin": "https://www.tradingview.com",
+                "Referer": "https://www.tradingview.com/",
+            }
+
+            try:
+                async with httpx.AsyncClient(timeout=12.0) as client:
+                    resp = await client.post(cls._IDX_SCANNER_URL, json=payload, headers=headers)
+                    resp.raise_for_status()
+                    body = resp.json()
+
+                rows = body.get("data", []) if isinstance(body, dict) else []
+                scanner_map: dict[str, dict[str, Any]] = {}
+
+                for row in rows:
+                    vals = row.get("d") if isinstance(row, dict) else None
+                    if not isinstance(vals, list):
+                        continue
+
+                    def get_val(col_name: str, row_vals: list[Any] = vals) -> Any:
+                        idx = col_idx.get(col_name)
+                        if idx is None or idx >= len(row_vals):
+                            return None
+                        return row_vals[idx]
+
+                    raw_ticker = get_val("name") or str(row.get("s", "")).split(":")[-1]
+                    ticker = str(raw_ticker or "").upper().replace("$", "").replace(".JK", "").strip()
+                    if not ticker:
+                        continue
+
+                    price = cls._safe_float(get_val("close"), 2)
+                    pbv_fq = cls._safe_float(get_val("price_book_fq"), 2)
+                    pbv_ratio = pbv_fq if pbv_fq is not None else cls._safe_float(get_val("price_book_ratio"), 2)
+                    div_yield = cls._resolve_tv_dividend_yield(
+                        yield_current=get_val("dividends_yield_current"),
+                        yield_indicated=get_val("dividends_yield"),
+                        yield_recent=get_val("dividend_yield_recent"),
+                        dps_fy=get_val("dps_common_stock_prim_issue_fy"),
+                        close_price=price,
+                    )
+                    mc_basic = cls._safe_float(get_val("market_cap_basic"), 0)
+
+                    scanner_map[ticker] = {
+                        "ticker": ticker,
+                        "company_name": str(get_val("description") or ticker).strip(),
+                        "sector": str(get_val("sector") or "IDX Equities").strip(),
+                        "price": price,
+                        "change_24h_pct": cls._safe_float(get_val("change"), 2),
+                        "pe_ratio": cls._safe_float(get_val("price_earnings_ttm"), 2),
+                        "pbv_ratio": pbv_ratio,
+                        "peg_ratio": cls._safe_float(get_val("price_earnings_growth_ttm"), 2),
+                        "revenue_growth_pct": cls._safe_float(get_val("total_revenue_yoy_growth_ttm"), 2),
+                        "eps_growth_pct": cls._safe_float(get_val("earnings_per_share_diluted_yoy_growth_ttm"), 2),
+                        "roe_pct": cls._safe_float(get_val("return_on_equity"), 2),
+                        "roa_pct": cls._safe_float(get_val("return_on_assets"), 2),
+                        "der_ratio": cls._safe_float(get_val("debt_to_equity"), 2),
+                        "net_margin_pct": cls._safe_float(get_val("net_margin"), 2),
+                        "operating_margin_pct": cls._safe_float(get_val("operating_margin"), 2),
+                        "fcf_ttm": cls._safe_float(get_val("free_cash_flow_ttm"), 0),
+                        "dividend_yield_pct": div_yield,
+                        "is_jumbo_dividend": bool(div_yield is not None and div_yield > 5.0),
+                        "market_cap": cls._format_idr_market_cap(mc_basic),
+                        "market_cap_basic": mc_basic,
+                        "high_52w": cls._safe_float(get_val("price_52_week_high"), 2),
+                        "low_52w": cls._safe_float(get_val("price_52_week_low"), 2),
+                        "volume": cls._safe_float(get_val("volume"), 0),
+                        "relative_volume_10d": cls._safe_float(get_val("relative_volume_10d_calc"), 2),
+                        "rsi": cls._safe_float(get_val("RSI"), 2),
+                        "ema20": cls._safe_float(get_val("EMA20"), 2),
+                        "ema50": cls._safe_float(get_val("EMA50"), 2),
+                        "ema200": cls._safe_float(get_val("EMA200"), 2),
+                        "volatility_d": cls._safe_float(get_val("Volatility.D"), 2),
+                        "perf_w_pct": cls._safe_float(get_val("Perf.W"), 2),
+                        "perf_1m_pct": cls._safe_float(get_val("Perf.1M"), 2),
+                        "perf_3m_pct": cls._safe_float(get_val("Perf.3M"), 2),
+                        "perf_y_pct": cls._safe_float(get_val("Perf.Y"), 2),
+                        "data_source": "TradingView Indonesia Scanner",
+                    }
+
+                if scanner_map:
+                    await CircuitBreaker.record_success("scraper:tradingview")
+                    cls._idx_scanner_cache = scanner_map
+                    cls._idx_scanner_last_fetch = time.monotonic()
+                    try:
+                        redis = await get_redis_client()
+                        if redis:
+                            await redis.set(
+                                cls._IDX_SCANNER_REDIS_KEY,
+                                json.dumps(scanner_map),
+                                ex=cls._IDX_SCANNER_REDIS_TTL,
+                            )
+                    except Exception as re_write_err:
+                        logger.debug(f"Redis cache write skipped for IDX scanner: {re_write_err}")
+                    logger.info(f"TradingView IDX bulk scanner fetched {len(scanner_map)} tickers.")
+                    return scanner_map
+
+                logger.warning("TradingView IDX bulk scanner returned empty dataset.")
+                return cls._idx_scanner_cache or {}
+            except Exception as e:
+                await CircuitBreaker.record_failure("scraper:tradingview")
+                logger.warning(f"TradingView IDX bulk scanner failed: {e}")
+                return cls._idx_scanner_cache or {}
+
+    @classmethod
     async def fetch_idx_live_fundamental(cls, ticker: str) -> dict[str, Any]:
         """
         Fetches live financial statements & valuation ratios for an Indonesian stock from BEI.
@@ -83,6 +369,9 @@ class FundamentalScraperService:
                     "free_cash_flow_ttm",
                     "dividend_yield_recent",
                     "operating_margin",
+                    "dividends_yield_current",
+                    "dividends_yield",
+                    "dps_common_stock_prim_issue_fy",
                 ],
             }
             async with httpx.AsyncClient(timeout=4.0) as client:
@@ -101,7 +390,14 @@ class FundamentalScraperService:
                         npm = round(float(d[7]), 2) if d[7] is not None else 12.0
                         shares = int(d[8]) if d[8] is not None else 1000000000
                         fcf = float(d[9]) if d[9] is not None else (eps * shares * 0.7)
-                        div_yield = round(float(d[10]), 2) if d[10] is not None else 2.5
+                        resolved_div = cls._resolve_tv_dividend_yield(
+                            yield_current=d[12] if len(d) > 12 else None,
+                            yield_indicated=d[13] if len(d) > 13 else None,
+                            yield_recent=d[10] if len(d) > 10 else None,
+                            dps_fy=d[14] if len(d) > 14 else None,
+                            close_price=close_price,
+                        )
+                        div_yield = resolved_div if resolved_div is not None else 2.5
                         op_margin = round(float(d[11]), 2) if len(d) > 11 and d[11] is not None else npm * 1.2
 
                         # Derive Book Value Per Share (BVPS = Price / PBV)

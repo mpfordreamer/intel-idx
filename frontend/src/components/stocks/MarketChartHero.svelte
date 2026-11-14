@@ -1,10 +1,10 @@
 <script lang="ts">
   import { t } from '../../lib/i18n';
-  import type { MarketBarometerItem } from '../../models/stockGrid.types';
+  import type { MarketBarometerItem, CandleDataPoint } from '../../models/stockGrid.types';
   import { isConnected, marketTicks } from '../../controllers/marketStreamController';
   import { stockGridService } from '../../services/stockGridService';
   import WorldCommoditiesChartGrid from './WorldCommoditiesChartGrid.svelte';
-  import { TrendUp, TrendDown, ChartLineUp, Clock, Calendar, CaretRight, ArrowClockwise } from 'phosphor-svelte';
+  import { TrendUp, TrendDown, ChartLineUp, ChartBar, Clock, Calendar, CaretRight, ArrowClockwise } from 'phosphor-svelte';
 
   export let barometerItems: MarketBarometerItem[] = [];
   export let selectedTicker: string = 'IHSG';
@@ -13,10 +13,14 @@
   type TimeframeOption = typeof timeframes[number];
   let timeframe: TimeframeOption = '1D';
 
+  // Dual-mode chart presentation: Lilin [Candlestick] or Garis [Line & Area]
+  let chartType: 'line' | 'candlestick' = 'candlestick';
+
   let hoverIndex: number | null = null;
   let isPinned: boolean = false;
   let timeframePoints: number[] | null = null;
   let timeframeTimestamps: number[] = [];
+  let timeframeCandles: CandleDataPoint[] = [];
   let isRefreshing: boolean = false;
   let isTimeframeLoading: boolean = false;
   let activeReqKey: string = '';
@@ -29,6 +33,7 @@
       if (res?.points && res.points.length > 0) {
         timeframePoints = res.points;
         timeframeTimestamps = res.timestamps || [];
+        timeframeCandles = res.candles || [];
         hoverIndex = null;
         isPinned = false;
       }
@@ -117,6 +122,7 @@
         if (activeReqKey === reqKey && res?.points && res.points.length > 0) {
           timeframePoints = res.points;
           timeframeTimestamps = res.timestamps || [];
+          timeframeCandles = res.candles || [];
           hoverIndex = null;
           isPinned = false;
         }
@@ -150,6 +156,43 @@
     return base;
   })();
 
+  // Reactive real-time candles array: merges timeframe candles with live tick
+  $: candles = (() => {
+    let base: CandleDataPoint[] = [];
+    if (timeframeCandles && timeframeCandles.length > 0) {
+      base = timeframeCandles.map((c) => ({ ...c }));
+    } else if (points && points.length > 0) {
+      // Fallback candle synthesis from points
+      base = points.map((p, idx) => {
+        const prevPrice = idx === 0 ? p : points[idx - 1];
+        const open = prevPrice;
+        const close = p;
+        const high = Math.max(open, close) * 1.0008;
+        const low = Math.min(open, close) * 0.9992;
+        const ts = timeframeTimestamps && timeframeTimestamps[idx] ? timeframeTimestamps[idx] : Math.floor(Date.now() / 1000);
+        return {
+          time: ts,
+          timestamp: ts,
+          open,
+          high,
+          low,
+          close,
+          volume: 1000,
+        };
+      });
+    }
+
+    const liveTick = $marketTicks[activeAsset.ticker];
+    if (liveTick?.price && base.length > 0 && timeframe === '1D') {
+      const last = { ...base[base.length - 1] };
+      last.close = liveTick.price;
+      last.high = Math.max(last.high, liveTick.price);
+      last.low = Math.min(last.low, liveTick.price);
+      base[base.length - 1] = last;
+    }
+    return base;
+  })();
+
   // Reactive calculation of active change and percentage based on selected timeframe
   $: activeChange = (() => {
     if (timeframe === '1D') {
@@ -167,8 +210,21 @@
   $: strokeColor = isPositive ? "#10B981" : "#EF4444";
   $: gradientId = `chartGrad_${activeAsset.ticker}`;
 
-  $: minVal = Math.min(...points);
-  $: maxVal = Math.max(...points);
+  // Dynamic scale calculation based on active chartType
+  $: minVal = (() => {
+    if (chartType === 'candlestick' && candles.length > 0) {
+      return Math.min(...candles.map((c) => c.low));
+    }
+    return Math.min(...points);
+  })();
+
+  $: maxVal = (() => {
+    if (chartType === 'candlestick' && candles.length > 0) {
+      return Math.max(...candles.map((c) => c.high));
+    }
+    return Math.max(...points);
+  })();
+
   $: range = maxVal - minVal === 0 ? 1 : maxVal - minVal;
 
   const svgWidth = 1000;
@@ -189,6 +245,45 @@
 
   $: lastCoord = coords.length > 0 ? coords[coords.length - 1] : null;
 
+  // Candlestick SVG coordinates
+  $: candleCoords = (() => {
+    if (candles.length === 0) return [];
+    const total = candles.length;
+    const slotWidth = chartWidth / total;
+    const candleWidth = Math.max(2, Math.min(16, slotWidth * 0.7));
+
+    return candles.map((c, idx) => {
+      const cx = paddingLeft + (idx + 0.5) * slotWidth;
+      const highY = paddingTop + chartHeight - ((c.high - minVal) / range) * chartHeight;
+      const lowY = paddingTop + chartHeight - ((c.low - minVal) / range) * chartHeight;
+      const openY = paddingTop + chartHeight - ((c.open - minVal) / range) * chartHeight;
+      const closeY = paddingTop + chartHeight - ((c.close - minVal) / range) * chartHeight;
+
+      const isBullish = c.close >= c.open;
+      const bodyTop = Math.min(openY, closeY);
+      const bodyHeight = Math.max(2, Math.abs(closeY - openY));
+      const color = isBullish ? '#10B981' : '#EF4444';
+
+      return {
+        idx,
+        cx,
+        slotWidth,
+        candleWidth,
+        highY,
+        lowY,
+        openY,
+        closeY,
+        bodyTop,
+        bodyHeight,
+        isBullish,
+        color,
+        raw: c,
+      };
+    });
+  })();
+
+  $: lastCandleCoord = candleCoords.length > 0 ? candleCoords[candleCoords.length - 1] : null;
+
   $: pathD = (() => {
     if (coords.length === 0) return "";
     let d = `M ${coords[0].x} ${coords[0].y}`;
@@ -208,6 +303,7 @@
   })();
 
   $: currentHoverPoint = hoverIndex !== null && coords[hoverIndex] ? coords[hoverIndex] : null;
+  $: currentHoverCandle = hoverIndex !== null && candleCoords[hoverIndex] ? candleCoords[hoverIndex] : null;
 
   // Horizontal price reference levels (Y-axis)
   $: yLevels = [
@@ -306,6 +402,59 @@
     return `Sesi #${idx + 1}`;
   }
 
+  function getCandlePeriodShort(tf: TimeframeOption): string {
+    switch (tf) {
+      case '1D': return '5m';
+      case '1W': return '1h';
+      case '1M': return '1D';
+      case 'YTD': return '1D';
+      case '1Y': return '1W';
+      case '3Y': return '1W';
+      case '5Y': return '1M';
+      default: return '1b';
+    }
+  }
+
+  function getCandlePeriodLabel(tf: TimeframeOption): string {
+    switch (tf) {
+      case '1D': return '5 Menit';
+      case '1W': return '1 Jam';
+      case '1M': return '1 Hari';
+      case 'YTD': return '1 Hari';
+      case '1Y': return '1 Minggu';
+      case '3Y': return '1 Minggu';
+      case '5Y': return '1 Bulan';
+      default: return '1 Batang';
+    }
+  }
+
+  function formatCandleXCoord(idx: number, rawTimestamp?: number): string {
+    const rawTs = rawTimestamp || (timeframeTimestamps && timeframeTimestamps[idx]);
+    if (!rawTs) {
+      if (timeframe === '1D') {
+        return `Pukul 10:${String(idx * 5 % 60).padStart(2, '0')} WITA`;
+      }
+      return `Batang #${idx + 1}`;
+    }
+    const d = new Date(rawTs * 1000);
+    if (timeframe === '1D') {
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WITA';
+    }
+    if (timeframe === '1W') {
+      const dateStr = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+      const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+      return `${dateStr}, ${timeStr} WITA`;
+    }
+    if (timeframe === '1M' || timeframe === 'YTD') {
+      return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+    }
+    if (timeframe === '1Y' || timeframe === '3Y') {
+      const dateStr = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+      return `Pekan ${dateStr}`;
+    }
+    return d.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+  }
+
   function handlePointSelect(idx: number) {
     if (hoverIndex === idx && isPinned) {
       isPinned = false;
@@ -349,8 +498,46 @@
         </div>
       </div>
 
-      <!-- Timeframe Selector + Force Refresh Action -->
-      <div class="flex items-center gap-1.5 self-start sm:self-auto">
+      <!-- Timeframe Selector + Chart Type Switcher + Force Refresh Action -->
+      <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+        <!-- Dual-Mode Switcher: Ikon Murni -->
+        <div class="flex items-center bg-slate-950/80 p-1 rounded-xl border border-slate-800/80">
+          <button
+            type="button"
+            title="Grafik Batang Lilin Candlestick"
+            aria-label="Grafik Batang Lilin Candlestick"
+            on:click={() => (chartType = 'candlestick')}
+            class={`p-2 rounded-lg transition-all cursor-pointer flex items-center justify-center ${
+              chartType === 'candlestick'
+                ? "bg-[#E1242E] text-white shadow-sm"
+                : "text-slate-400 hover:text-white hover:bg-slate-800/60"
+            }`}
+          >
+            <ChartBar size={15} weight="bold" />
+          </button>
+          <button
+            type="button"
+            title="Grafik Garis Area Line"
+            aria-label="Grafik Garis Area Line"
+            on:click={() => (chartType = 'line')}
+            class={`p-2 rounded-lg transition-all cursor-pointer flex items-center justify-center ${
+              chartType === 'line'
+                ? "bg-[#E1242E] text-white shadow-sm"
+                : "text-slate-400 hover:text-white hover:bg-slate-800/60"
+            }`}
+          >
+            <ChartLineUp size={15} weight="bold" />
+          </button>
+        </div>
+
+        {#if chartType === 'candlestick'}
+          <!-- Badge Durasi 1 Batang Lilin Sesuai Timeframe -->
+          <div class="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80 text-[11px] font-mono text-slate-300 select-none">
+            <span class="text-slate-500 font-semibold">1L:</span>
+            <span class="text-amber-400 font-bold">{getCandlePeriodShort(timeframe)}</span>
+          </div>
+        {/if}
+
         <div class="flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-slate-800/80 overflow-x-auto max-w-full">
           {#each timeframes as tf}
             <button
@@ -421,32 +608,102 @@
           </text>
         {/each}
 
-        <!-- Gradient Area Fill under Curve -->
-        {#if fillD}
-          <path
-            d={fillD}
-            fill={`url(#${gradientId})`}
-            class={`transition-all duration-300 ${isTimeframeLoading ? 'opacity-30' : 'opacity-100'}`}
-          />
+        {#if chartType === 'candlestick'}
+          <!-- Native Candlestick Rendering: Wicks and Bodies -->
+          <g class={`transition-opacity duration-200 ${isTimeframeLoading ? 'opacity-40 animate-pulse' : 'opacity-100'}`}>
+            {#each candleCoords as c}
+              <!-- Upper and lower wick -->
+              <line
+                x1={c.cx}
+                y1={c.highY}
+                x2={c.cx}
+                y2={c.lowY}
+                stroke={c.color}
+                stroke-width="1.5"
+                stroke-linecap="round"
+              />
+              <!-- Candlestick real body -->
+              <rect
+                x={c.cx - c.candleWidth / 2}
+                y={c.bodyTop}
+                width={c.candleWidth}
+                height={c.bodyHeight}
+                fill={c.color}
+                stroke={c.color}
+                stroke-width="1"
+                rx="1"
+              />
+            {/each}
+          </g>
+        {:else}
+          <!-- Gradient Area Fill under Curve -->
+          {#if fillD}
+            <path
+              d={fillD}
+              fill={`url(#${gradientId})`}
+              class={`transition-all duration-300 ${isTimeframeLoading ? 'opacity-30' : 'opacity-100'}`}
+            />
+          {/if}
+
+          <!-- Main Smooth Sparkline Stroke -->
+          {#if pathD}
+            <path
+              d={pathD}
+              fill="none"
+              stroke={strokeColor}
+              stroke-width="2.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class={`transition-all duration-300 ${isTimeframeLoading ? 'opacity-40 animate-pulse' : 'opacity-100'}`}
+            />
+          {/if}
         {/if}
 
-        <!-- Main Smooth Sparkline Stroke -->
-        {#if pathD}
-          <path
-            d={pathD}
-            fill="none"
-            stroke={strokeColor}
-            stroke-width="2.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            class={`transition-all duration-300 ${isTimeframeLoading ? 'opacity-40 animate-pulse' : 'opacity-100'}`}
-          />
-        {/if}
-
-        <!-- Dynamic On-Demand X and Y Crosshair (Triggered on Cursor Hover or Click) -->
-        {#if currentHoverPoint}
+        <!-- Dynamic On-Demand X and Y Crosshair -->
+        {#if chartType === 'candlestick' && currentHoverCandle}
           <g>
-            <!-- Vertical Line (Sumbu X: Waktu/Tanggal) -->
+            <!-- Vertical Line: Sumbu X Waktu / Tanggal -->
+            <line
+              x1={currentHoverCandle.cx}
+              y1={paddingTop}
+              x2={currentHoverCandle.cx}
+              y2={paddingTop + chartHeight}
+              stroke="#94A3B8"
+              stroke-width="1.5"
+              stroke-dasharray="3 3"
+              stroke-opacity="0.8"
+            />
+            <!-- Horizontal Line: Sumbu Y Tingkat Harga Close -->
+            <line
+              x1={paddingLeft}
+              y1={currentHoverCandle.closeY}
+              x2={svgWidth - paddingRight}
+              y2={currentHoverCandle.closeY}
+              stroke="#94A3B8"
+              stroke-width="1.5"
+              stroke-dasharray="3 3"
+              stroke-opacity="0.8"
+            />
+            <!-- Highlight Coordinate Marker Dot -->
+            <circle
+              cx={currentHoverCandle.cx}
+              cy={currentHoverCandle.closeY}
+              r="6"
+              fill={currentHoverCandle.color}
+              opacity="0.5"
+            />
+            <circle
+              cx={currentHoverCandle.cx}
+              cy={currentHoverCandle.closeY}
+              r="4"
+              fill="#FFFFFF"
+              stroke={currentHoverCandle.color}
+              stroke-width="2.5"
+            />
+          </g>
+        {:else if chartType === 'line' && currentHoverPoint}
+          <g>
+            <!-- Vertical Line: Sumbu X Waktu / Tanggal -->
             <line
               x1={currentHoverPoint.x}
               y1={paddingTop}
@@ -457,7 +714,7 @@
               stroke-dasharray="3 3"
               stroke-opacity="0.8"
             />
-            <!-- Horizontal Line (Sumbu Y: Tingkat Harga) -->
+            <!-- Horizontal Line: Sumbu Y Tingkat Harga -->
             <line
               x1={paddingLeft}
               y1={currentHoverPoint.y}
@@ -485,7 +742,27 @@
               stroke-width="2.5"
             />
           </g>
-        {:else if lastCoord}
+        {:else if chartType === 'candlestick' && lastCandleCoord}
+          <!-- Real-Time Pulsing Head on Current Candle -->
+          <g class="transition-all duration-300">
+            <circle
+              cx={lastCandleCoord.cx}
+              cy={lastCandleCoord.closeY}
+              r="7"
+              fill={lastCandleCoord.color}
+              opacity="0.4"
+              class="animate-ping"
+            />
+            <circle
+              cx={lastCandleCoord.cx}
+              cy={lastCandleCoord.closeY}
+              r="4.5"
+              fill="#FFFFFF"
+              stroke={lastCandleCoord.color}
+              stroke-width="2.5"
+            />
+          </g>
+        {:else if chartType === 'line' && lastCoord}
           <!-- Real-Time Pulsing Head on Current Market Price -->
           <g class="transition-all duration-300">
             <circle
@@ -507,7 +784,7 @@
           </g>
         {/if}
 
-        <!-- X-Axis Baseline Grid Line & Dynamic Tick Labels (Live Real-Time Clock) -->
+        <!-- X-Axis Baseline Grid Line & Dynamic Tick Labels [Live Real-Time Clock] -->
         <line
           x1={paddingLeft}
           y1={chartBottomY}
@@ -544,36 +821,107 @@
         {/each}
 
         <!-- Invisible Interactive Hitbox Strips for Hover & Click -->
-        {#each coords as pt, idx}
-          {@const colW = chartWidth / coords.length}
-          <rect
-            role="presentation"
-            x={pt.x - colW / 2}
-            y={paddingTop}
-            width={colW}
-            height={chartHeight}
-            fill="transparent"
-            class="cursor-crosshair"
-            on:mouseenter={() => { if (!isPinned) hoverIndex = idx; }}
-            on:click={() => handlePointSelect(idx)}
-          />
-        {/each}
+        {#if chartType === 'candlestick'}
+          {#each candleCoords as c, idx}
+            <rect
+              role="presentation"
+              x={c.cx - c.slotWidth / 2}
+              y={paddingTop}
+              width={c.slotWidth}
+              height={chartHeight}
+              fill="transparent"
+              class="cursor-crosshair"
+              on:mouseenter={() => { if (!isPinned) hoverIndex = idx; }}
+              on:click={() => handlePointSelect(idx)}
+            />
+          {/each}
+        {:else}
+          {#each coords as pt, idx}
+            {@const colW = chartWidth / coords.length}
+            <rect
+              role="presentation"
+              x={pt.x - colW / 2}
+              y={paddingTop}
+              width={colW}
+              height={chartHeight}
+              fill="transparent"
+              class="cursor-crosshair"
+              on:mouseenter={() => { if (!isPinned) hoverIndex = idx; }}
+              on:click={() => handlePointSelect(idx)}
+            />
+          {/each}
+        {/if}
       </svg>
 
-      <!-- Floating Rich Coordinate Tooltip (X: Waktu & Y: Harga) -->
-      {#if currentHoverPoint}
+      <!-- Floating Rich Coordinate Tooltip -->
+      {#if chartType === 'candlestick' && currentHoverCandle}
+        {@const c = currentHoverCandle}
+        {@const barChange = c.raw.open > 0 ? ((c.raw.close - c.raw.open) / c.raw.open) * 100 : 0}
+        <div
+          class="absolute pointer-events-none bg-slate-950/95 border border-slate-700/90 rounded-xl px-3.5 py-2.5 shadow-2xl text-xs font-mono text-white transition-all backdrop-blur-md z-20 min-w-[210px]"
+          style={`left: ${Math.min(Math.max(14, (c.cx / svgWidth) * 100), 80)}%; top: 10%; transform: translate(-50%, 0);`}
+        >
+          <!-- Time Header -->
+          <div class="flex items-center justify-between text-[11px] text-slate-400 mb-2 pb-1.5 border-b border-slate-800">
+            <div class="flex items-center gap-1.5">
+              <Clock size={12} class="text-[#E1242E]" />
+              <span>{formatCandleXCoord(c.idx, c.raw.time)}</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-amber-400 border border-slate-700/60 font-semibold">
+                1L: {getCandlePeriodShort(timeframe)}
+              </span>
+              <span class={`font-bold px-1.5 py-0.2 rounded text-[10px] ${barChange >= 0 ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'}`}>
+                {barChange >= 0 ? '+' : ''}{barChange.toFixed(2)}%
+              </span>
+            </div>
+          </div>
+
+          <!-- 4-Grid OHLC breakdown -->
+          <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] mb-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-slate-500 font-semibold">Open:</span>
+              <span class="text-slate-200 font-bold">{formatYPrice(c.raw.open, activeAsset.currency)}</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="text-slate-500 font-semibold">High:</span>
+              <span class="text-emerald-400 font-bold">{formatYPrice(c.raw.high, activeAsset.currency)}</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="text-slate-500 font-semibold">Low:</span>
+              <span class="text-rose-400 font-bold">{formatYPrice(c.raw.low, activeAsset.currency)}</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="text-slate-500 font-semibold">Close:</span>
+              <span class="text-white font-bold">{formatYPrice(c.raw.close, activeAsset.currency)}</span>
+            </div>
+          </div>
+
+          {#if c.raw.volume && c.raw.volume > 0}
+            <div class="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-800/80">
+              <span class="text-slate-500">Vol:</span>
+              <span>{c.raw.volume.toLocaleString('id-ID')}</span>
+            </div>
+          {/if}
+
+          <!-- Interaction Hint -->
+          <div class="text-[9px] text-slate-500 mt-1.5 flex items-center gap-1">
+            <span>{isPinned ? "📌 Batang Terkunci [Klik untuk lepas]" : "Geser kursor atau klik batang"}</span>
+          </div>
+        </div>
+      {:else if chartType === 'line' && currentHoverPoint}
         {@const deltaBase = points[0] > 0 ? ((currentHoverPoint.val - points[0]) / points[0]) * 100 : 0}
         <div
           class="absolute pointer-events-none bg-slate-950/95 border border-slate-700/90 rounded-xl px-3.5 py-2.5 shadow-2xl text-xs font-mono text-white transition-all backdrop-blur-md z-20"
           style={`left: ${Math.min(Math.max(12, (currentHoverPoint.x / svgWidth) * 100), 82)}%; top: 12%; transform: translate(-50%, 0);`}
         >
-          <!-- X Coordinate (Waktu / Tanggal) -->
+          <!-- X Coordinate: Waktu / Tanggal -->
           <div class="flex items-center gap-1.5 text-[11px] text-slate-400 mb-1">
             <Clock size={12} class="text-[#E1242E]" />
             <span>{formatXCoord(currentHoverPoint.idx)}</span>
           </div>
 
-          <!-- Y Coordinate (Tingkat Harga) -->
+          <!-- Y Coordinate: Tingkat Harga -->
           <div class="text-base font-bold text-white tracking-tight flex items-baseline gap-2">
             <span>{formatYPrice(currentHoverPoint.val, activeAsset.currency)}</span>
             <span class={`text-[11px] font-semibold ${deltaBase >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
@@ -583,7 +931,7 @@
 
           <!-- Interaction Hint -->
           <div class="text-[9px] text-slate-500 mt-1 flex items-center gap-1">
-            <span>{isPinned ? "📌 Titik Terkunci (Klik untuk lepas)" : "Geser kursor atau klik titik"}</span>
+            <span>{isPinned ? "📌 Titik Terkunci [Klik untuk lepas]" : "Geser kursor atau klik titik"}</span>
           </div>
         </div>
       {/if}

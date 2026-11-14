@@ -101,8 +101,18 @@ class WAHAClient:
             )
             return False
 
+        # Auto-normalisasi JID grup WAHA: jika berawalan 120363 dan belum ada @, otomatis bubuhkan @g.us
+        clean_chat_id = (chat_id or "").split("#")[0].strip()
+        if "@" not in clean_chat_id:
+            if clean_chat_id.startswith("120363"):
+                clean_chat_id = f"{clean_chat_id}@g.us"
+            else:
+                clean_chat_id = f"{clean_chat_id}@c.us"
+        elif clean_chat_id.startswith("120363") and clean_chat_id.endswith("@c.us"):
+            clean_chat_id = f"{clean_chat_id[:-5]}@g.us"
+
         payload = WAHASendTextRequest(
-            chatId=chat_id if "@" in chat_id else f"{chat_id}@c.us",
+            chatId=clean_chat_id,
             text=text,
             session=active_session,
         )
