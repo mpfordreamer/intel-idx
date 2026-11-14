@@ -36,7 +36,7 @@
 
   import { initMarketStream, marketTicks } from '../../controllers/marketStreamController';
   import type { MarketType } from '../../models/stockGrid.types';
-  import { Sparkle, Scales, Brain, ArrowsClockwise } from 'phosphor-svelte';
+  import { Sparkle, Scales, ArrowsClockwise } from 'phosphor-svelte';
 
   let cleanupWs: () => void = () => {};
   let isHermesModalOpen = false;
@@ -116,16 +116,7 @@
             <ArrowsClockwise size={14} />
             <span class="hidden sm:inline">Refresh</span>
           </button>
-          <!-- AI Reasoning Modal Button -->
-          <button
-            type="button"
-            on:click={() => (isHermesModalOpen = true)}
-            title="Lihat Penalaran AI"
-            class="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-[#E1242E]/10 border border-[#E1242E]/40 text-[#E1242E] hover:bg-[#E1242E]/20 hover:border-[#E1242E]/70 transition-all cursor-pointer"
-          >
-            <Brain size={15} />
-            <span>Penalaran AI</span>
-          </button>
+
         </div>
       </div>
     </div>

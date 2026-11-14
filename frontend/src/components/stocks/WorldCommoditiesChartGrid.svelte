@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount } from 'svelte';
   import { t } from '../../lib/i18n';
   import { stockGridService } from '../../services/stockGridService';
+  import { clientCacheDB } from '../../models/clientCacheDB';
   import type { CommodityChartItem } from '../../models/stockGrid.types';
   import { TrendUp, TrendDown, Flame } from 'phosphor-svelte';
 
@@ -9,19 +10,62 @@
 
   let commodities: CommodityChartItem[] = [];
   let isLoading: boolean = true;
-  let pollInterval: any = null;
 
-  async function loadCommodities(tf: string, isSilent: boolean = false) {
-    if (!isSilent) isLoading = true;
+  /**
+   * Computes remaining milliseconds until the next 06:00 WITA (UTC+8) daily sync cycle.
+   */
+  function getMsUntilNext0600Wita(): number {
+    const now = new Date();
+    const nowWitaMs = now.getTime() + 8 * 3600 * 1000;
+    const witaDate = new Date(nowWitaMs);
+    const witaYear = witaDate.getUTCFullYear();
+    const witaMonth = witaDate.getUTCMonth();
+    const witaDay = witaDate.getUTCDate();
+    const witaHour = witaDate.getUTCHours();
+
+    let targetDay = witaDay;
+    if (witaHour >= 6) {
+      targetDay += 1;
+    }
+    const nextTargetWitaUtcMs = Date.UTC(witaYear, witaMonth, targetDay, 6, 0, 0, 0) - (8 * 3600 * 1000);
+    const diffMs = nextTargetWitaUtcMs - now.getTime();
+    return Math.max(diffMs, 60000);
+  }
+
+  async function loadCommodities(tf: string) {
+    const cacheKey = `macro_commodities_${tf.toUpperCase()}`;
+
+    // 1. Instant Cache Retrieval from client IndexedDB (<5ms)
+    try {
+      const cached = await clientCacheDB.getNavbarCategoryCache<any>('news', cacheKey);
+      if (
+        cached &&
+        !cached.isExpired &&
+        cached.data &&
+        Array.isArray(cached.data.commodities) &&
+        cached.data.commodities.length > 0
+      ) {
+        commodities = cached.data.commodities;
+        isLoading = false;
+        return;
+      }
+    } catch (cacheErr) {
+      console.warn("Client cache read error:", cacheErr);
+    }
+
+    // 2. Fetch from Backend (served from Redis / Persistent Disk JSON)
+    isLoading = commodities.length === 0;
     try {
       const res = await stockGridService.getCommoditiesCharts(tf);
       if (res && res.commodities && res.commodities.length > 0) {
         commodities = res.commodities;
+        const ttlMs = getMsUntilNext0600Wita();
+        await clientCacheDB.saveNavbarCategoryCache('news', cacheKey, res, ttlMs);
       }
     } catch (err) {
       console.warn("Failed to load commodities charts:", err);
     } finally {
-      if (!isSilent) isLoading = false;
+      isLoading = false;
     }
   }
 
@@ -31,14 +75,6 @@
 
   onMount(() => {
     loadCommodities(selectedTimeframe);
-    // 20-second active live background polling for real-time market data
-    pollInterval = setInterval(() => {
-      loadCommodities(selectedTimeframe, true);
-    }, 20000);
-  });
-
-  onDestroy(() => {
-    if (pollInterval) clearInterval(pollInterval);
   });
 
   function getBadgeClasses(statusType: string): string {
@@ -116,7 +152,7 @@
         <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
         <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
       </span>
-      <span class="text-slate-300 font-mono text-[11px]">{$t("macro.live_feed")} (20s)</span>
+      <span class="text-slate-300 font-mono text-[11px]">{$t("macro.live_feed")}</span>
     </div>
   </div>
 

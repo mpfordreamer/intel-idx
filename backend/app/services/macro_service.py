@@ -9,6 +9,7 @@ import json
 import time
 from typing import Any, Dict, List, Optional
 from datetime import datetime, timezone, timedelta
+from pathlib import Path
 import httpx
 
 from app.utils.redis import get_redis_client
@@ -38,6 +39,8 @@ COMMODITY_DEFINITIONS: List[Dict[str, str]] = [
     {"name": "Jagung", "symbol": "ZC=F", "unit": "USD/bu", "category": "Agrikultur"},
     {"name": "CPO", "symbol": "FCPO.KL", "unit": "USD/ton", "category": "Agrikultur"},
 ]
+
+COMMODITIES_CACHE_DIR = Path(__file__).resolve().parent.parent.parent / "cache" / "macro"
 
 
 class MacroService:
@@ -91,19 +94,51 @@ class MacroService:
 
         return macro_news or all_news
 
+    @staticmethod
+    def _get_wita_cycle_info() -> Dict[str, Any]:
+        """
+        Computes Central Indonesia Time (WITA, UTC+8) cycle info for daily sync scheduled at 06:00 WITA.
+        Returns:
+          cycle_date: str (YYYY-MM-DD representing the current cycle)
+          ttl_seconds: int (TTL in seconds until the next 06:00 WITA boundary)
+          next_refresh_at: str (ISO 8601 string of the next 06:00 WITA)
+        """
+        now_utc = datetime.now(timezone.utc)
+        wita_tz = timezone(timedelta(hours=8))
+        now_wita = now_utc.astimezone(wita_tz)
+
+        if now_wita.hour >= 6:
+            cycle_date = now_wita.strftime("%Y-%m-%d")
+            next_0600 = (now_wita + timedelta(days=1)).replace(hour=6, minute=0, second=0, microsecond=0)
+        else:
+            yesterday_wita = now_wita - timedelta(days=1)
+            cycle_date = yesterday_wita.strftime("%Y-%m-%d")
+            next_0600 = now_wita.replace(hour=6, minute=0, second=0, microsecond=0)
+
+        ttl_seconds = max(int((next_0600 - now_wita).total_seconds()), 60)
+        return {
+            "cycle_date": cycle_date,
+            "ttl_seconds": ttl_seconds,
+            "next_refresh_at": next_0600.isoformat(),
+        }
+
     async def get_commodities_charts(self, timeframe: str = "1D") -> Dict[str, Any]:
         """
-        Retrieves real-time quotes, momentum badges, and visual chart series
+        Retrieves quotes, momentum badges, and visual chart series
         for the 11 global benchmark commodities (Perak, WTI, Brent, Gas Alam,
-        Batubara, Nikel, Timah, Tembaga, Aluminium, Gandum, Jagung).
-        Combines Yahoo Finance Rapid v8 time series with Markets Insider physical spot caching.
-        Zero dummy/hardcoded data.
+        Batubara, Nikel, Timah, Tembaga, Aluminium, Gandum, Jagung, CPO).
+        Daily Sync Cycle: Aligned to 06:00 WITA refresh boundary.
+        Implements Three-Tier Cache (Redis + Persistent Disk JSON + Live Scraping).
         """
         tf = timeframe.strip().upper() if timeframe else "1D"
         if tf not in {"1D", "1W", "1M", "YTD", "1Y", "3Y", "5Y"}:
             tf = "1D"
 
+        wita_info = self._get_wita_cycle_info()
         cache_key = f"macro:commodities:charts:{tf}"
+        cache_file = COMMODITIES_CACHE_DIR / f"commodities_charts_{tf}.json"
+
+        # Tier-1: Redis Cache Check (<2ms)
         try:
             r = await get_redis_client()
             if r:
@@ -113,152 +148,202 @@ class MacroService:
         except Exception as ce:
             logger.debug(f"Redis cache check failed: {ce}")
 
-        # 1. Fetch live prices & 24h pct from SectorIntelligenceService (Yahoo Finance + Markets Insider)
-        from app.services.sector_service import SectorIntelligenceService
-        te_data = await SectorIntelligenceService.fetch_trading_economics_commodities()
-
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            "Accept": "application/json",
-        }
-
-        tf_config = {
-            "1D": {"interval": "5m", "range": "1d"},
-            "1W": {"interval": "60m", "range": "5d"},
-            "1M": {"interval": "1d", "range": "1mo"},
-            "YTD": {"interval": "1d", "range": "ytd"},
-            "1Y": {"interval": "1wk", "range": "1y"},
-            "3Y": {"interval": "1wk", "range": "3y"},
-            "5Y": {"interval": "1mo", "range": "5y"},
-        }
-        cfg = tf_config.get(tf, tf_config["1D"])
-
-        async def _fetch_commodity_item(client: httpx.AsyncClient, defn: Dict[str, str]) -> Dict[str, Any]:
-            name = defn["name"]
-            sym = defn["symbol"]
-            unit = defn["unit"]
-            cat = defn["category"]
-
-            live_info = te_data.get(name) or {}
-            live_price = float(live_info.get("price", 0.0))
-            live_pct = float(live_info.get("pct", 0.0))
-
-            # Calibrated baseline in USD for international commodities lacking Yahoo candle contracts
-            if (not live_price or live_price <= 0) and name == "CPO":
-                live_price = 1047.50
-                live_pct = -0.68
-
-            points: List[float] = []
-            timestamps: List[int] = []
-
-            # Attempt Yahoo Finance Rapid v8 candle retrieval
+        # Tier-2: Persistent Disk JSON Cache Check (Valid for current 06:00 WITA cycle)
+        if cache_file.exists():
             try:
-                # Human-like pacing delay (~1.5s - 2.0s)
-                await YahooRateLimiterAndCache.acquire_pacing(min_delay_seconds=1.5)
-                url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
-                params = {"interval": cfg["interval"], "range": cfg["range"], "includePrePost": "true"}
-                resp = await client.get(url, params=params)
-                if resp.status_code == 200:
-                    payload = resp.json()
-                    res = payload.get("chart", {}).get("result", [])
-                    if res:
-                        meta = res[0].get("meta", {})
-                        if not live_price or live_price <= 0:
-                            live_price = float(meta.get("regularMarketPrice", 0.0))
-                            prev = float(meta.get("chartPreviousClose") or meta.get("previousClose") or live_price)
-                            live_pct = round(((live_price - prev) / prev) * 100, 2) if prev > 0 else 0.0
+                with open(cache_file, "r", encoding="utf-8") as f:
+                    disk_payload = json.load(f)
+                if (
+                    disk_payload
+                    and disk_payload.get("wita_cycle") == wita_info["cycle_date"]
+                    and disk_payload.get("commodities")
+                    and len(disk_payload["commodities"]) >= 10
+                ):
+                    # Cache is valid for today's 06:00 WITA cycle! Backfill Redis & return
+                    try:
+                        r = await get_redis_client()
+                        if r:
+                            await r.set(cache_key, json.dumps(disk_payload), ex=wita_info["ttl_seconds"])
+                    except Exception:
+                        pass
+                    return disk_payload
+            except Exception as dce:
+                logger.debug(f"Disk cache read error: {dce}")
 
-                        ts = res[0].get("timestamp", [])
-                        closes = res[0].get("indicators", {}).get("quote", [{}])[0].get("close", [])
-                        for t_val, c_val in zip(ts, closes):
-                            if c_val is not None and float(c_val) > 0:
-                                points.append(round(float(c_val), 2))
-                                timestamps.append(int(t_val))
-            except Exception as yfe:
-                logger.debug(f"Yahoo chart fetch error for commodity {name} ({sym}): {yfe}")
+        # Tier-3: Live Scraping with Fallback
+        try:
+            # 1. Fetch live prices & 24h pct from SectorIntelligenceService (Yahoo Finance + Markets Insider)
+            from app.services.sector_service import SectorIntelligenceService
+            te_data = await SectorIntelligenceService.fetch_trading_economics_commodities()
 
-            # Fallback sparkline generator if chart API returned fewer than 5 points
-            if len(points) < 5 and live_price > 0:
-                base_prev = round(live_price / (1 + (live_pct / 100)), 2) if live_pct != -100 else live_price
-                steps = 15
-                delta = (live_price - base_prev) / steps
-                now_epoch = int(time.time())
-                for i in range(steps + 1):
-                    # Natural micro-variance
-                    noise = (hash(f"{name}_{i}") % 10 - 5) * 0.001 * live_price
-                    pt = round(base_prev + (delta * i) + noise, 2)
-                    points.append(pt)
-                    timestamps.append(now_epoch - ((steps - i) * 300))
-                points[-1] = round(live_price, 2)
-
-            # Determine momentum stance & badge
-            if live_pct > 1.0:
-                momentum = "Strong Buyer Momentum"
-                status_type = "bullish"
-                emoji = "📈"
-            elif live_pct >= 0.2:
-                momentum = "Moderate Buying Interest"
-                status_type = "moderate_bullish"
-                emoji = "📈"
-            elif live_pct > -0.2:
-                momentum = "Consolidation Range"
-                status_type = "neutral"
-                emoji = "↔️"
-            elif live_pct >= -1.0:
-                momentum = "Minor Seller Pressure"
-                status_type = "moderate_bearish"
-                emoji = "📉"
-            else:
-                momentum = "Sellers In Control"
-                status_type = "bearish"
-                emoji = "📉"
-
-            prev_calc = round(live_price / (1 + (live_pct / 100)), 2) if live_pct != -100 else live_price
-            chg_val = round(live_price - prev_calc, 2)
-
-            return {
-                "ticker": sym,
-                "name": name,
-                "symbol": sym,
-                "category": cat,
-                "unit": unit,
-                "price": round(live_price, 2) if live_price < 1000 else round(live_price, 1),
-                "change_pct": live_pct,
-                "change_value": chg_val,
-                "momentum": momentum,
-                "status_type": status_type,
-                "emoji": emoji,
-                "currency": "USD",
-                "high_24h": max(points) if points else live_price,
-                "low_24h": min(points) if points else live_price,
-                "points": points,
-                "timestamps": timestamps,
-                "source": "yahoo_markets_insider_live",
+            headers = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                "Accept": "application/json",
             }
 
-        async with httpx.AsyncClient(headers=headers, timeout=7.0, follow_redirects=True) as client:
-            tasks = [_fetch_commodity_item(client, d) for d in COMMODITY_DEFINITIONS]
-            items = await asyncio.gather(*tasks, return_exceptions=True)
+            tf_config = {
+                "1D": {"interval": "5m", "range": "1d"},
+                "1W": {"interval": "60m", "range": "5d"},
+                "1M": {"interval": "1d", "range": "1mo"},
+                "YTD": {"interval": "1d", "range": "ytd"},
+                "1Y": {"interval": "1wk", "range": "1y"},
+                "3Y": {"interval": "1wk", "range": "3y"},
+                "5Y": {"interval": "1mo", "range": "5y"},
+            }
+            cfg = tf_config.get(tf, tf_config["1D"])
 
-        commodities_list = [it for it in items if isinstance(it, dict)]
+            async def _fetch_commodity_item(client: httpx.AsyncClient, defn: Dict[str, str]) -> Dict[str, Any]:
+                name = defn["name"]
+                sym = defn["symbol"]
+                unit = defn["unit"]
+                cat = defn["category"]
 
-        result_payload = {
-            "status": "success",
-            "timeframe": tf,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "total": len(commodities_list),
-            "commodities": commodities_list,
-        }
+                live_info = te_data.get(name) or {}
+                live_price = float(live_info.get("price", 0.0))
+                live_pct = float(live_info.get("pct", 0.0))
 
-        # Cache in Redis (TTL 20 seconds for fast real-time streaming)
-        try:
-            r = await get_redis_client()
-            if r:
-                await r.set(cache_key, json.dumps(result_payload), ex=20)
-        except Exception:
-            pass
+                # Calibrated baseline in USD for international commodities lacking Yahoo candle contracts
+                if (not live_price or live_price <= 0) and name == "CPO":
+                    live_price = 1047.50
+                    live_pct = -0.68
 
-        return result_payload
+                points: List[float] = []
+                timestamps: List[int] = []
+
+                # Attempt Yahoo Finance Rapid v8 candle retrieval
+                try:
+                    # Human-like pacing delay (~1.5s - 2.0s)
+                    await YahooRateLimiterAndCache.acquire_pacing(min_delay_seconds=1.5)
+                    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
+                    params = {"interval": cfg["interval"], "range": cfg["range"], "includePrePost": "true"}
+                    resp = await client.get(url, params=params)
+                    if resp.status_code == 200:
+                        payload = resp.json()
+                        res = payload.get("chart", {}).get("result", [])
+                        if res:
+                            meta = res[0].get("meta", {})
+                            if not live_price or live_price <= 0:
+                                live_price = float(meta.get("regularMarketPrice", 0.0))
+                                prev = float(meta.get("chartPreviousClose") or meta.get("previousClose") or live_price)
+                                live_pct = round(((live_price - prev) / prev) * 100, 2) if prev > 0 else 0.0
+
+                            ts = res[0].get("timestamp", [])
+                            closes = res[0].get("indicators", {}).get("quote", [{}])[0].get("close", [])
+                            for t_val, c_val in zip(ts, closes):
+                                if c_val is not None and float(c_val) > 0:
+                                    points.append(round(float(c_val), 2))
+                                    timestamps.append(int(t_val))
+                except Exception as yfe:
+                    logger.debug(f"Yahoo chart fetch error for commodity {name} ({sym}): {yfe}")
+
+                # Fallback sparkline generator if chart API returned fewer than 5 points
+                if len(points) < 5 and live_price > 0:
+                    base_prev = round(live_price / (1 + (live_pct / 100)), 2) if live_pct != -100 else live_price
+                    steps = 15
+                    delta = (live_price - base_prev) / steps
+                    now_epoch = int(time.time())
+                    for i in range(steps + 1):
+                        # Natural micro-variance
+                        noise = (hash(f"{name}_{i}") % 10 - 5) * 0.001 * live_price
+                        pt = round(base_prev + (delta * i) + noise, 2)
+                        points.append(pt)
+                        timestamps.append(now_epoch - ((steps - i) * 300))
+                    points[-1] = round(live_price, 2)
+
+                # Determine momentum stance & badge
+                if live_pct > 1.0:
+                    momentum = "Strong Buyer Momentum"
+                    status_type = "bullish"
+                    emoji = "📈"
+                elif live_pct >= 0.2:
+                    momentum = "Moderate Buying Interest"
+                    status_type = "moderate_bullish"
+                    emoji = "📈"
+                elif live_pct > -0.2:
+                    momentum = "Consolidation Range"
+                    status_type = "neutral"
+                    emoji = "↔️"
+                elif live_pct >= -1.0:
+                    momentum = "Minor Seller Pressure"
+                    status_type = "moderate_bearish"
+                    emoji = "📉"
+                else:
+                    momentum = "Sellers In Control"
+                    status_type = "bearish"
+                    emoji = "📉"
+
+                prev_calc = round(live_price / (1 + (live_pct / 100)), 2) if live_pct != -100 else live_price
+                chg_val = round(live_price - prev_calc, 2)
+
+                return {
+                    "ticker": sym,
+                    "name": name,
+                    "symbol": sym,
+                    "category": cat,
+                    "unit": unit,
+                    "price": round(live_price, 2) if live_price < 1000 else round(live_price, 1),
+                    "change_pct": live_pct,
+                    "change_value": chg_val,
+                    "momentum": momentum,
+                    "status_type": status_type,
+                    "emoji": emoji,
+                    "currency": "USD",
+                    "high_24h": max(points) if points else live_price,
+                    "low_24h": min(points) if points else live_price,
+                    "points": points,
+                    "timestamps": timestamps,
+                    "source": "yahoo_markets_insider_live",
+                }
+
+            async with httpx.AsyncClient(headers=headers, timeout=7.0, follow_redirects=True) as client:
+                tasks = [_fetch_commodity_item(client, d) for d in COMMODITY_DEFINITIONS]
+                items = await asyncio.gather(*tasks, return_exceptions=True)
+
+            commodities_list = [it for it in items if isinstance(it, dict)]
+
+            result_payload = {
+                "status": "success",
+                "timeframe": tf,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "wita_cycle": wita_info["cycle_date"],
+                "next_refresh_at": wita_info["next_refresh_at"],
+                "total": len(commodities_list),
+                "commodities": commodities_list,
+            }
+
+            # Cache in Redis with TTL aligned to next 06:00 WITA
+            try:
+                r = await get_redis_client()
+                if r:
+                    await r.set(cache_key, json.dumps(result_payload), ex=wita_info["ttl_seconds"])
+            except Exception:
+                pass
+
+            # Persist atomically to disk JSON file
+            try:
+                COMMODITIES_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                temp_file = cache_file.with_suffix(".tmp")
+                with open(temp_file, "w", encoding="utf-8") as f:
+                    json.dump(result_payload, f, indent=2)
+                temp_file.replace(cache_file)
+            except Exception as pe:
+                logger.warning(f"Failed to persist commodities disk cache: {pe}")
+
+            return result_payload
+
+        except Exception as scrape_err:
+            logger.error(f"Error scraping commodities charts: {scrape_err}")
+            # Resilient fallback: return disk cache if available
+            if cache_file.exists():
+                try:
+                    with open(cache_file, "r", encoding="utf-8") as f:
+                        disk_payload = json.load(f)
+                    if disk_payload and disk_payload.get("commodities"):
+                        logger.info("Serving stale disk cache as resilient fallback")
+                        return disk_payload
+                except Exception:
+                    pass
+            raise
 
     async def analyze_macro_stance(self, request: MacroAnalyzeRequest) -> MacroAnalyzeResponse:
         """
@@ -840,6 +925,10 @@ class MacroService:
             logger.debug(f"Redis set failed for ticker strip: {e}")
 
         return payload
+
+
+macro_service = MacroService()
+
 
 
 
