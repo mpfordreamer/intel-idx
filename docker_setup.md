@@ -13,8 +13,18 @@ Berikut adalah panduan langkah demi langkah untuk menjalankan [docker-compose.ym
 
 ## Step 1: Jalankan Seluruh Ekosistem (PostgreSQL, Redis, WAHA, dan FastAPI Backend)
 
-Buka terminal di folder project (`Invest-Automation`) dan jalankan perintah Docker Compose dengan flag `--build`:
+Buka terminal di folder project (`Invest-Automation`):
 
+### A. Penggunaan Rutin / Harian (Cepat <1 Detik, Tanpa Rebuild)
+Gunakan perintah ini setiap hari saat membuka laptop/memulai kerja:
+```powershell
+docker compose up -d
+```
+> [!TIP]
+> Semua container menggunakan `restart: "no"`, sehingga Docker Desktop **tidak akan menyalakan container secara tiba-tiba/otomatis** saat aplikasi dibuka. Anda memegang kendali penuh kapan ingin menyalakan (`docker compose up -d`) atau mematikannya (`docker compose stop`).
+
+### B. Setup Pertama Kali atau Setelah Tambah Library Python
+Gunakan flag `--build` HANYA jika ada penambahan library baru di `backend/requirements.txt`:
 ```powershell
 docker compose up -d --build
 ```

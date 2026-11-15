@@ -126,7 +126,7 @@ class Settings(BaseSettings):
     WAHA_SESSION_ID: str = Field(default="default", description="WAHA WhatsApp session ID")
     WAHA_WEBHOOK_SECRET: str = Field(description="Webhook authentication secret")
     DEFAULT_WHATSAPP_PHONE: str = Field(default="6285128071646", description="Default WhatsApp phone number for direct alerts")
-    BROADCAST_CHAT_ID: str = Field(default="120363413148121187@g.us", description="Target WhatsApp Group ID for alerts")
+    BROADCAST_CHAT_ID: str = Field(default="120363412465787334@g.us", description="Target WhatsApp Group ID for alerts")
     BROADCAST_CHAT_ID_SP500: str | None = Field(default="120363433329604841@g.us", description="Target WhatsApp Group ID for S&P 500 & Global alerts")
     BROADCAST_CHAT_ID_TERNAK_NEWS: str | None = Field(default="120363410893963015@g.us", description="Target WhatsApp Group ID for Global Macro & Ternak Saham News")
     BROADCAST_CHAT_ID_CRYPTO: str | None = Field(default=None, description="Dedicated Target WhatsApp Group ID for Crypto & WhaleAlpha alerts")

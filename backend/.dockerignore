@@ -27,3 +27,9 @@ Thumbs.db
 # Markdown docs and local env file
 *.md
 .env
+
+# Runtime cache, scrapers & temporary files
+cache/
+*.json
+*.jsonl
+*.tmp
