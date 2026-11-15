@@ -96,8 +96,14 @@ class Settings(BaseSettings):
     LOCAL_QWEN_API_KEY: str = Field(default="ollama", description="Local Qwen API key")
 
     # Hermes Agent Gateway Configuration (Dedicated External Container on port 8642)
-    HERMES_BASE_URL: str = Field(default="http://127.0.0.1:8642/v1", description="Hermes OpenAI-compatible base URL")
-    HERMES_CHAT_ENDPOINT: str = Field(default="http://127.0.0.1:8642/v1/chat/completions", description="Hermes chat completions endpoint")
+    HERMES_BASE_URL: str = Field(
+        default="http://host.docker.internal:8642/v1" if os.path.exists("/.dockerenv") else "http://127.0.0.1:8642/v1",
+        description="Hermes OpenAI-compatible base URL",
+    )
+    HERMES_CHAT_ENDPOINT: str = Field(
+        default="http://host.docker.internal:8642/v1/chat/completions" if os.path.exists("/.dockerenv") else "http://127.0.0.1:8642/v1/chat/completions",
+        description="Hermes chat completions endpoint",
+    )
     HERMES_API_KEY: str = Field(default="hermes-secret-api-key-2026", description="API Key for Hermes authentication")
     HERMES_MODEL: str = Field(default="hermes", description="Target Hermes Model name")
     HERMES_GATEWAY_URL: str = Field(default="http://localhost:8642", description="Nous Research Hermes Agent Gateway URL")
@@ -121,7 +127,10 @@ class Settings(BaseSettings):
     )
 
     # WAHA (WhatsApp HTTP API) Configuration
-    WAHA_BASE_URL: str = Field(default="http://localhost:3002", description="WAHA container base URL")
+    WAHA_BASE_URL: str = Field(
+        default="http://waha:3000" if os.path.exists("/.dockerenv") else "http://localhost:3002",
+        description="WAHA container base URL",
+    )
     WAHA_API_KEY: str = Field(description="X-Api-Key authentication header")
     WAHA_SESSION_ID: str = Field(default="default", description="WAHA WhatsApp session ID")
     WAHA_WEBHOOK_SECRET: str = Field(description="Webhook authentication secret")
