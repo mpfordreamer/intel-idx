@@ -120,6 +120,12 @@ hermes-agent/data/*
 !hermes-agent/data/SOUL.md
 !hermes-agent/data/skills/
 !hermes-agent/data/.gitkeep
+hermes-agent/data/skills/.curator_backups/
+hermes-agent/data/skills/.usage.json
+hermes-agent/data/skills/.curator_state
+
+# Local Web Server / Nginx Configuration
+nginx/nginx.conf
 
 # ------------------------------------------------------------------------------
 # 5. OS & IDE CONFIGURATIONS
