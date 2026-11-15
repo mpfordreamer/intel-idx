@@ -48,6 +48,32 @@ class MacroService:
     Dedicated Service Layer for Global Macroeconomics & 12 Physical Benchmark Commodities.
     """
 
+    def __init__(self):
+        self._refresh_locks: Dict[str, asyncio.Lock] = {}
+
+    def _trigger_background_refresh(self, tf: str) -> None:
+        """
+        Spawns a single background task to refresh commodity data for the given timeframe.
+        Guarded by an asyncio.Lock per timeframe to prevent concurrent duplicated scraping.
+        """
+        if tf not in self._refresh_locks:
+            self._refresh_locks[tf] = asyncio.Lock()
+        lock = self._refresh_locks[tf]
+        if lock.locked():
+            logger.info(f"Background refresh for commodities timeframe {tf} is already active, skipping duplicate spawn.")
+            return
+
+        async def _runner():
+            async with lock:
+                try:
+                    logger.info(f"Starting non-blocking background refresh for commodities timeframe {tf}...")
+                    await self._scrape_and_persist_commodities(tf)
+                    logger.info(f"Background refresh for commodities timeframe {tf} completed successfully.")
+                except Exception as err:
+                    logger.error(f"Background refresh failed for commodities timeframe {tf}: {err}")
+
+        asyncio.create_task(_runner())
+
     async def get_overview(self, session: str = "Morning Commodity Briefing") -> Dict[str, Any]:
         """
         Retrieves unified global macro overview (XAU/USD, Bitcoin, 12 physical commodities,
@@ -128,7 +154,7 @@ class MacroService:
         for the 11 global benchmark commodities (Perak, WTI, Brent, Gas Alam,
         Batubara, Nikel, Timah, Tembaga, Aluminium, Gandum, Jagung, CPO).
         Daily Sync Cycle: Aligned to 06:00 WITA refresh boundary.
-        Implements Three-Tier Cache (Redis + Persistent Disk JSON + Live Scraping).
+        Implements Three-Tier Zero-Lag Cache with Non-Blocking Stale-While-Revalidate (SWR).
         """
         tf = timeframe.strip().upper() if timeframe else "1D"
         if tf not in {"1D", "1W", "1M", "YTD", "1Y", "3Y", "5Y"}:
@@ -138,39 +164,70 @@ class MacroService:
         cache_key = f"macro:commodities:charts:{tf}"
         cache_file = COMMODITIES_CACHE_DIR / f"commodities_charts_{tf}.json"
 
-        # Tier-1: Redis Cache Check (<2ms)
+        # Tier-1: Fast Redis Cache Check (<2ms)
         try:
             r = await get_redis_client()
             if r:
-                cached = await r.get(cache_key)
+                cached = await asyncio.wait_for(r.get(cache_key), timeout=0.15)
                 if cached:
                     return json.loads(cached)
         except Exception as ce:
             logger.debug(f"Redis cache check failed: {ce}")
 
-        # Tier-2: Persistent Disk JSON Cache Check (Valid for current 06:00 WITA cycle)
+        # Tier-2: Persistent Disk JSON Cache Check with Non-Blocking SWR (<1ms)
         if cache_file.exists():
             try:
                 with open(cache_file, "r", encoding="utf-8") as f:
                     disk_payload = json.load(f)
                 if (
                     disk_payload
-                    and disk_payload.get("wita_cycle") == wita_info["cycle_date"]
                     and disk_payload.get("commodities")
                     and len(disk_payload["commodities"]) >= 10
                 ):
-                    # Cache is valid for today's 06:00 WITA cycle! Backfill Redis & return
-                    try:
-                        r = await get_redis_client()
-                        if r:
-                            await r.set(cache_key, json.dumps(disk_payload), ex=wita_info["ttl_seconds"])
-                    except Exception:
-                        pass
-                    return disk_payload
+                    is_current_cycle = disk_payload.get("wita_cycle") == wita_info["cycle_date"]
+                    if is_current_cycle:
+                        # Fresh data for today's 06:00 WITA cycle: backfill Redis with full TTL and return
+                        try:
+                            r = await get_redis_client()
+                            if r:
+                                await asyncio.wait_for(
+                                    r.set(cache_key, json.dumps(disk_payload), ex=wita_info["ttl_seconds"]),
+                                    timeout=0.15,
+                                )
+                        except Exception:
+                            pass
+                        return disk_payload
+                    else:
+                        # SWR: Stale disk cache available from previous cycle!
+                        # 1. Trigger background non-blocking refresh worker
+                        self._trigger_background_refresh(tf)
+                        # 2. Backfill Redis with short TTL (120s) to absorb subsequent rapid requests
+                        try:
+                            r = await get_redis_client()
+                            if r:
+                                await asyncio.wait_for(
+                                    r.set(cache_key, json.dumps(disk_payload), ex=120),
+                                    timeout=0.15,
+                                )
+                        except Exception:
+                            pass
+                        # 3. Immediately return disk payload (<1ms) without blocking UI!
+                        return disk_payload
             except Exception as dce:
                 logger.debug(f"Disk cache read error: {dce}")
 
-        # Tier-3: Live Scraping with Fallback
+        # Tier-3: Live Scraping with Fallback (Synchronous only if no valid disk cache exists)
+        return await self._scrape_and_persist_commodities(tf)
+
+    async def _scrape_and_persist_commodities(self, tf: str) -> Dict[str, Any]:
+        """
+        Performs live retrieval of commodity quotes and historical candle points,
+        then atomically updates both persistent disk JSON and Redis cache.
+        """
+        wita_info = self._get_wita_cycle_info()
+        cache_key = f"macro:commodities:charts:{tf}"
+        cache_file = COMMODITIES_CACHE_DIR / f"commodities_charts_{tf}.json"
+
         try:
             # 1. Fetch live prices & 24h pct from SectorIntelligenceService (Yahoo Finance + Markets Insider)
             from app.services.sector_service import SectorIntelligenceService
@@ -315,7 +372,10 @@ class MacroService:
             try:
                 r = await get_redis_client()
                 if r:
-                    await r.set(cache_key, json.dumps(result_payload), ex=wita_info["ttl_seconds"])
+                    await asyncio.wait_for(
+                        r.set(cache_key, json.dumps(result_payload), ex=wita_info["ttl_seconds"]),
+                        timeout=0.2,
+                    )
             except Exception:
                 pass
 

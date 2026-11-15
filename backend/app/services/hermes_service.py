@@ -222,7 +222,7 @@ class HermesService:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        gateway_timeout = httpx.Timeout(min(float(timeout_seconds), 25.0), connect=3.0)
+        gateway_timeout = httpx.Timeout(float(timeout_seconds), connect=5.0)
 
         # Try connecting to Hermes Gateway candidate endpoints
         last_err = None

@@ -113,11 +113,11 @@
               </div>
             </div>
           {:else}
-            <div class="flex items-start gap-2">
-              <div class="w-6 h-6 rounded-md bg-slate-800 border border-slate-700 text-[#E1242E] flex items-center justify-center shrink-0 mt-0.5">
+            <div class="flex items-start gap-2 ai-bubble-animate">
+              <div class="w-6 h-6 rounded-md bg-slate-800 border border-slate-700/80 text-[#E1242E] flex items-center justify-center shrink-0 mt-0.5 shadow-[0_0_8px_rgba(225,36,46,0.15)]">
                 <Sparkle size={12} weight="fill" />
               </div>
-              <div class="max-w-[85%] bg-slate-900/90 border border-slate-800 text-slate-200 px-3.5 py-2.5 rounded-2xl rounded-tl-sm shadow-sm">
+              <div class="max-w-[85%] bg-slate-900/90 border border-slate-700/70 text-slate-200 px-3.5 py-2.5 rounded-2xl rounded-tl-sm shadow-[0_4px_20px_rgba(0,0,0,0.35),0_0_12px_rgba(225,36,46,0.12)] hover:border-slate-600/80 transition-all duration-300">
                 {#if msg.personaName}
                   <div class="text-[10px] font-bold text-amber-400 mb-1 flex items-center gap-1">
                     <span>✦ {msg.personaName && !msg.personaName.toLowerCase().includes('hermes') && msg.personaName !== 'AUTO_HERMES' ? msg.personaName : 'AI Analyst'}</span>
@@ -256,3 +256,23 @@
     </button>
   </div>
 {/if}
+
+<style>
+  @keyframes aiMessagePop {
+    0% {
+      opacity: 0;
+      transform: translateY(6px) scale(0.98);
+    }
+    60% {
+      transform: translateY(-1px) scale(1.005);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .ai-bubble-animate {
+    animation: aiMessagePop 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+</style>

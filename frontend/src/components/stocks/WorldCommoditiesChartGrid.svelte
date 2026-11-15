@@ -10,6 +10,8 @@
 
   let commodities: CommodityChartItem[] = [];
   let isLoading: boolean = true;
+  let lastLoadedTf: string = '';
+  const inFlightFetches = new Map<string, Promise<void>>();
 
   /**
    * Computes remaining milliseconds until the next 06:00 WITA (UTC+8) daily sync cycle.
@@ -33,48 +35,87 @@
   }
 
   async function loadCommodities(tf: string) {
-    const cacheKey = `macro_commodities_${tf.toUpperCase()}`;
+    const upperTf = tf.toUpperCase();
+    const cacheKey = `macro_commodities_${upperTf}`;
 
-    // 1. Instant Cache Retrieval from client IndexedDB (<5ms)
+    // 1. Instant Synchronous Cache Retrieval from sessionStorage (<0.1ms)
+    if (typeof window !== 'undefined') {
+      try {
+        const sessionCached = sessionStorage.getItem(cacheKey);
+        if (sessionCached) {
+          const parsed = JSON.parse(sessionCached);
+          if (Array.isArray(parsed?.commodities) && parsed.commodities.length > 0) {
+            commodities = parsed.commodities;
+            isLoading = false;
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 2. Fast Asynchronous Cache Retrieval from client IndexedDB (<5ms)
     try {
       const cached = await clientCacheDB.getNavbarCategoryCache<any>('news', cacheKey);
       if (
         cached &&
-        !cached.isExpired &&
         cached.data &&
         Array.isArray(cached.data.commodities) &&
         cached.data.commodities.length > 0
       ) {
         commodities = cached.data.commodities;
         isLoading = false;
-        return;
+        // If not expired, complete without network request
+        if (!cached.isExpired) {
+          return;
+        }
       }
     } catch (cacheErr) {
       console.warn("Client cache read error:", cacheErr);
     }
 
-    // 2. Fetch from Backend (served from Redis / Persistent Disk JSON)
-    isLoading = commodities.length === 0;
-    try {
-      const res = await stockGridService.getCommoditiesCharts(tf);
-      if (res && res.commodities && res.commodities.length > 0) {
-        commodities = res.commodities;
-        const ttlMs = getMsUntilNext0600Wita();
-        await clientCacheDB.saveNavbarCategoryCache('news', cacheKey, res, ttlMs);
-      }
-    } catch (err) {
-      console.warn("Failed to load commodities charts:", err);
-    } finally {
-      isLoading = false;
+    // 3. Deduplicate In-Flight Network Requests
+    if (inFlightFetches.has(upperTf)) {
+      await inFlightFetches.get(upperTf);
+      return;
     }
+
+    const fetchPromise = (async () => {
+      // If we don't have any commodities yet, show spinner; otherwise keep existing data visible (zero flicker)
+      if (commodities.length === 0) {
+        isLoading = true;
+      }
+      try {
+        const res = await stockGridService.getCommoditiesCharts(upperTf);
+        if (res && Array.isArray(res.commodities) && res.commodities.length > 0) {
+          commodities = res.commodities;
+          const ttlMs = getMsUntilNext0600Wita();
+          if (typeof window !== 'undefined') {
+            try {
+              sessionStorage.setItem(cacheKey, JSON.stringify(res));
+            } catch (_) {}
+          }
+          await clientCacheDB.saveNavbarCategoryCache('news', cacheKey, res, ttlMs);
+        }
+      } catch (err) {
+        console.warn("Failed to load commodities charts:", err);
+      } finally {
+        isLoading = false;
+        inFlightFetches.delete(upperTf);
+      }
+    })();
+
+    inFlightFetches.set(upperTf, fetchPromise);
+    await fetchPromise;
   }
 
-  $: if (selectedTimeframe) {
+  $: if (selectedTimeframe && selectedTimeframe !== lastLoadedTf) {
+    lastLoadedTf = selectedTimeframe;
     loadCommodities(selectedTimeframe);
   }
 
   onMount(() => {
-    loadCommodities(selectedTimeframe);
+    if (commodities.length === 0) {
+      loadCommodities(selectedTimeframe);
+    }
   });
 
   function getBadgeClasses(statusType: string): string {
@@ -179,7 +220,7 @@
         {@const lastPt = coords.length > 0 ? coords[coords.length - 1] : null}
 
         <div
-          class="bg-slate-900/70 border border-slate-800/90 rounded-2xl p-4 transition-all duration-300 flex flex-col justify-between relative overflow-hidden"
+          class="group bg-slate-900/70 border border-slate-800/90 rounded-2xl p-4 transition-all duration-300 ease-out flex flex-col justify-between relative overflow-hidden hover:border-slate-700 hover:shadow-[0_8px_24px_rgba(0,0,0,0.4),0_0_15px_rgba(148,163,184,0.08)] hover:-translate-y-1 hover:scale-[1.01] active:scale-[0.99] active:border-slate-600 active:shadow-[0_4px_16px_rgba(0,0,0,0.3),0_0_10px_rgba(148,163,184,0.06)] cursor-pointer select-none"
         >
           <!-- Card Top: Name & Category -->
           <div class="flex items-start justify-between gap-2 mb-2">

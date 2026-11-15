@@ -150,6 +150,22 @@ class RAGKnowledgeService:
                 for s in samples:
                     hasher.update(f"{s.name}:{s.stat().st_mtime}".encode("utf-8"))
 
+        # 5. Crypto *.md files (Bitcoin & digital assets)
+        crypto_dir = RAG_DIR / "crypto"
+        if crypto_dir.exists():
+            crypto_files = sorted(list(crypto_dir.glob("*.md")))
+            hasher.update(f"crypto_count:{len(crypto_files)}".encode("utf-8"))
+            for cf in crypto_files:
+                hasher.update(f"{cf.name}:{cf.stat().st_mtime}".encode("utf-8"))
+
+        # 6. Commodity *.md files (Physical commodities: Gold, Oil, Coal, CPO, Metals)
+        comm_dir = RAG_DIR / "commodity"
+        if comm_dir.exists():
+            comm_files = sorted(list(comm_dir.glob("*.md")))
+            hasher.update(f"commodity_count:{len(comm_files)}".encode("utf-8"))
+            for cmf in comm_files:
+                hasher.update(f"{cmf.name}:{cmf.stat().st_mtime}".encode("utf-8"))
+
         return hasher.hexdigest()
 
     @classmethod
@@ -397,6 +413,58 @@ class RAGKnowledgeService:
                     except Exception:
                         pass
 
+            # 5. Index backend/rag/crypto/*.md (Bitcoin & Digital Assets)
+            crypto_dir = RAG_DIR / "crypto"
+            if crypto_dir.exists():
+                for f in crypto_dir.glob("*.md"):
+                    try:
+                        f_text = f.read_text(encoding="utf-8").strip()
+                        if not f_text:
+                            continue
+                        ticker = f.stem.upper().strip()
+                        doc_id = f"crypto_{ticker}"
+                        chunk_content = f_text[:2500]
+                        points_to_upsert.append({
+                            "id": cls._doc_id_to_uuid(doc_id),
+                            "vector": cls._compute_deterministic_embedding(chunk_content),
+                            "payload": {
+                                "doc_id": doc_id,
+                                "source": f"crypto/{f.name}",
+                                "ticker": ticker,
+                                "category": "crypto_asset",
+                                "market": "CRYPTO",
+                                "content": chunk_content,
+                            },
+                        })
+                    except Exception as ce:
+                        logger.debug(f"Error indexing crypto dossier {f.name}: {ce}")
+
+            # 6. Index backend/rag/commodity/*.md (12+ Benchmark Commodities)
+            comm_dir = RAG_DIR / "commodity"
+            if comm_dir.exists():
+                for f in comm_dir.glob("*.md"):
+                    try:
+                        f_text = f.read_text(encoding="utf-8").strip()
+                        if not f_text:
+                            continue
+                        ticker = f.stem.upper().strip()
+                        doc_id = f"commodity_{ticker}"
+                        chunk_content = f_text[:2500]
+                        points_to_upsert.append({
+                            "id": cls._doc_id_to_uuid(doc_id),
+                            "vector": cls._compute_deterministic_embedding(chunk_content),
+                            "payload": {
+                                "doc_id": doc_id,
+                                "source": f"commodity/{f.name}",
+                                "ticker": ticker,
+                                "category": "commodity_asset",
+                                "market": "COMMODITY",
+                                "content": chunk_content,
+                            },
+                        })
+                    except Exception as come:
+                        logger.debug(f"Error indexing commodity dossier {f.name}: {come}")
+
             # Upsert into Qdrant in batches of 100 points
             batch_size = 100
             total_items = len(points_to_upsert)
@@ -444,8 +512,13 @@ class RAGKnowledgeService:
             # 1. Exact Ticker Direct Lookup (Highest relevance anchor)
             if ticker:
                 clean_t = ticker.upper().replace("$", "").strip()
-                # Check direct UUID lookup for both IHSG and S&P 500
-                for prefix, market_label in [("ihsg", "BEI"), ("snp", "Wall Street")]:
+                # Check direct UUID lookup for IHSG, S&P 500, Crypto, and Commodity
+                for prefix, market_label in [
+                    ("ihsg", "BEI"),
+                    ("snp", "Wall Street"),
+                    ("crypto", "Kripto"),
+                    ("commodity", "Komoditas Dunia"),
+                ]:
                     doc_id = f"{prefix}_{clean_t}"
                     pt_uuid = cls._doc_id_to_uuid(doc_id)
                     try:

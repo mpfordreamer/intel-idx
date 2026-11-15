@@ -112,10 +112,10 @@
             }`}
           >
             <div
-              class={`max-w-[85%] md:max-w-[75%] rounded-2xl px-5 py-3.5 text-sm md:text-base leading-relaxed whitespace-pre-wrap ${
+              class={`max-w-[85%] md:max-w-[75%] rounded-2xl px-5 py-3.5 text-sm md:text-base leading-relaxed whitespace-pre-wrap transition-all duration-300 ${
                 m.sender === "user"
                   ? "bg-gradient-to-r from-[#E1242E] to-[#B91C1C] text-white rounded-br-none shadow-[0_4px_15px_rgba(225,36,46,0.3)]"
-                  : "bg-slate-800/80 text-slate-100 border border-slate-700/80 rounded-bl-none"
+                  : "ai-bubble-animate bg-slate-900/90 text-slate-100 border border-slate-700/70 rounded-bl-none shadow-[0_4px_20px_rgba(0,0,0,0.35),0_0_12px_rgba(225,36,46,0.12)] hover:border-slate-600/80"
               }`}
             >
               {#if m.sender === "ai" && m.personaName}
@@ -189,4 +189,24 @@
 
   <Footer />
 </div>
+
+<style>
+  @keyframes aiMessagePop {
+    0% {
+      opacity: 0;
+      transform: translateY(6px) scale(0.98);
+    }
+    60% {
+      transform: translateY(-1px) scale(1.005);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .ai-bubble-animate {
+    animation: aiMessagePop 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+</style>
 

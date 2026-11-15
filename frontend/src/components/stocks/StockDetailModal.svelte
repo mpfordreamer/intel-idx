@@ -411,7 +411,7 @@
                       {$t("stocks.modal.profitability")}
                     </span>
                     <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
-                      ROE / Margin
+                      ROE
                     </span>
                   </div>
                   <div class="flex items-baseline gap-2">

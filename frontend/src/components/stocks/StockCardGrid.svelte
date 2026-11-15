@@ -49,7 +49,7 @@
         Coba ganti filter pasar atau gunakan kata kunci pencarian lain.
       </p>
     </div>
-  {:else}
+  {:else if !stocks.some(s => s.market?.toLowerCase() === 'us')}
     <!-- AI Recommendation Header -->
     <div class="flex items-center justify-between mb-4 px-1">
       <div class="flex items-center gap-2">

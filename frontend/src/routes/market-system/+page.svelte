@@ -160,18 +160,20 @@
         </div>
       </div>
 
-      <!-- 3. Multi-Asset Grid Feed with Zero-Lag SWR -->
-      <StockCardGrid
-        stocks={liveStocks}
-        isLoading={$isFetchingStocks}
-        page={$currentPage}
-        totalPages={$totalPagesCount}
-        totalCount={$totalStocksCount}
-        selectedTicker={$selectedBarometer}
-        onSelectStock={() => {}}
-        onPageChange={(p) => setGridPage(p)}
-        onOpenDetails={(stock) => openStockDetail(stock)}
-      />
+      <!-- 3. Multi-Asset Grid Feed with Zero-Lag SWR (Hidden in S&P 500 / US mode) -->
+      {#if $currentMarket !== 'us'}
+        <StockCardGrid
+          stocks={liveStocks}
+          isLoading={$isFetchingStocks}
+          page={$currentPage}
+          totalPages={$totalPagesCount}
+          totalCount={$totalStocksCount}
+          selectedTicker={$selectedBarometer}
+          onSelectStock={() => {}}
+          onPageChange={(p) => setGridPage(p)}
+          onOpenDetails={(stock) => openStockDetail(stock)}
+        />
+      {/if}
 
       <!-- 4. Contextual Hot News Section dynamically matching active navbar tab -->
       <HotNewsSection currentMarket={$currentMarket} />

@@ -7,6 +7,7 @@ Executed on the 1st of every month via APScheduler into PostgreSQL `realtime_mar
 
 import asyncio
 import json
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
