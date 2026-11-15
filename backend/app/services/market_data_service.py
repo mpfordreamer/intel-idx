@@ -105,112 +105,129 @@ class MarketDataService:
                 return binance_res
 
         # 2. Yahoo Finance Rapid v8 with candidate symbols, dual-mirror failover, and browser headers
-        candidate_symbols = ALTERNATIVE_SYMBOLS.get(sym) or [
-            SYMBOL_MAP.get(sym) or (f"{sym}.JK" if len(sym) == 4 and not sym.endswith(".JK") else sym)
-        ]
+        # Only query Yahoo Finance if Circuit Breaker is AVAILABLE (not in 429 cooldown)
+        if YahooRateLimiterAndCache.is_circuit_available():
+            candidate_symbols = ALTERNATIVE_SYMBOLS.get(sym) or [
+                SYMBOL_MAP.get(sym) or (f"{sym}.JK" if len(sym) == 4 and not sym.endswith(".JK") else sym)
+            ]
 
-        cfg = TIMEFRAME_CONFIG[tf]
-        intervals_to_try = [cfg["interval"]]
-        if tf == "1W":
-            intervals_to_try = ["60m", "1h", "30m", "15m", "1d"]
+            cfg = TIMEFRAME_CONFIG[tf]
+            intervals_to_try = [cfg["interval"]]
+            if tf == "1W":
+                intervals_to_try = ["60m", "1h", "30m", "15m", "1d"]
 
-        yahoo_mirrors = [
-            "https://query1.finance.yahoo.com",
-            "https://query2.finance.yahoo.com",
-        ]
+            yahoo_mirrors = [
+                "https://query1.finance.yahoo.com",
+                "https://query2.finance.yahoo.com",
+            ]
 
-        for yahoo_sym in candidate_symbols:
-            for base_url in yahoo_mirrors:
-                for itv in intervals_to_try:
-                    try:
-                        # Enforce human-like pacing delay (~2.0s with natural jitter) before Yahoo request
-                        await YahooRateLimiterAndCache.acquire_pacing(min_delay_seconds=2.0)
+            got_429 = False
+            for yahoo_sym in candidate_symbols:
+                if got_429:
+                    break
+                for base_url in yahoo_mirrors:
+                    if got_429:
+                        break
+                    for itv in intervals_to_try:
+                        try:
+                            # Enforce human-like pacing delay (~2.0s with natural jitter) before Yahoo request
+                            await YahooRateLimiterAndCache.acquire_pacing(min_delay_seconds=2.0)
 
-                        url = f"{base_url}/v8/finance/chart/{yahoo_sym}"
-                        params = {
-                            "interval": itv,
-                            "range": cfg["range"],
-                            "includePrePost": "true",
-                        }
+                            url = f"{base_url}/v8/finance/chart/{yahoo_sym}"
+                            params = {
+                                "interval": itv,
+                                "range": cfg["range"],
+                                "includePrePost": "true",
+                            }
 
-                        async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
-                            resp = await client.get(url, params=params, headers=BROWSER_HEADERS)
-                            if resp.status_code == 200:
-                                payload = resp.json()
-                                result = payload.get("chart", {}).get("result", [])
-                                if result:
-                                    chart_meta = result[0].get("meta", {})
-                                    timestamps = result[0].get("timestamp", [])
-                                    indicators = result[0].get("indicators", {}).get("quote", [{}])[0]
-                                    opens = indicators.get("open", [])
-                                    highs = indicators.get("high", [])
-                                    lows = indicators.get("low", [])
-                                    closes = indicators.get("close", [])
-                                    volumes = indicators.get("volume", [])
+                            async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
+                                resp = await client.get(url, params=params, headers=BROWSER_HEADERS)
+                                if resp.status_code == 200:
+                                    YahooRateLimiterAndCache.record_success()
+                                    payload = resp.json()
+                                    result = payload.get("chart", {}).get("result", [])
+                                    if result:
+                                        chart_meta = result[0].get("meta", {})
+                                        timestamps = result[0].get("timestamp", [])
+                                        indicators = result[0].get("indicators", {}).get("quote", [{}])[0]
+                                        opens = indicators.get("open", [])
+                                        highs = indicators.get("high", [])
+                                        lows = indicators.get("low", [])
+                                        closes = indicators.get("close", [])
+                                        volumes = indicators.get("volume", [])
 
-                                    # Filter out nulls and construct OHLCV candles
-                                    clean_points = []
-                                    clean_ts = []
-                                    clean_candles = []
-                                    for idx, t in enumerate(timestamps):
-                                        c = closes[idx] if idx < len(closes) else None
-                                        if c is not None and float(c) > 0:
-                                            c_val = round(float(c), 2)
-                                            o_val = round(float(opens[idx]), 2) if idx < len(opens) and opens[idx] is not None else c_val
-                                            h_val = round(float(highs[idx]), 2) if idx < len(highs) and highs[idx] is not None else max(o_val, c_val)
-                                            l_val = round(float(lows[idx]), 2) if idx < len(lows) and lows[idx] is not None else min(o_val, c_val)
-                                            v_val = float(volumes[idx]) if idx < len(volumes) and volumes[idx] is not None else 0.0
+                                        # Filter out nulls and construct OHLCV candles
+                                        clean_points = []
+                                        clean_ts = []
+                                        clean_candles = []
+                                        for idx, t in enumerate(timestamps):
+                                            c = closes[idx] if idx < len(closes) else None
+                                            if c is not None and float(c) > 0:
+                                                c_val = round(float(c), 2)
+                                                o_val = round(float(opens[idx]), 2) if idx < len(opens) and opens[idx] is not None else c_val
+                                                h_val = round(float(highs[idx]), 2) if idx < len(highs) and highs[idx] is not None else max(o_val, c_val)
+                                                l_val = round(float(lows[idx]), 2) if idx < len(lows) and lows[idx] is not None else min(o_val, c_val)
+                                                v_val = float(volumes[idx]) if idx < len(volumes) and volumes[idx] is not None else 0.0
 
-                                            h_val = max(h_val, o_val, c_val)
-                                            l_val = min(l_val, o_val, c_val)
+                                                h_val = max(h_val, o_val, c_val)
+                                                l_val = min(l_val, o_val, c_val)
 
-                                            clean_points.append(c_val)
-                                            clean_ts.append(int(t))
-                                            clean_candles.append({
-                                                "time": int(t),
-                                                "open": o_val,
-                                                "high": h_val,
-                                                "low": l_val,
-                                                "close": c_val,
-                                                "volume": v_val,
-                                            })
+                                                clean_points.append(c_val)
+                                                clean_ts.append(int(t))
+                                                clean_candles.append({
+                                                    "time": int(t),
+                                                    "open": o_val,
+                                                    "high": h_val,
+                                                    "low": l_val,
+                                                    "close": c_val,
+                                                    "volume": v_val,
+                                                })
 
-                                    if len(clean_points) >= 5:
-                                        last_val = clean_points[-1]
+                                        if len(clean_points) >= 5:
+                                            last_val = clean_points[-1]
 
-                                        # Price Scale Guard Invariant (Defends against ETF mismatch anomalies)
-                                        if sym == "IHSG" and (last_val < 500 or last_val > 25000):
-                                            logger.warning(
-                                                f"IHSG price anomaly detected ({last_val}). "
-                                                f"Rejecting mismatched feed and falling back to PostgreSQL SSOT."
-                                            )
-                                            break
+                                            # Price Scale Guard Invariant (Defends against ETF mismatch anomalies)
+                                            if sym == "IHSG" and (last_val < 500 or last_val > 25000):
+                                                logger.warning(
+                                                    f"IHSG price anomaly detected ({last_val}). "
+                                                    f"Rejecting mismatched feed and falling back to PostgreSQL SSOT."
+                                                )
+                                                break
 
-                                        if sym == "SPX" and (last_val < 2000 or last_val > 15000):
-                                            logger.warning(
-                                                f"SPX price anomaly detected ({last_val}). "
-                                                f"Rejecting mismatched feed and falling back to PostgreSQL SSOT."
-                                            )
-                                            break
+                                            if sym == "SPX" and (last_val < 2000 or last_val > 15000):
+                                                logger.warning(
+                                                    f"SPX price anomaly detected ({last_val}). "
+                                                    f"Rejecting mismatched feed and falling back to PostgreSQL SSOT."
+                                                )
+                                                break
 
-                                        chart_payload = {
-                                            "status": "success",
-                                            "ticker": sym,
-                                            "timeframe": tf,
-                                            "points": clean_points,
-                                            "timestamps": clean_ts,
-                                            "candles": clean_candles,
-                                            "current_price": clean_points[-1],
-                                            "min_val": min([c["low"] for c in clean_candles]) if clean_candles else min(clean_points),
-                                            "max_val": max([c["high"] for c in clean_candles]) if clean_candles else max(clean_points),
-                                            "currency": chart_meta.get("currency", "IDR" if sym == "IHSG" else "USD"),
-                                            "source": "yahoo_finance_v8",
-                                        }
-                                        ttl = TTL_1D_CHART if tf == "1D" else TTL_HISTORICAL_CHART
-                                        await YahooRateLimiterAndCache.set_cached(cache_key, chart_payload, ttl_seconds=ttl)
-                                        return chart_payload
-                    except Exception as e:
-                        logger.debug(f"Yahoo Finance v8 fetch exception for {yahoo_sym} via {base_url} ({itv}): {e}")
+                                            chart_payload = {
+                                                "status": "success",
+                                                "ticker": sym,
+                                                "timeframe": tf,
+                                                "points": clean_points,
+                                                "timestamps": clean_ts,
+                                                "candles": clean_candles,
+                                                "current_price": clean_points[-1],
+                                                "min_val": min([c["low"] for c in clean_candles]) if clean_candles else min(clean_points),
+                                                "max_val": max([c["high"] for c in clean_candles]) if clean_candles else max(clean_points),
+                                                "currency": chart_meta.get("currency", "IDR" if sym == "IHSG" else "USD"),
+                                                "source": "yahoo_finance_v8",
+                                            }
+                                            ttl = TTL_1D_CHART if tf == "1D" else TTL_HISTORICAL_CHART
+                                            await YahooRateLimiterAndCache.set_cached(cache_key, chart_payload, ttl_seconds=ttl)
+                                            return chart_payload
+                                elif resp.status_code in (429, 403):
+                                    got_429 = True
+                                    logger.warning(
+                                        f"Yahoo mirror {base_url} returned HTTP {resp.status_code} for chart {yahoo_sym}. Tripping Circuit Breaker."
+                                    )
+                                    YahooRateLimiterAndCache.record_429(cooldown_seconds=120, reason="HTTP 429 Too Many Requests")
+                                    break
+                        except Exception as e:
+                            logger.debug(f"Yahoo Finance v8 fetch exception for {yahoo_sym} via {base_url} ({itv}): {e}")
+        else:
+            logger.debug(f"Yahoo Circuit Breaker is OPEN. Skipping Yahoo chart fetch for {sym} ({tf}).")
 
         # 3. Cloudflare-immune Fallback for XAU (Gold): Binance PAXG/USDT (100% physically backed by London gold)
         if sym == "XAU":

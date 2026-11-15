@@ -34,15 +34,108 @@ CACHE_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = CACHE_DIR / "yahoo_cache.sqlite"
 
 
-class YahooRateLimiterAndCache:
+class YahooCircuitBreaker:
     """
-    Centralized Yahoo Finance Pacer & Persistent Cache.
-    Ensures human mimicry pacing and eliminates duplicate HTTP downloads.
+    Stateful Circuit Breaker for Yahoo Finance outbound requests.
+    Prevents thundering herd retry storms when Yahoo Finance returns HTTP 429 / 403 on Datacenter VPS IPs.
+    States:
+      - CLOSED: Normal operation, outgoing requests allowed.
+      - OPEN: Rate limit tripped, ALL outbound requests halted, immediate failover to Stooq/SSOT.
+      - HALF_OPEN: Cooldown expired, allows a single probe request to check recovery.
     """
 
+    def __init__(self):
+        self._state: str = "CLOSED"
+        self._cooldown_until: float = 0.0
+        self._consecutive_429: int = 0
+        self._last_reason: str = ""
+        self._lock = asyncio.Lock()
+
+    def is_open(self) -> bool:
+        """Returns True if Circuit Breaker is active and blocking outbound requests."""
+        now = time.time()
+        if self._state == "OPEN":
+            if now < self._cooldown_until:
+                return True
+            # Cooldown expired -> transition to HALF_OPEN
+            self._state = "HALF_OPEN"
+            logger.info("YahooCircuitBreaker cooldown expired. State transitioned to HALF_OPEN (probing allowed).")
+            return False
+        return False
+
+    def is_available(self) -> bool:
+        """Convenience method: returns True if requests are permitted."""
+        return not self.is_open()
+
+    def record_429(self, cooldown_seconds: int = 120, reason: str = "HTTP 429 Too Many Requests", **kwargs):
+        """
+        Trips circuit breaker to OPEN upon receiving HTTP 429 or anti-scraping challenge.
+        Applies exponential backoff for repeat infractions (e.g. 120s -> 240s -> max 600s).
+        """
+        base_cd = kwargs.get("base_cooldown_seconds", cooldown_seconds)
+        self._consecutive_429 += 1
+        backoff_multiplier = min(5, 2 ** (self._consecutive_429 - 1))
+        actual_cooldown = min(600, base_cd * backoff_multiplier)
+        self._cooldown_until = time.time() + actual_cooldown
+        self._state = "OPEN"
+        self._last_reason = reason
+        logger.warning(
+            f"[CIRCUIT_BREAKER] Yahoo Finance {reason} detected (infraction #{self._consecutive_429}). "
+            f"Breaker tripped to OPEN for {actual_cooldown}s. All outbound Yahoo requests halted until cooldown expires."
+        )
+
+    def record_success(self):
+        """Resets circuit breaker to CLOSED upon successful HTTP 200 response."""
+        if self._state != "CLOSED" or self._consecutive_429 > 0:
+            logger.info(
+                f"[CIRCUIT_BREAKER] Yahoo Finance request succeeded. Resetting breaker from {self._state} to CLOSED."
+            )
+        self._state = "CLOSED"
+        self._consecutive_429 = 0
+        self._cooldown_until = 0.0
+        self._last_reason = ""
+
+    def get_remaining_cooldown(self) -> float:
+        """Returns remaining cooldown time in seconds."""
+        return max(0.0, self._cooldown_until - time.time())
+
+
+class YahooRateLimiterAndCache:
+    """
+    Centralized Yahoo Finance Pacer & Persistent Cache with integrated Circuit Breaker.
+    Ensures human mimicry pacing, eliminates duplicate HTTP downloads, and protects
+    against thundering herd retry storms when Yahoo Finance rate-limits datacenter VPS IPs.
+    """
+
+    circuit_breaker: YahooCircuitBreaker = YahooCircuitBreaker()
     _last_request_time: float = 0.0
     _pacing_lock: asyncio.Lock = asyncio.Lock()
     _db_initialized: bool = False
+
+    @classmethod
+    def is_circuit_open(cls) -> bool:
+        """Returns True if the circuit breaker is currently OPEN (blocking requests)."""
+        return cls.circuit_breaker.is_open()
+
+    @classmethod
+    def is_circuit_available(cls) -> bool:
+        """Returns True if Yahoo requests are permitted."""
+        return cls.circuit_breaker.is_available()
+
+    @classmethod
+    def record_429(cls, cooldown_seconds: int = 120, reason: str = "HTTP 429 Too Many Requests"):
+        """Records a 429 rate limit violation and opens the breaker."""
+        cls.circuit_breaker.record_429(base_cooldown_seconds=cooldown_seconds, reason=reason)
+
+    @classmethod
+    def record_success(cls):
+        """Records a successful response and closes the breaker."""
+        cls.circuit_breaker.record_success()
+
+    @classmethod
+    def get_cooldown_remaining(cls) -> float:
+        """Returns remaining cooldown in seconds."""
+        return cls.circuit_breaker.get_remaining_cooldown()
 
     @classmethod
     def _init_sqlite_db(cls):

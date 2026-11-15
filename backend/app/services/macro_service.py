@@ -264,34 +264,54 @@ class MacroService:
                     live_price = 1047.50
                     live_pct = -0.68
 
+                # Check persistent cache first (Redis / SQLite) - Zero redundant download
+                cache_key = f"commodity_chart:{sym}:{tf}"
+                cached_item = await YahooRateLimiterAndCache.get_cached(cache_key)
+                if cached_item and isinstance(cached_item, dict) and cached_item.get("points") and len(cached_item["points"]) >= 5:
+                    if live_price > 0:
+                        cached_item["price"] = round(live_price, 2) if live_price < 1000 else round(live_price, 1)
+                        cached_item["change_pct"] = live_pct
+                        prev_calc = round(live_price / (1 + (live_pct / 100)), 2) if live_pct != -100 else live_price
+                        cached_item["change_value"] = round(live_price - prev_calc, 2)
+                    return cached_item
+
                 points: List[float] = []
                 timestamps: List[int] = []
 
-                # Attempt Yahoo Finance Rapid v8 candle retrieval
-                try:
-                    # Human-like pacing delay (~1.5s - 2.0s)
-                    await YahooRateLimiterAndCache.acquire_pacing(min_delay_seconds=1.5)
-                    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
-                    params = {"interval": cfg["interval"], "range": cfg["range"], "includePrePost": "true"}
-                    resp = await client.get(url, params=params)
-                    if resp.status_code == 200:
-                        payload = resp.json()
-                        res = payload.get("chart", {}).get("result", [])
-                        if res:
-                            meta = res[0].get("meta", {})
-                            if not live_price or live_price <= 0:
-                                live_price = float(meta.get("regularMarketPrice", 0.0))
-                                prev = float(meta.get("chartPreviousClose") or meta.get("previousClose") or live_price)
-                                live_pct = round(((live_price - prev) / prev) * 100, 2) if prev > 0 else 0.0
+                # Attempt Yahoo Finance Rapid v8 candle retrieval ONLY if Circuit Breaker is available
+                if YahooRateLimiterAndCache.is_circuit_available():
+                    try:
+                        # Human-like pacing delay (~1.5s - 2.0s)
+                        await YahooRateLimiterAndCache.acquire_pacing(min_delay_seconds=1.5)
+                        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
+                        params = {"interval": cfg["interval"], "range": cfg["range"], "includePrePost": "true"}
+                        resp = await client.get(url, params=params)
+                        if resp.status_code == 200:
+                            YahooRateLimiterAndCache.record_success()
+                            payload = resp.json()
+                            res = payload.get("chart", {}).get("result", [])
+                            if res:
+                                meta = res[0].get("meta", {})
+                                if not live_price or live_price <= 0:
+                                    live_price = float(meta.get("regularMarketPrice", 0.0))
+                                    prev = float(meta.get("chartPreviousClose") or meta.get("previousClose") or live_price)
+                                    live_pct = round(((live_price - prev) / prev) * 100, 2) if prev > 0 else 0.0
 
-                            ts = res[0].get("timestamp", [])
-                            closes = res[0].get("indicators", {}).get("quote", [{}])[0].get("close", [])
-                            for t_val, c_val in zip(ts, closes):
-                                if c_val is not None and float(c_val) > 0:
-                                    points.append(round(float(c_val), 2))
-                                    timestamps.append(int(t_val))
-                except Exception as yfe:
-                    logger.debug(f"Yahoo chart fetch error for commodity {name} ({sym}): {yfe}")
+                                ts = res[0].get("timestamp", [])
+                                closes = res[0].get("indicators", {}).get("quote", [{}])[0].get("close", [])
+                                for t_val, c_val in zip(ts, closes):
+                                    if c_val is not None and float(c_val) > 0:
+                                        points.append(round(float(c_val), 2))
+                                        timestamps.append(int(t_val))
+                        elif resp.status_code in (429, 403):
+                            logger.warning(
+                                f"Yahoo chart fetch returned HTTP {resp.status_code} for commodity {name} ({sym}). Tripping Circuit Breaker."
+                            )
+                            YahooRateLimiterAndCache.record_429(cooldown_seconds=120, reason="HTTP 429 Too Many Requests")
+                    except Exception as yfe:
+                        logger.debug(f"Yahoo chart fetch error for commodity {name} ({sym}): {yfe}")
+                else:
+                    logger.debug(f"Yahoo Circuit Breaker is OPEN. Skipping Yahoo chart fetch for commodity {name} ({sym}).")
 
                 # Fallback sparkline generator if chart API returned fewer than 5 points
                 if len(points) < 5 and live_price > 0:
@@ -332,7 +352,7 @@ class MacroService:
                 prev_calc = round(live_price / (1 + (live_pct / 100)), 2) if live_pct != -100 else live_price
                 chg_val = round(live_price - prev_calc, 2)
 
-                return {
+                result_item = {
                     "ticker": sym,
                     "name": name,
                     "symbol": sym,
@@ -349,8 +369,10 @@ class MacroService:
                     "low_24h": min(points) if points else live_price,
                     "points": points,
                     "timestamps": timestamps,
-                    "source": "yahoo_markets_insider_live",
+                    "source": "yahoo_markets_insider_live" if len(points) >= 5 else "spot_sparkline_resilient",
                 }
+                await YahooRateLimiterAndCache.set_cached(cache_key, result_item, ttl_seconds=3600)
+                return result_item
 
             async with httpx.AsyncClient(headers=headers, timeout=7.0, follow_redirects=True) as client:
                 tasks = [_fetch_commodity_item(client, d) for d in COMMODITY_DEFINITIONS]

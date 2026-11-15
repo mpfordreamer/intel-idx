@@ -222,45 +222,132 @@ async def fetch_live_binance_ticker_24h(symbol: str = "BTCUSDT") -> Dict[str, An
     return None
 
 
+STOOQ_SYMBOL_MAP = {
+    "^JKSE": "^jkse",
+    "^GSPC": "^spx",
+    "GC=F": "xauusd",
+    "BTC-USD": "btcusd",
+}
+
+
+async def fetch_stooq_macro_quote(symbol: str) -> Dict[str, Any] | None:
+    """
+    Fetches real-time / end-of-day market quote from Stooq Public CSV API.
+    100% Free, zero-auth, zero Cloudflare/anti-bot challenge, datacenter-friendly.
+    """
+    stooq_sym = STOOQ_SYMBOL_MAP.get(symbol, symbol.lower().replace("^", ""))
+    url = f"https://stooq.com/q/l/?s={stooq_sym}&f=sd2t2ohlcv&h&e=csv"
+    try:
+        async with httpx.AsyncClient(timeout=4.0, follow_redirects=True) as client:
+            resp = await client.get(url, headers={"User-Agent": BROWSER_HEADERS["User-Agent"]})
+            if resp.status_code == 200 and resp.text:
+                import csv
+                import io
+                reader = csv.DictReader(io.StringIO(resp.text.strip()))
+                for row in reader:
+                    close_str = row.get("Close")
+                    if close_str and close_str != "N/D":
+                        try:
+                            price = float(close_str)
+                            if price > 0:
+                                open_str = row.get("Open")
+                                open_val = float(open_str) if open_str and open_str != "N/D" else price
+                                high_str = row.get("High")
+                                high_val = float(high_str) if high_str and high_str != "N/D" else None
+                                low_str = row.get("Low")
+                                low_val = float(low_str) if low_str and low_str != "N/D" else None
+                                chg_val = round(price - open_val, 2)
+                                chg_pct = round((chg_val / open_val) * 100, 2) if open_val > 0 else 0.0
+                                return {
+                                    "price": round(price, 2),
+                                    "previous_close": round(open_val, 2) if open_val else None,
+                                    "change_pct": chg_pct,
+                                    "change_value": chg_val,
+                                    "high_24h": round(high_val, 2) if high_val else None,
+                                    "low_24h": round(low_val, 2) if low_val else None,
+                                    "source": "stooq",
+                                }
+                        except (ValueError, TypeError):
+                            pass
+    except Exception as e:
+        logger.debug(f"Stooq quote fetch error for {symbol} ({stooq_sym}): {e}")
+    return None
+
+
 async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
-    """Fetches live public quote for IHSG (^JKSE), SPX (^GSPC), and Gold (GC=F) from Yahoo Finance v8 dual-mirrors."""
+    """
+    Fetches live public quote for IHSG (^JKSE), SPX (^GSPC), and Gold (GC=F).
+    Protected by YahooCircuitBreaker and automatically falls back to Stooq API & DB SSOT
+    when Yahoo returns HTTP 429 Too Many Requests on Datacenter VPS IPs.
+    """
     cache_key = f"quote:{symbol}"
     cached = await YahooRateLimiterAndCache.get_cached(cache_key)
     if cached and isinstance(cached, dict) and cached.get("price"):
         return cached
 
-    mirrors = ["https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com"]
-    for base_url in mirrors:
-        try:
-            url = f"{base_url}/v8/finance/chart/{symbol}?interval=5m&range=1d"
-            async with httpx.AsyncClient(timeout=3.5, follow_redirects=True) as client:
-                resp = await client.get(url, headers=BROWSER_HEADERS)
-                if resp.status_code == 200:
-                    result = resp.json().get("chart", {}).get("result", [])
-                    if result:
-                        meta = result[0].get("meta", {})
-                        price = meta.get("regularMarketPrice")
-                        prev_close = meta.get("chartPreviousClose") or meta.get("previousClose")
-                        high_24 = meta.get("regularMarketDayHigh")
-                        low_24 = meta.get("regularMarketDayLow")
-                        if price and float(price) > 0:
-                            chg_pct = 0.0
-                            chg_val = 0.0
-                            if prev_close and float(prev_close) > 0:
-                                chg_val = round(float(price) - float(prev_close), 2)
-                                chg_pct = round((chg_val / float(prev_close)) * 100, 2)
-                            quote_payload = {
-                                "price": round(float(price), 2),
-                                "previous_close": round(float(prev_close), 2) if prev_close else None,
-                                "change_pct": chg_pct,
-                                "change_value": chg_val,
-                                "high_24h": round(float(high_24), 2) if high_24 else None,
-                                "low_24h": round(float(low_24), 2) if low_24 else None,
-                            }
-                            await YahooRateLimiterAndCache.set_cached(cache_key, quote_payload, ttl_seconds=15)
-                            return quote_payload
-        except Exception as e:
-            logger.debug(f"Yahoo public quote fetch error for {symbol} via {base_url}: {e}")
+    # 1. Attempt Yahoo Finance ONLY if Circuit Breaker is AVAILABLE (not in 429 cooldown)
+    if YahooRateLimiterAndCache.is_circuit_available():
+        mirrors = ["https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com"]
+        got_429 = False
+        for base_url in mirrors:
+            try:
+                url = f"{base_url}/v8/finance/chart/{symbol}?interval=5m&range=1d"
+                async with httpx.AsyncClient(timeout=3.5, follow_redirects=True) as client:
+                    resp = await client.get(url, headers=BROWSER_HEADERS)
+                    if resp.status_code == 200:
+                        YahooRateLimiterAndCache.record_success()
+                        result = resp.json().get("chart", {}).get("result", [])
+                        if result:
+                            meta = result[0].get("meta", {})
+                            price = meta.get("regularMarketPrice")
+                            prev_close = meta.get("chartPreviousClose") or meta.get("previousClose")
+                            high_24 = meta.get("regularMarketDayHigh")
+                            low_24 = meta.get("regularMarketDayLow")
+                            if price and float(price) > 0:
+                                chg_pct = 0.0
+                                chg_val = 0.0
+                                if prev_close and float(prev_close) > 0:
+                                    chg_val = round(float(price) - float(prev_close), 2)
+                                    chg_pct = round((chg_val / float(prev_close)) * 100, 2)
+                                quote_payload = {
+                                    "price": round(float(price), 2),
+                                    "previous_close": round(float(prev_close), 2) if prev_close else None,
+                                    "change_pct": chg_pct,
+                                    "change_value": chg_val,
+                                    "high_24h": round(float(high_24), 2) if high_24 else None,
+                                    "low_24h": round(float(low_24), 2) if low_24 else None,
+                                    "source": "yahoo_v8",
+                                }
+                                await YahooRateLimiterAndCache.set_cached(cache_key, quote_payload, ttl_seconds=30)
+                                return quote_payload
+                    elif resp.status_code in (429, 403):
+                        got_429 = True
+                        logger.warning(
+                            f"Yahoo mirror {base_url} returned HTTP {resp.status_code} for {symbol}. Tripping Circuit Breaker."
+                        )
+                        break
+            except Exception as e:
+                logger.debug(f"Yahoo public quote fetch error for {symbol} via {base_url}: {e}")
+
+        if got_429:
+            YahooRateLimiterAndCache.record_429(cooldown_seconds=120, reason="HTTP 429 Too Many Requests")
+    else:
+        rem = YahooRateLimiterAndCache.get_cooldown_remaining()
+        logger.debug(f"Yahoo Circuit Breaker is OPEN ({rem:.1f}s cooldown remaining). Skipping Yahoo for {symbol}.")
+
+    # 2. Resilient Failover: Stooq Public API (kebal blokir IP datacenter)
+    stooq_quote = await fetch_stooq_macro_quote(symbol)
+    if stooq_quote and stooq_quote.get("price"):
+        logger.info(f"Retrieved quote for {symbol} via resilient Stooq failover: price={stooq_quote['price']}")
+        await YahooRateLimiterAndCache.set_cached(cache_key, stooq_quote, ttl_seconds=60)
+        return stooq_quote
+
+    # 3. Graceful fallback: PostgreSQL SSOT or in-memory state
+    ticker_clean = "IHSG" if "^JKSE" in symbol else "SPX" if "^GSPC" in symbol else "XAU" if "GC=F" in symbol or "XAU" in symbol else symbol
+    current_state = LIVE_PRICES_STATE.get(ticker_clean)
+    if current_state and current_state.get("price", 0) > 0:
+        return current_state
+
     return None
 
 
@@ -269,6 +356,7 @@ async def start_1s_broadcaster_loop():
     Background continuous loop running strictly every 1 second.
     Broadcasts true authentic exchange ticks for BTC, IHSG, SPX, and XAU.
     Zero synthetic drift, zero fake fraction step-rounding.
+    Decoupled: Binance BTC ticks sync every 1-2s; Macro ticks sync every 30s.
     """
     logger.info("Starting Real-Time 1-Second Market Broadcaster Loop (Pure Exchange Feed)...")
     await hydrate_live_prices_from_db()
@@ -279,46 +367,52 @@ async def start_1s_broadcaster_loop():
             start_ts = time.time()
             counter += 1
 
-            # 1. Fetch live external exchange quotes concurrently every 1 second
-            tasks = [
-                fetch_live_binance_btc_price(),
-                fetch_live_yahoo_macro_quote("^JKSE"),
-                fetch_live_yahoo_macro_quote("^GSPC"),
-                fetch_live_yahoo_macro_quote("GC=F"),
-            ]
-            results = await asyncio.gather(*tasks, return_exceptions=True)
+            # 1. Fetch live Binance BTC tick every second (free, fast, unthrottled)
+            try:
+                btc_price = await fetch_live_binance_btc_price()
+                if isinstance(btc_price, (int, float)) and btc_price > 0:
+                    LIVE_PRICES_STATE["BTC"]["price"] = round(float(btc_price), 2)
+                    prev_c = LIVE_PRICES_STATE["BTC"].get("previous_close")
+                    if prev_c and prev_c > 0:
+                        LIVE_PRICES_STATE["BTC"]["change_value"] = round(float(btc_price) - prev_c, 2)
+                        LIVE_PRICES_STATE["BTC"]["change_pct"] = round(
+                            ((float(btc_price) - prev_c) / prev_c) * 100, 2
+                        )
+            except Exception as btce:
+                logger.debug(f"Binance tick poll error: {btce}")
 
-            # Update BTC from live Binance feed
-            btc_res = results[0]
-            if isinstance(btc_res, (int, float)) and btc_res > 0:
-                LIVE_PRICES_STATE["BTC"]["price"] = round(float(btc_res), 2)
-                prev_c = LIVE_PRICES_STATE["BTC"].get("previous_close")
-                if prev_c and prev_c > 0:
-                    LIVE_PRICES_STATE["BTC"]["change_value"] = round(float(btc_res) - prev_c, 2)
-                    LIVE_PRICES_STATE["BTC"]["change_pct"] = round(
-                        ((float(btc_res) - prev_c) / prev_c) * 100, 2
-                    )
+            # 2. Ingest Macro Quotes (IHSG, SPX, XAU) on a decoupled 30-second cadence
+            if counter == 1 or counter % 30 == 0:
+                try:
+                    macro_tasks = [
+                        fetch_live_yahoo_macro_quote("^JKSE"),
+                        fetch_live_yahoo_macro_quote("^GSPC"),
+                        fetch_live_yahoo_macro_quote("GC=F"),
+                    ]
+                    macro_results = await asyncio.gather(*macro_tasks, return_exceptions=True)
 
-            # Update IHSG (^JKSE)
-            ihsg_res = results[1]
-            if isinstance(ihsg_res, dict) and ihsg_res.get("price"):
-                for k, v in ihsg_res.items():
-                    if v is not None:
-                        LIVE_PRICES_STATE["IHSG"][k] = v
+                    # Update IHSG (^JKSE)
+                    ihsg_res = macro_results[0]
+                    if isinstance(ihsg_res, dict) and ihsg_res.get("price"):
+                        for k, v in ihsg_res.items():
+                            if v is not None:
+                                LIVE_PRICES_STATE["IHSG"][k] = v
 
-            # Update SPX (^GSPC)
-            spx_res = results[2]
-            if isinstance(spx_res, dict) and spx_res.get("price"):
-                for k, v in spx_res.items():
-                    if v is not None:
-                        LIVE_PRICES_STATE["SPX"][k] = v
+                    # Update SPX (^GSPC)
+                    spx_res = macro_results[1]
+                    if isinstance(spx_res, dict) and spx_res.get("price"):
+                        for k, v in spx_res.items():
+                            if v is not None:
+                                LIVE_PRICES_STATE["SPX"][k] = v
 
-            # Update XAU (GC=F)
-            xau_res = results[3]
-            if isinstance(xau_res, dict) and xau_res.get("price"):
-                for k, v in xau_res.items():
-                    if v is not None:
-                        LIVE_PRICES_STATE["XAU"][k] = v
+                    # Update XAU (GC=F)
+                    xau_res = macro_results[2]
+                    if isinstance(xau_res, dict) and xau_res.get("price"):
+                        for k, v in xau_res.items():
+                            if v is not None:
+                                LIVE_PRICES_STATE["XAU"][k] = v
+                except Exception as me:
+                    logger.debug(f"Macro quotes cadence sync error: {me}")
 
             # 2. Emit clean, authentic ticks every 1 second
             now_ts = int(time.time())

@@ -160,72 +160,81 @@ class YahooFundamentalService:
             # Enforce human-like pacing delay (~2.0s with natural jitter) before Yahoo request
             await YahooRateLimiterAndCache.acquire_pacing(min_delay_seconds=2.0)
 
-            # 1. Primary: Yahoo Finance with Session Crumb
-            try:
-                crumb = await self._ensure_session_crumb(client)
-                if crumb:
-                    params["crumb"] = crumb
+            # 1. Primary: Yahoo Finance with Session Crumb (only if Circuit Breaker is AVAILABLE)
+            if YahooRateLimiterAndCache.is_circuit_available():
+                try:
+                    crumb = await self._ensure_session_crumb(client)
+                    if crumb:
+                        params["crumb"] = crumb
 
-                resp = await client.get(url, params=params)
-                if resp.status_code == 200:
-                    payload = resp.json()
-                    res = payload.get("quoteSummary", {}).get("result", [])
-                    if res:
-                        data = res[0]
-                        key_stats = data.get("defaultKeyStatistics", {})
-                        fin_data = data.get("financialData", {})
-                        summary = data.get("summaryDetail", {})
+                    resp = await client.get(url, params=params)
+                    if resp.status_code == 200:
+                        YahooRateLimiterAndCache.record_success()
+                        payload = resp.json()
+                        res = payload.get("quoteSummary", {}).get("result", [])
+                        if res:
+                            data = res[0]
+                            key_stats = data.get("defaultKeyStatistics", {})
+                            fin_data = data.get("financialData", {})
+                            summary = data.get("summaryDetail", {})
 
-                        def _extract_num(obj: Dict[str, Any], key: str) -> Optional[float]:
-                            field = obj.get(key, {})
-                            if isinstance(field, dict):
-                                val = field.get("raw")
-                                if val is not None and isinstance(val, (int, float)):
-                                    return round(float(val), 2)
-                            return None
+                            def _extract_num(obj: Dict[str, Any], key: str) -> Optional[float]:
+                                field = obj.get(key, {})
+                                if isinstance(field, dict):
+                                    val = field.get("raw")
+                                    if val is not None and isinstance(val, (int, float)):
+                                        return round(float(val), 2)
+                                return None
 
-                        pe_val = _extract_num(summary, "trailingPE") or _extract_num(key_stats, "trailingPE")
-                        fwd_pe = _extract_num(key_stats, "forwardPE") or _extract_num(summary, "forwardPE")
-                        peg = _extract_num(key_stats, "pegRatio")
-                        pbv = _extract_num(key_stats, "priceToBook")
+                            pe_val = _extract_num(summary, "trailingPE") or _extract_num(key_stats, "trailingPE")
+                            fwd_pe = _extract_num(key_stats, "forwardPE") or _extract_num(summary, "forwardPE")
+                            peg = _extract_num(key_stats, "pegRatio")
+                            pbv = _extract_num(key_stats, "priceToBook")
 
-                        # ROE is expressed as decimal in Yahoo (e.g. 0.22 -> 22.0%)
-                        roe_raw = _extract_num(fin_data, "returnOnEquity")
-                        roe_pct = round(roe_raw * 100, 2) if roe_raw is not None else None
+                            # ROE is expressed as decimal in Yahoo (e.g. 0.22 -> 22.0%)
+                            roe_raw = _extract_num(fin_data, "returnOnEquity")
+                            roe_pct = round(roe_raw * 100, 2) if roe_raw is not None else None
 
-                        # DER: debtToEquity is expressed as ratio or percentage in Yahoo
-                        der_raw = _extract_num(fin_data, "debtToEquity")
-                        der_ratio = round(der_raw / 100, 2) if der_raw is not None and der_raw > 10 else der_raw
+                            # DER: debtToEquity is expressed as ratio or percentage in Yahoo
+                            der_raw = _extract_num(fin_data, "debtToEquity")
+                            der_ratio = round(der_raw / 100, 2) if der_raw is not None and der_raw > 10 else der_raw
 
-                        # Profit Margins (e.g. 0.18 -> 18.0%)
-                        margin_raw = _extract_num(fin_data, "profitMargins")
-                        margin_pct = round(margin_raw * 100, 2) if margin_raw is not None else None
+                            # Profit Margins (e.g. 0.18 -> 18.0%)
+                            margin_raw = _extract_num(fin_data, "profitMargins")
+                            margin_pct = round(margin_raw * 100, 2) if margin_raw is not None else None
 
-                        # Dividend Yield (e.g. 0.035 -> 3.5%)
-                        div_raw = _extract_num(summary, "dividendYield")
-                        div_pct = round(div_raw * 100, 2) if div_raw is not None else None
+                            # Dividend Yield (e.g. 0.035 -> 3.5%)
+                            div_raw = _extract_num(summary, "dividendYield")
+                            div_pct = round(div_raw * 100, 2) if div_raw is not None else None
 
-                        cap_raw = _extract_num(summary, "marketCap")
-                        formatted_cap = self._format_market_cap(
-                            cap_raw, currency="IDR" if market.upper() == "IDX" else "USD"
+                            cap_raw = _extract_num(summary, "marketCap")
+                            formatted_cap = self._format_market_cap(
+                                cap_raw, currency="IDR" if market.upper() == "IDX" else "USD"
+                            )
+
+                            if pe_val is not None or pbv is not None or roe_pct is not None:
+                                return {
+                                    "ticker": clean_ticker,
+                                    "market": market.upper(),
+                                    "pe_ratio": pe_val,
+                                    "forward_pe": fwd_pe,
+                                    "peg_ratio": peg,
+                                    "pbv_ratio": pbv,
+                                    "roe_pct": roe_pct,
+                                    "der_ratio": der_ratio,
+                                    "net_margin_pct": margin_pct,
+                                    "dividend_yield_pct": div_pct,
+                                    "market_cap": formatted_cap,
+                                }
+                    elif resp.status_code in (429, 403):
+                        logger.warning(
+                            f"Yahoo fundamental fetch returned HTTP {resp.status_code} for {clean_ticker}. Tripping Circuit Breaker."
                         )
-
-                        if pe_val is not None or pbv is not None or roe_pct is not None:
-                            return {
-                                "ticker": clean_ticker,
-                                "market": market.upper(),
-                                "pe_ratio": pe_val,
-                                "forward_pe": fwd_pe,
-                                "peg_ratio": peg,
-                                "pbv_ratio": pbv,
-                                "roe_pct": roe_pct,
-                                "der_ratio": der_ratio,
-                                "net_margin_pct": margin_pct,
-                                "dividend_yield_pct": div_pct,
-                                "market_cap": formatted_cap,
-                            }
-            except Exception as e:
-                logger.debug(f"Yahoo Finance primary query failed for {clean_ticker} ({yf_symbol}): {e}")
+                        YahooRateLimiterAndCache.record_429(cooldown_seconds=120, reason="HTTP 429 Fundamentals")
+                except Exception as e:
+                    logger.debug(f"Yahoo Finance primary query failed for {clean_ticker} ({yf_symbol}): {e}")
+            else:
+                logger.debug(f"Yahoo Circuit Breaker is OPEN. Skipping Yahoo fundamental query for {clean_ticker}.")
 
             # 2. Secondary Fallback: TradingView Scanner API
             try:

@@ -21,6 +21,7 @@ import httpx
 from app.scrapers.base_scraper import is_retail_broker_noise
 from app.utils.logger import get_logger
 from app.utils.redis import get_redis_client
+from app.utils.yahoo_rate_limiter import YahooRateLimiterAndCache
 
 logger = get_logger("services.market_scraper")
 
@@ -81,29 +82,57 @@ class MarketScraperService:
 
     @classmethod
     async def _fetch_yahoo_quote(cls, symbol: str, client: httpx.AsyncClient) -> Dict[str, Any]:
-        """Fetches live market price and percentage change from Yahoo Finance Chart API."""
+        """Fetches live market price and percentage change, protected by Circuit Breaker & Stooq failover."""
+        # 1. Attempt Yahoo Finance ONLY if Circuit Breaker is AVAILABLE
+        if YahooRateLimiterAndCache.is_circuit_available():
+            try:
+                url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=2d&interval=1d"
+                resp = await client.get(url, headers=BROWSER_HEADERS, timeout=5.0)
+                if resp.status_code == 200:
+                    YahooRateLimiterAndCache.record_success()
+                    data = resp.json()
+                    meta = data.get("chart", {}).get("result", [{}])[0].get("meta", {})
+                    price = float(meta.get("regularMarketPrice") or 0.0)
+                    prev = float(meta.get("chartPreviousClose") or meta.get("previousClose") or price)
+                    change_abs = round(price - prev, 2)
+                    change_pct = round((change_abs / prev * 100.0), 2) if prev > 0 else 0.0
+                    return {
+                        "symbol": symbol,
+                        "price": price,
+                        "previous_close": prev,
+                        "change_abs": change_abs,
+                        "change_pct": change_pct,
+                        "status": "success",
+                    }
+                elif resp.status_code in (429, 403):
+                    logger.warning(f"Yahoo quote fetch returned HTTP {resp.status_code} for {symbol}. Tripping Circuit Breaker.")
+                    YahooRateLimiterAndCache.record_429(cooldown_seconds=120, reason="HTTP 429 Too Many Requests")
+            except Exception as e:
+                logger.debug(f"Yahoo quote fetch error for {symbol}: {e}")
+        else:
+            logger.debug(f"Yahoo Circuit Breaker is OPEN. Skipping Yahoo quote fetch for {symbol}.")
+
+        # 2. Resilient Failover: Stooq Public API (kebal blokir IP datacenter)
         try:
-            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=2d&interval=1d"
-            resp = await client.get(url, timeout=5.0)
-            if resp.status_code == 200:
-                data = resp.json()
-                meta = data.get("chart", {}).get("result", [{}])[0].get("meta", {})
-                price = float(meta.get("regularMarketPrice") or 0.0)
-                prev = float(meta.get("chartPreviousClose") or meta.get("previousClose") or price)
-                change_abs = round(price - prev, 2)
-                change_pct = round((change_abs / prev * 100.0), 2) if prev > 0 else 0.0
+            from app.services.realtime_stream_service import fetch_stooq_macro_quote
+            stooq_res = await fetch_stooq_macro_quote(symbol)
+            if stooq_res and stooq_res.get("price"):
+                p = float(stooq_res["price"])
+                prev = float(stooq_res.get("previous_close") or p)
+                chg_abs = round(p - prev, 2)
+                chg_pct = float(stooq_res.get("change_pct") or 0.0)
                 return {
                     "symbol": symbol,
-                    "price": price,
+                    "price": p,
                     "previous_close": prev,
-                    "change_abs": change_abs,
-                    "change_pct": change_pct,
-                    "status": "success",
+                    "change_abs": chg_abs,
+                    "change_pct": chg_pct,
+                    "status": "stooq_fallback",
                 }
-        except Exception as e:
-            logger.debug(f"Yahoo quote fetch error for {symbol}: {e}")
+        except Exception as se:
+            logger.debug(f"Stooq failover error for {symbol} in market_scraper: {se}")
 
-        # Fallback values for resilience
+        # 3. Fallback values for resilience
         fallback_prices = {
             "^JKSE": 7245.50,
             "^GSPC": 5865.20,
