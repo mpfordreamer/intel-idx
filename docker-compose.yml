@@ -61,7 +61,7 @@ services:
       ENVIRONMENT: production
       DEBUG: "False"
       REDIS_URL: redis://redis:6379/0
-      HERMES_GATEWAY_URL: http://hermes:8642
+      HERMES_GATEWAY_URL: ${HERMES_GATEWAY_URL:-http://host.docker.internal:8642}
       DEFAULT_ANALYSIS_ENGINE: ${DEFAULT_ANALYSIS_ENGINE:-hermes}
       WAHA_SESSION_ID: Ternak-Automation
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -100,35 +100,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
-
-  # Internal hermes container is disabled by default via profiles.
-  # Hermes runs in a dedicated external container on port 8642 on the same server.
-  hermes:
-    profiles: ["internal-hermes-disabled"]
-    image: nousresearch/hermes-agent:latest
-    container_name: hermes-agent
-    restart: unless-stopped
-    command: gateway run
-    ports:
-      - "8642:8642"
-      - "9119:9119"
-    volumes:
-      - ./hermes-agent/data:/opt/data
-    env_file:
-      - .env
-    environment:
-      - DATA_DIR=/opt/data
-      - HERMES_DASHBOARD=1
-      - API_SERVER_ENABLED=true
-      - API_SERVER_HOST=0.0.0.0
-      - API_SERVER_PORT=8642
-      - API_SERVER_KEY=f94d87b491914d13fabbcfe8973fcbd8183268c82e647ef9b5767e7fc5679378
-      - API_SERVER_CORS_ORIGINS=*
-      - GATEWAY_ALLOW_ALL_USERS=true
-      - MODEL=gemini-3.8-flash
-      - GEMINI_API_KEY=${GEMINI_API_KEY}
-      - GOOGLE_API_KEY=${GEMINI_API_KEY}
-      - GROQ_API_KEY=${GROQ_API_KEY}
 
 volumes:
   postgres_data:
