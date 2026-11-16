@@ -23,6 +23,43 @@ from app.utils.redis import get_redis_client
 
 logger = get_logger("utils.yahoo_limiter")
 
+
+class YahooCrumbManager:
+    """
+    Automated Yahoo Finance Cookie & Crumb Handshake.
+    Obtains genuine browser session crumb to prevent HTTP 429 on cloud VPS IPs.
+    Shared singleton across all services and scrapers.
+    """
+    _cached_crumb: Optional[str] = None
+    _cached_cookies: Optional[dict] = None
+    _crumb_lock: asyncio.Lock = asyncio.Lock()
+    _last_fetched: float = 0.0
+
+    @classmethod
+    async def get_crumb_and_cookies(cls, client: Any) -> tuple[Optional[str], Optional[dict]]:
+        async with cls._crumb_lock:
+            now = time.time()
+            if cls._cached_crumb and (now - cls._last_fetched < 3600):
+                return cls._cached_crumb, cls._cached_cookies
+            try:
+                # 1. Initialize session cookie via redirect
+                r1 = await client.get("https://fc.yahoo.com", timeout=5.0)
+                cookies_dict = dict(r1.cookies)
+                # 2. Extract crumb token from query2 or query1
+                r2 = await client.get("https://query2.finance.yahoo.com/v1/test/getcrumb", timeout=5.0, cookies=cookies_dict)
+                if r2.status_code == 200:
+                    token = r2.text.strip()
+                    if token and "<html" not in token.lower() and "error" not in token.lower():
+                        cls._cached_crumb = token
+                        cls._cached_cookies = dict(client.cookies)
+                        cls._last_fetched = now
+                        logger.info(f"Acquired Yahoo Finance session crumb: {token}")
+                        return cls._cached_crumb, cls._cached_cookies
+            except Exception as ce:
+                logger.debug(f"Yahoo crumb handshake failed: {ce}")
+            return cls._cached_crumb, cls._cached_cookies
+
+
 # Cache TTL Presets (in seconds)
 TTL_1D_CHART = 120            # 2 minutes for intraday candles
 TTL_HISTORICAL_CHART = 14400  # 4 hours for 1W, 1M, YTD, 1Y

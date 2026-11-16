@@ -316,15 +316,20 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
     if cached and isinstance(cached, dict) and cached.get("price"):
         return cached
 
-    # 1. Attempt Yahoo Finance ONLY if Circuit Breaker is AVAILABLE (not in 429 cooldown)
+    # 1. Attempt Yahoo Finance ONLY if Circuit Breaker is AVAILABLE (with Session Crumb handshake)
     if YahooRateLimiterAndCache.is_circuit_available():
         mirrors = ["https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com"]
         got_429 = False
         for base_url in mirrors:
             try:
-                url = f"{base_url}/v8/finance/chart/{symbol}?interval=5m&range=1d"
-                async with httpx.AsyncClient(timeout=3.5, follow_redirects=True) as client:
-                    resp = await client.get(url, headers=BROWSER_HEADERS)
+                from app.services.macro_service import YahooCrumbManager
+                async with httpx.AsyncClient(timeout=4.5, follow_redirects=True) as client:
+                    crumb, cookies = await YahooCrumbManager.get_crumb_and_cookies(client)
+                    params = {"interval": "5m", "range": "1d"}
+                    if crumb:
+                        params["crumb"] = crumb
+                    url = f"{base_url}/v8/finance/chart/{symbol}"
+                    resp = await client.get(url, params=params, cookies=cookies, headers=BROWSER_HEADERS)
                     if resp.status_code == 200:
                         YahooRateLimiterAndCache.record_success()
                         result = resp.json().get("chart", {}).get("result", [])
@@ -347,7 +352,7 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
                                     "change_value": chg_val,
                                     "high_24h": round(float(high_24), 2) if high_24 else None,
                                     "low_24h": round(float(low_24), 2) if low_24 else None,
-                                    "source": "yahoo_v8",
+                                    "source": "yahoo_v8_live",
                                 }
                                 await YahooRateLimiterAndCache.set_cached(cache_key, quote_payload, ttl_seconds=30)
                                 return quote_payload
@@ -373,8 +378,26 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
         await YahooRateLimiterAndCache.set_cached(cache_key, stooq_quote, ttl_seconds=60)
         return stooq_quote
 
-    # 3. Graceful fallback: PostgreSQL SSOT or in-memory state
+    # 3. Graceful fallback: Pure PostgreSQL SSOT (last authentic scraped quote from database, zero default)
     ticker_clean = "IHSG" if "^JKSE" in symbol else "SPX" if "^GSPC" in symbol else "XAU" if "GC=F" in symbol or "XAU" in symbol else symbol
+    try:
+        async with async_session_factory() as session:
+            repo = RealtimeQuoteRepository(session)
+            db_q = await repo.get_by_ticker(ticker_clean)
+            if db_q and db_q.price and float(db_q.price) > 0:
+                p_val = float(db_q.price)
+                return {
+                    "price": p_val,
+                    "previous_close": float(db_q.previous_close or p_val),
+                    "change_pct": float(db_q.change_pct or 0.0),
+                    "change_value": float(db_q.change_value or 0.0),
+                    "high_24h": float(db_q.high_24h) if db_q.high_24h else None,
+                    "low_24h": float(db_q.low_24h) if db_q.low_24h else None,
+                    "source": "postgresql_ssot_last_scraped",
+                }
+    except Exception as dbe:
+        logger.debug(f"DB SSOT fallback error for {symbol}: {dbe}")
+
     current_state = LIVE_PRICES_STATE.get(ticker_clean)
     if current_state and current_state.get("price", 0) > 0:
         return current_state

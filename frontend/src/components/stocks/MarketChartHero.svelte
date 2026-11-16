@@ -98,13 +98,13 @@
     return barometerItems[0] || {
       ticker: "IHSG",
       name: "IHSG Composite",
-      price: 5110.00,
-      change_pct: 0.42,
+      price: 0,
+      change_pct: 0,
       market: "IDX",
       currency: "IDR",
-      high_24h: 5140.00,
-      low_24h: 5085.00,
-      sparkline: [5080, 5092, 5088, 5102, 5105, 5110, 5108, 5112, 5110, 5110],
+      high_24h: 0,
+      low_24h: 0,
+      sparkline: [],
     };
   })();
 

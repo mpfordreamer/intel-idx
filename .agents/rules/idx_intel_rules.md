@@ -41,3 +41,9 @@ Format headline output rekomendasi: `🎯 Rekomendasi : <NAMA_KELAS_BERSIH>` (no
 - **Zero Premature Code Writes:** DILARANG KERAS langsung mengedit atau membuat berkas produksi sebelum rencana terstruktur disajikan dan pengguna memberikan konfirmasi atau persetujuan.
 - **Artifact Standard:** Implementation Plan wajib memuat Ringkasan Eksekutif, Analisis Dampak & Matriks File Terdampak (NEW/EDIT), Rencana Eksekusi Bertahap (Fase 1..N), Strategi Pengujian (Command Hand-off), dan User Sign-Off.
 
+## 7. Zero Dummy / Seed Invariant for Dynamic Market Data
+- **No Hardcoded Seed / Dummy Data:** DILARANG KERAS menanamkan angka harga fiktif, template seed dengan angka rekayasa (contoh: IHSG 5110, SPX 7580, atau baseline statis komoditas), atau array fallback buatan untuk data pasar yang bersifat dinamis (harga saham, indeks bursa, valas, komoditas, atau berita).
+- **Pure Last Scraper SSOT:** Seluruh data pasar dinamis WAJIB bersumber murni dari scraper aktual (Yahoo Finance dengan session crumb, Stooq, Binance, Trading Economics) atau catatan terakhir yang berhasil disimpan di basis data PostgreSQL (`realtime_market_quotes`).
+- **No Synthetic Drift / Noise Simulation:** DILARANG KERAS menggunakan generator angka acak (`random.uniform()`, noise drift) untuk mensimulasikan pergerakan indeks bursa atau kurva chart. Jika scraper sedang dalam jeda atau tidak ada data baru, sistem WAJIB mempertahankan harga scraper valid terakhir dari basis data tanpa modifikasi, atau menyajikan state loading/skeleton pada antarmuka pengguna.
+
+

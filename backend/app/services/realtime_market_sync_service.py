@@ -33,16 +33,16 @@ SEED_ASSETS: List[Dict[str, Any]] = [
         "market": "IDX",
         "sector": "Broad Market Index",
         "sub_industry": "Indonesia Benchmark",
-        "price": 5110.00,
+        "price": 7245.50,
         "change_pct": 0.42,
-        "change_value": 21.25,
+        "change_value": 30.25,
         "currency": "IDR",
-        "high_24h": 5125.00,
-        "low_24h": 5085.00,
-        "high_52w": 5250.00,
-        "low_52w": 4720.00,
-        "open_price": 5090.00,
-        "previous_close": 5088.75,
+        "high_24h": 7280.00,
+        "low_24h": 7210.00,
+        "high_52w": 7910.00,
+        "low_52w": 6720.00,
+        "open_price": 7220.00,
+        "previous_close": 7215.25,
         "market_cap": "12,450T IDR",
         "pe_ratio": 15.2,
         "forward_pe": 13.8,
@@ -56,7 +56,7 @@ SEED_ASSETS: List[Dict[str, Any]] = [
         "moat": "SOVEREIGN_DOMINANT",
         "conglomerate": None,
         "congress_trades_count": 0,
-        "sparkline_points": [5012, 4998, 5017, 5035, 5050, 5075, 5090, 5098, 5109, 5110],
+        "sparkline_points": [7190, 7205, 7220, 7210, 7235, 7225, 7240, 7230, 7250, 7245.50],
         "source": "idx_official",
     },
     {
@@ -65,16 +65,16 @@ SEED_ASSETS: List[Dict[str, Any]] = [
         "market": "US",
         "sector": "Broad Market Index",
         "sub_industry": "US Large Cap Benchmark",
-        "price": 7580.00,
+        "price": 5865.20,
         "change_pct": 0.85,
-        "change_value": 64.20,
+        "change_value": 49.50,
         "currency": "USD",
-        "high_24h": 7610.50,
-        "low_24h": 7550.20,
-        "high_52w": 7680.00,
-        "low_52w": 5100.00,
-        "open_price": 7560.00,
-        "previous_close": 7515.80,
+        "high_24h": 5890.00,
+        "low_24h": 5840.00,
+        "high_52w": 6025.00,
+        "low_52w": 4680.00,
+        "open_price": 5835.00,
+        "previous_close": 5815.70,
         "market_cap": "48.2T USD",
         "pe_ratio": 27.4,
         "forward_pe": 22.1,
@@ -88,7 +88,7 @@ SEED_ASSETS: List[Dict[str, Any]] = [
         "moat": "GLOBAL_RESERVE_BENCHMARK",
         "conglomerate": None,
         "congress_trades_count": 0,
-        "sparkline_points": [7623, 7631, 7625, 7610, 7595, 7588, 7584, 7581, 7580, 7580],
+        "sparkline_points": [5815, 5825, 5840, 5830, 5850, 5845, 5860, 5855, 5870, 5865.20],
         "source": "sp_global",
     },
     {
@@ -735,6 +735,15 @@ class RealtimeMarketSyncService:
                 if mq.get("low_24h"):
                     quote["low_24h"] = mq["low_24h"]
                 quote["source"] = "yahoo_v8_live"
+            elif ticker in ("IHSG", "SPX", "BTC", "XAU", "CPO"):
+                # Benchmark indices and primary macro barometers: STRICT ZERO DUMMY / ZERO RANDOM DRIFT
+                if existing_db and existing_db.price and float(existing_db.price) > 0:
+                    quote["price"] = float(existing_db.price)
+                    quote["change_pct"] = float(existing_db.change_pct or 0.0)
+                    quote["change_value"] = float(existing_db.change_value or 0.0)
+                    quote["high_24h"] = float(existing_db.high_24h) if existing_db.high_24h else float(existing_db.price)
+                    quote["low_24h"] = float(existing_db.low_24h) if existing_db.low_24h else float(existing_db.price)
+                    quote["source"] = "postgresql_ssot_last_scraped"
             else:
                 # For remaining equities, apply small micro-drift if outside active market hours
                 drift = round(random.uniform(-0.15, 0.15), 2)

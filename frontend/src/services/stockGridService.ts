@@ -218,65 +218,10 @@ export const stockGridService = {
         }));
       }
     } catch (e) {
-      console.warn("PostgreSQL /api/v1/macro/barometer fetch error, using local fallback", e);
+      console.warn("PostgreSQL /api/v1/macro/barometer fetch error:", e);
     }
 
-    try {
-      const macroData = await apiFetch<any>("/api/v1/macro/overview");
-      const btcPrice = macroData?.bitcoin?.price_usd || 78670.0;
-      const btcChange = macroData?.bitcoin?.change_24h_pct || 2.45;
-      const goldPrice = macroData?.gold_forensics?.gold_price_usd || 3914.50;
-      const goldChange = 0.35;
-
-      return [
-        {
-          ticker: "IHSG",
-          name: "IHSG Composite",
-          price: 5110.00,
-          change_pct: 0.42,
-          market: "IDX",
-          currency: "IDR",
-          high_24h: 5125.00,
-          low_24h: 5085.00,
-          sparkline: [5012, 4998, 5017, 5035, 5050, 5075, 5090, 5098, 5109, 5110],
-        },
-        {
-          ticker: "SPX",
-          name: "S&P 500",
-          price: 7580.00,
-          change_pct: 0.85,
-          market: "US",
-          currency: "USD",
-          high_24h: 7610.50,
-          low_24h: 7550.20,
-          sparkline: [7623, 7631, 7625, 7610, 7595, 7588, 7584, 7581, 7580, 7580],
-        },
-        {
-          ticker: "BTC",
-          name: "Bitcoin BTC",
-          price: btcPrice,
-          change_pct: btcChange,
-          market: "BTC",
-          currency: "USD",
-          high_24h: 79200.00,
-          low_24h: 77100.00,
-          sparkline: [78106, 78090, 78150, 78240, 78350, 78480, 78590, 78664, 78634, 78670],
-        },
-        {
-          ticker: "XAU",
-          name: "Spot Gold XAU",
-          price: goldPrice,
-          change_pct: goldChange,
-          market: "XAU",
-          currency: "USD",
-          high_24h: 3925.00,
-          low_24h: 3902.00,
-          sparkline: [3902, 3903, 3904, 3907, 3909, 3910, 3912, 3914, 3914, 3914],
-        },
-      ];
-    } catch {
-      return [];
-    }
+    return [];
   },
 
   /**

@@ -337,6 +337,17 @@ class MacroService:
                         live_price = float(prev_snap[name]["price"])
                         live_pct = float(prev_snap[name].get("pct", 0.0))
 
+                if not live_price or live_price <= 0:
+                    from app.services.sector_service import LIVE_COMMODITIES_FILE
+                    if LIVE_COMMODITIES_FILE.exists():
+                        try:
+                            disk_data = json.loads(LIVE_COMMODITIES_FILE.read_text(encoding="utf-8"))
+                            if name in disk_data and float(disk_data[name].get("price", 0.0)) > 0:
+                                live_price = float(disk_data[name]["price"])
+                                live_pct = float(disk_data[name].get("pct", 0.0))
+                        except Exception:
+                            pass
+
                 # Check persistent cache first (Redis / SQLite) - Zero redundant download
                 cache_item_key = f"commodity_chart:{sym}:{tf}"
                 cached_item = await YahooRateLimiterAndCache.get_cached(cache_item_key)
@@ -483,6 +494,21 @@ class MacroService:
                 "total": len(commodities_list),
                 "commodities": commodities_list,
             }
+
+            # If payload is incomplete, attempt resilient backfill from previous valid disk cache or historical snapshots
+            if not self._is_commodities_payload_valid(result_payload):
+                logger.warning(f"Commodities scrape yielded incomplete data for {tf}. Attempting backfill from disk cache/snapshots.")
+                if cache_file.exists():
+                    try:
+                        with open(cache_file, "r", encoding="utf-8") as f:
+                            disk_payload = json.load(f)
+                        if self._is_commodities_payload_valid(disk_payload):
+                            disk_map = {c["name"]: c for c in disk_payload.get("commodities", []) if isinstance(c, dict) and float(c.get("price", 0.0)) > 0}
+                            for idx, c in enumerate(result_payload.get("commodities", [])):
+                                if float(c.get("price", 0.0)) <= 0 and c.get("name") in disk_map:
+                                    result_payload["commodities"][idx] = disk_map[c["name"]]
+                    except Exception as bfe:
+                        logger.debug(f"Cache backfill error: {bfe}")
 
             # Only cache and persist if payload passes non-zero validation
             if self._is_commodities_payload_valid(result_payload):

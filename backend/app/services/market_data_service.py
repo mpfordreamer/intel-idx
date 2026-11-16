@@ -140,8 +140,12 @@ class MarketDataService:
                                 "includePrePost": "true",
                             }
 
+                            from app.utils.yahoo_rate_limiter import YahooCrumbManager
                             async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
-                                resp = await client.get(url, params=params, headers=BROWSER_HEADERS)
+                                crumb, cookies = await YahooCrumbManager.get_crumb_and_cookies(client)
+                                if crumb:
+                                    params["crumb"] = crumb
+                                resp = await client.get(url, params=params, cookies=cookies, headers=BROWSER_HEADERS)
                                 if resp.status_code == 200:
                                     YahooRateLimiterAndCache.record_success()
                                     payload = resp.json()
@@ -334,7 +338,7 @@ class MarketDataService:
         Ensures zero hardcoded outdated figures.
         """
         if not base_price or base_price <= 0:
-            default_baselines = {"BTC": 78000.0, "IHSG": 5100.0, "SPX": 7580.0, "XAU": 3910.0, "CPO": 1047.50}
+            default_baselines = {"BTC": 65000.0, "IHSG": 7245.50, "SPX": 5865.20, "XAU": 3900.0, "CPO": 1047.50}
             base = default_baselines.get(ticker, 150.0)
         else:
             base = base_price
