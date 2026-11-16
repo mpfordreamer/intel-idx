@@ -57,9 +57,10 @@ async def lifespan(app: FastAPI):
         async with engine.begin() as conn:
             await conn.execute(text("ALTER TABLE IF EXISTS realtime_market_quotes ADD COLUMN IF NOT EXISTS custom_metrics JSONB DEFAULT '[]'::jsonb;"))
             await conn.execute(text("ALTER TABLE IF EXISTS realtime_market_quotes ALTER COLUMN market_cap TYPE VARCHAR(100);"))
-        logger.info("realtime_market_quotes custom_metrics and market_cap columns verified.")
+            await conn.execute(text("ALTER TABLE IF EXISTS market_intelligence_snapshots ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();"))
+        logger.info("Database schema patches verified (realtime_market_quotes & market_intelligence_snapshots).")
     except Exception as dbe:
-        logger.warning(f"realtime_market_quotes schema patch check: {dbe}")
+        logger.warning(f"Database schema patch check: {dbe}")
 
     # Seed/sync real-time quotes to PostgreSQL SSOT, then start 1-second WebSocket broadcaster
     async def _init_realtime_data_pipeline():

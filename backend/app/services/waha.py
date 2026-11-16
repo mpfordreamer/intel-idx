@@ -118,7 +118,7 @@ class WAHAClient:
         )
         base_url = await self._resolve_api_url()
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            async with httpx.AsyncClient(timeout=4.0) as client:
                 resp = await client.post(
                     f"{base_url}/api/sendText",
                     json=payload.model_dump(),
@@ -138,6 +138,12 @@ class WAHAClient:
                     return True
                 logger.error("WAHA sendText failed", status_code=resp.status_code, text=resp.text)
                 return False
+        except httpx.TimeoutException:
+            logger.warning(
+                f"WAHA sendText timed out after 4.0s for session '{active_session}'. "
+                f"WhatsApp session might be STOPPED or awaiting QR scan."
+            )
+            return False
         except Exception as e:
             logger.error("WAHA sendText connection error", error=str(e), chat_id=chat_id)
             return False

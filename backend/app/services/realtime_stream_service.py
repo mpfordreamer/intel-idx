@@ -223,9 +223,35 @@ async def fetch_live_binance_ticker_24h(symbol: str = "BTCUSDT") -> Dict[str, An
 
 
 STOOQ_SYMBOL_MAP = {
+    # Equity Indices
     "^JKSE": "^jkse",
     "^GSPC": "^spx",
+    "^IXIC": "^ndq",
+    # Commodities
     "GC=F": "xauusd",
+    "SI=F": "xagusd",
+    "CL=F": "cl.f",
+    "BZ=F": "cb.f",
+    "NG=F": "ng.f",
+    "HG=F": "hg.f",
+    "ALI=F": "al.f",
+    "ZW=F": "zw.f",
+    "ZC=F": "zc.f",
+    "FCPO.KL": "cpo",
+    # Currencies & Macro Proxies
+    "IDR=X": "usdidr",
+    "EURUSD=X": "eurusd",
+    "GBPUSD=X": "gbpusd",
+    "JPY=X": "usdjpy",
+    "CNY=X": "usdcny",
+    "KRW=X": "usdkrw",
+    "HKD=X": "usdhkd",
+    "SGD=X": "usdsgd",
+    "AUDUSD=X": "audusd",
+    "CHF=X": "usdchf",
+    "DX-Y.NYB": "usd_i",
+    "^TNX": "10usy.b",
+    # Crypto
     "BTC-USD": "btcusd",
 }
 
@@ -234,6 +260,7 @@ async def fetch_stooq_macro_quote(symbol: str) -> Dict[str, Any] | None:
     """
     Fetches real-time / end-of-day market quote from Stooq Public CSV API.
     100% Free, zero-auth, zero Cloudflare/anti-bot challenge, datacenter-friendly.
+    Supports equities, commodities, and global currencies with precision calibration.
     """
     stooq_sym = STOOQ_SYMBOL_MAP.get(symbol, symbol.lower().replace("^", ""))
     url = f"https://stooq.com/q/l/?s={stooq_sym}&f=sd2t2ohlcv&h&e=csv"
@@ -256,15 +283,19 @@ async def fetch_stooq_macro_quote(symbol: str) -> Dict[str, Any] | None:
                                 high_val = float(high_str) if high_str and high_str != "N/D" else None
                                 low_str = row.get("Low")
                                 low_val = float(low_str) if low_str and low_str != "N/D" else None
-                                chg_val = round(price - open_val, 2)
+                                
+                                is_fx = price < 15.0 and ("X" in symbol or "/" in symbol or stooq_sym.endswith("usd"))
+                                p_decimals = 4 if is_fx else 2
+                                
+                                chg_val = round(price - open_val, p_decimals)
                                 chg_pct = round((chg_val / open_val) * 100, 2) if open_val > 0 else 0.0
                                 return {
-                                    "price": round(price, 2),
-                                    "previous_close": round(open_val, 2) if open_val else None,
+                                    "price": round(price, p_decimals),
+                                    "previous_close": round(open_val, p_decimals) if open_val else None,
                                     "change_pct": chg_pct,
                                     "change_value": chg_val,
-                                    "high_24h": round(high_val, 2) if high_val else None,
-                                    "low_24h": round(low_val, 2) if low_val else None,
+                                    "high_24h": round(high_val, p_decimals) if high_val else None,
+                                    "low_24h": round(low_val, p_decimals) if low_val else None,
                                     "source": "stooq",
                                 }
                         except (ValueError, TypeError):
