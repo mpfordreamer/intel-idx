@@ -34,32 +34,40 @@
     return Math.max(diffMs, 60000);
   }
 
+  // Helper to validate that a commodities array has genuine non-zero prices (zero $0.00 acceptance)
+  function isCommoditiesListHealthy(list: any): boolean {
+    if (!Array.isArray(list) || list.length < 10) return false;
+    const validCount = list.filter((c: any) => c && typeof c.price === 'number' && c.price > 0).length;
+    return validCount >= 10;
+  }
+
   async function loadCommodities(tf: string) {
     const upperTf = tf.toUpperCase();
     const cacheKey = `macro_commodities_${upperTf}`;
 
-    // 1. Instant Synchronous Cache Retrieval from sessionStorage (<0.1ms)
+    // 1. Instant Synchronous Cache Retrieval from sessionStorage (<0.1ms) with Health Validation
     if (typeof window !== 'undefined') {
       try {
         const sessionCached = sessionStorage.getItem(cacheKey);
         if (sessionCached) {
           const parsed = JSON.parse(sessionCached);
-          if (Array.isArray(parsed?.commodities) && parsed.commodities.length > 0) {
+          if (isCommoditiesListHealthy(parsed?.commodities)) {
             commodities = parsed.commodities;
             isLoading = false;
+          } else {
+            sessionStorage.removeItem(cacheKey);
           }
         }
       } catch (_) {}
     }
 
-    // 2. Fast Asynchronous Cache Retrieval from client IndexedDB (<5ms)
+    // 2. Fast Asynchronous Cache Retrieval from client IndexedDB (<5ms) with Health Validation
     try {
       const cached = await clientCacheDB.getNavbarCategoryCache<any>('news', cacheKey);
       if (
         cached &&
         cached.data &&
-        Array.isArray(cached.data.commodities) &&
-        cached.data.commodities.length > 0
+        isCommoditiesListHealthy(cached.data.commodities)
       ) {
         commodities = cached.data.commodities;
         isLoading = false;
@@ -67,6 +75,9 @@
         if (!cached.isExpired) {
           return;
         }
+      } else if (cached?.data) {
+        // Discard invalid / zero-price cache from IndexedDB
+        await clientCacheDB.saveNavbarCategoryCache('news', cacheKey, null, 0);
       }
     } catch (cacheErr) {
       console.warn("Client cache read error:", cacheErr);
@@ -85,7 +96,7 @@
       }
       try {
         const res = await stockGridService.getCommoditiesCharts(upperTf);
-        if (res && Array.isArray(res.commodities) && res.commodities.length > 0) {
+        if (res && isCommoditiesListHealthy(res.commodities)) {
           commodities = res.commodities;
           const ttlMs = getMsUntilNext0600Wita();
           if (typeof window !== 'undefined') {

@@ -40,39 +40,56 @@ COMMODITY_DEFINITIONS: List[Dict[str, str]] = [
     {"name": "CPO", "symbol": "FCPO.KL", "unit": "USD/ton", "category": "Agrikultur"},
 ]
 
-COMMODITY_BASELINES: Dict[str, Dict[str, float]] = {
-    "Perak": {"price": 31.85, "pct": -0.32},
-    "Minyak Mentah WTI": {"price": 70.15, "pct": 0.28},
-    "Minyak Mentah Brent": {"price": 74.20, "pct": 0.35},
-    "Gas Alam": {"price": 2.85, "pct": -1.15},
-    "Batubara": {"price": 142.50, "pct": 0.50},
-    "Nikel": {"price": 16250.00, "pct": -0.40},
-    "Timah": {"price": 31400.00, "pct": 0.75},
-    "Tembaga": {"price": 4.35, "pct": 0.60},
-    "Aluminium": {"price": 2610.00, "pct": -0.25},
-    "Gandum": {"price": 570.25, "pct": -0.55},
-    "Jagung": {"price": 425.50, "pct": 0.18},
-    "CPO": {"price": 1047.50, "pct": -0.68},
-}
-
-CURRENCY_BASELINES: Dict[str, Dict[str, float]] = {
-    "USD/IDR": {"price": 16250.0, "change_pct": 0.15, "change_value": 25.0},
-    "EUR/USD": {"price": 1.0850, "change_pct": -0.10, "change_value": -0.0011},
-    "GBP/USD": {"price": 1.2950, "change_pct": 0.08, "change_value": 0.0010},
-    "USD/JPY": {"price": 154.20, "change_pct": 0.22, "change_value": 0.34},
-    "USD/CNY": {"price": 7.2350, "change_pct": 0.05, "change_value": 0.0036},
-    "USD/KRW": {"price": 1385.0, "change_pct": 0.18, "change_value": 2.50},
-    "USD/HKD": {"price": 7.8250, "change_pct": 0.01, "change_value": 0.0008},
-    "USD/SGD": {"price": 1.3450, "change_pct": -0.05, "change_value": -0.0007},
-    "AUD/USD": {"price": 0.6550, "change_pct": -0.20, "change_value": -0.0013},
-    "USD/CHF": {"price": 0.8850, "change_pct": 0.12, "change_value": 0.0011},
-    "XAU/USD": {"price": 2745.50, "change_pct": 0.45, "change_value": 12.30},
-    "DXY": {"price": 104.25, "change_pct": 0.15, "change_value": 0.16},
-    "US10Y": {"price": 4.25, "change_pct": -0.02, "change_value": -0.01},
-    "BTC/USD": {"price": 68500.0, "change_pct": 1.50, "change_value": 1012.0},
-}
-
 COMMODITIES_CACHE_DIR = Path(__file__).resolve().parent.parent.parent / "cache" / "macro"
+
+# Genuine browser headers for Cloudflare / anti-bot immunity on public market endpoints
+BROWSER_HEADERS: Dict[str, str] = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Accept": "application/json,text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9,id;q=0.8",
+    "Sec-Ch-Ua": '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
+    "Sec-Ch-Ua-Mobile": "?0",
+    "Sec-Ch-Ua-Platform": '"Windows"',
+    "Sec-Fetch-Dest": "empty",
+    "Sec-Fetch-Mode": "cors",
+    "Sec-Fetch-Site": "same-site",
+    "Referer": "https://finance.yahoo.com/",
+}
+
+
+class YahooCrumbManager:
+    """
+    Automated Yahoo Finance Cookie & Crumb Handshake.
+    Obtains genuine browser session crumb to prevent HTTP 429 on cloud VPS IPs.
+    """
+    _cached_crumb: Optional[str] = None
+    _cached_cookies: Optional[dict] = None
+    _crumb_lock: asyncio.Lock = asyncio.Lock()
+    _last_fetched: float = 0.0
+
+    @classmethod
+    async def get_crumb_and_cookies(cls, client: httpx.AsyncClient) -> tuple[Optional[str], Optional[dict]]:
+        async with cls._crumb_lock:
+            now = time.time()
+            if cls._cached_crumb and (now - cls._last_fetched < 3600):
+                return cls._cached_crumb, cls._cached_cookies
+            try:
+                # 1. Initialize session cookie via redirect
+                r1 = await client.get("https://fc.yahoo.com", timeout=5.0)
+                cookies_dict = dict(r1.cookies)
+                # 2. Extract crumb token from query2 or query1
+                r2 = await client.get("https://query2.finance.yahoo.com/v1/test/getcrumb", timeout=5.0, cookies=cookies_dict)
+                if r2.status_code == 200:
+                    token = r2.text.strip()
+                    if token and "<html" not in token.lower() and "error" not in token.lower():
+                        cls._cached_crumb = token
+                        cls._cached_cookies = dict(client.cookies)
+                        cls._last_fetched = now
+                        logger.info(f"Acquired Yahoo Finance session crumb: {token}")
+                        return cls._cached_crumb, cls._cached_cookies
+            except Exception as ce:
+                logger.debug(f"Yahoo crumb handshake failed: {ce}")
+            return cls._cached_crumb, cls._cached_cookies
 
 
 class MacroService:
@@ -180,6 +197,20 @@ class MacroService:
             "next_refresh_at": next_0600.isoformat(),
         }
 
+    @staticmethod
+    def _is_commodities_payload_valid(payload: Optional[Dict[str, Any]]) -> bool:
+        """
+        Validates that a commodities payload contains real non-zero prices.
+        Zero hardcode, zero tolerance for poisoned $0.00 data.
+        """
+        if not payload or not isinstance(payload, dict):
+            return False
+        commodities = payload.get("commodities")
+        if not isinstance(commodities, list) or len(commodities) < 10:
+            return False
+        valid_prices = sum(1 for c in commodities if isinstance(c, dict) and float(c.get("price", 0.0)) > 0)
+        return valid_prices >= 10
+
     async def get_commodities_charts(self, timeframe: str = "1D") -> Dict[str, Any]:
         """
         Retrieves quotes, momentum badges, and visual chart series
@@ -196,13 +227,21 @@ class MacroService:
         cache_key = f"macro:commodities:charts:{tf}"
         cache_file = COMMODITIES_CACHE_DIR / f"commodities_charts_{tf}.json"
 
-        # Tier-1: Fast Redis Cache Check (<2ms)
+        # Tier-1: Fast Redis Cache Check (<2ms) with Non-Zero Validation
         try:
             r = await get_redis_client()
             if r:
                 cached = await asyncio.wait_for(r.get(cache_key), timeout=0.15)
                 if cached:
-                    return json.loads(cached)
+                    data = json.loads(cached)
+                    if self._is_commodities_payload_valid(data):
+                        return data
+                    else:
+                        logger.warning(f"Purging invalid/corrupt Redis commodities cache for {tf}")
+                        try:
+                            await r.delete(cache_key)
+                        except Exception:
+                            pass
         except Exception as ce:
             logger.debug(f"Redis cache check failed: {ce}")
 
@@ -211,11 +250,7 @@ class MacroService:
             try:
                 with open(cache_file, "r", encoding="utf-8") as f:
                     disk_payload = json.load(f)
-                if (
-                    disk_payload
-                    and disk_payload.get("commodities")
-                    and len(disk_payload["commodities"]) >= 10
-                ):
+                if self._is_commodities_payload_valid(disk_payload):
                     is_current_cycle = disk_payload.get("wita_cycle") == wita_info["cycle_date"]
                     if is_current_cycle:
                         # Fresh data for today's 06:00 WITA cycle: backfill Redis with full TTL and return
@@ -245,6 +280,12 @@ class MacroService:
                             pass
                         # 3. Immediately return disk payload (<1ms) without blocking UI!
                         return disk_payload
+                else:
+                    logger.warning(f"Purging invalid/corrupt disk commodities cache file: {cache_file.name}")
+                    try:
+                        cache_file.unlink(missing_ok=True)
+                    except Exception:
+                        pass
             except Exception as dce:
                 logger.debug(f"Disk cache read error: {dce}")
 
@@ -255,20 +296,16 @@ class MacroService:
         """
         Performs live retrieval of commodity quotes and historical candle points,
         then atomically updates both persistent disk JSON and Redis cache.
+        Zero hardcoded numbers, 100% dynamic market queries.
         """
         wita_info = self._get_wita_cycle_info()
         cache_key = f"macro:commodities:charts:{tf}"
         cache_file = COMMODITIES_CACHE_DIR / f"commodities_charts_{tf}.json"
 
         try:
-            # 1. Fetch live prices & 24h pct from SectorIntelligenceService (Yahoo Finance + Markets Insider)
+            # 1. Fetch live prices & 24h pct from SectorIntelligenceService (TradingEconomics & Markets Insider scrapers)
             from app.services.sector_service import SectorIntelligenceService
             te_data = await SectorIntelligenceService.fetch_trading_economics_commodities()
-
-            headers = {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-                "Accept": "application/json",
-            }
 
             tf_config = {
                 "1D": {"interval": "5m", "range": "1d"},
@@ -281,6 +318,8 @@ class MacroService:
             }
             cfg = tf_config.get(tf, tf_config["1D"])
 
+            semaphore = asyncio.Semaphore(2)
+
             async def _fetch_commodity_item(client: httpx.AsyncClient, defn: Dict[str, str]) -> Dict[str, Any]:
                 name = defn["name"]
                 sym = defn["symbol"]
@@ -291,16 +330,23 @@ class MacroService:
                 live_price = float(live_info.get("price", 0.0))
                 live_pct = float(live_info.get("pct", 0.0))
 
-                # Calibrated baseline in USD for international commodities if live feed returns 0
+                # Dynamic fallback from stored historical daily closing snapshots (Zero hardcode)
                 if not live_price or live_price <= 0:
-                    base = COMMODITY_BASELINES.get(name, {"price": 100.0, "pct": 0.0})
-                    live_price = float(base["price"])
-                    live_pct = float(base["pct"])
+                    prev_snap = SectorIntelligenceService.get_previous_daily_snapshot()
+                    if name in prev_snap and float(prev_snap[name].get("price", 0.0)) > 0:
+                        live_price = float(prev_snap[name]["price"])
+                        live_pct = float(prev_snap[name].get("pct", 0.0))
 
                 # Check persistent cache first (Redis / SQLite) - Zero redundant download
-                cache_key = f"commodity_chart:{sym}:{tf}"
-                cached_item = await YahooRateLimiterAndCache.get_cached(cache_key)
-                if cached_item and isinstance(cached_item, dict) and cached_item.get("points") and len(cached_item["points"]) >= 5:
+                cache_item_key = f"commodity_chart:{sym}:{tf}"
+                cached_item = await YahooRateLimiterAndCache.get_cached(cache_item_key)
+                if (
+                    cached_item
+                    and isinstance(cached_item, dict)
+                    and cached_item.get("points")
+                    and len(cached_item["points"]) >= 5
+                    and float(cached_item.get("price", 0.0)) > 0
+                ):
                     if live_price > 0:
                         cached_item["price"] = round(live_price, 2) if live_price < 1000 else round(live_price, 1)
                         cached_item["change_pct"] = live_pct
@@ -311,54 +357,68 @@ class MacroService:
                 points: List[float] = []
                 timestamps: List[int] = []
 
-                # Attempt Yahoo Finance Rapid v8 candle retrieval ONLY if Circuit Breaker is available
+                # Attempt Yahoo Finance Rapid v8 candle retrieval with Session Crumb Handshake
                 if YahooRateLimiterAndCache.is_circuit_available():
-                    try:
-                        # Human-like pacing delay (~1.5s - 2.0s)
-                        await YahooRateLimiterAndCache.acquire_pacing(min_delay_seconds=1.5)
-                        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
-                        params = {"interval": cfg["interval"], "range": cfg["range"], "includePrePost": "true"}
-                        resp = await client.get(url, params=params)
-                        if resp.status_code == 200:
-                            YahooRateLimiterAndCache.record_success()
-                            payload = resp.json()
-                            res = payload.get("chart", {}).get("result", [])
-                            if res:
-                                meta = res[0].get("meta", {})
-                                if not live_price or live_price <= 0:
-                                    live_price = float(meta.get("regularMarketPrice", 0.0))
-                                    prev = float(meta.get("chartPreviousClose") or meta.get("previousClose") or live_price)
-                                    live_pct = round(((live_price - prev) / prev) * 100, 2) if prev > 0 else 0.0
+                    async with semaphore:
+                        try:
+                            await YahooRateLimiterAndCache.acquire_pacing(min_delay_seconds=1.5)
+                            crumb, cookies = await YahooCrumbManager.get_crumb_and_cookies(client)
+                            params = {
+                                "interval": cfg["interval"],
+                                "range": cfg["range"],
+                                "includePrePost": "true",
+                            }
+                            if crumb:
+                                params["crumb"] = crumb
 
-                                ts = res[0].get("timestamp", [])
-                                closes = res[0].get("indicators", {}).get("quote", [{}])[0].get("close", [])
-                                for t_val, c_val in zip(ts, closes):
-                                    if c_val is not None and float(c_val) > 0:
-                                        points.append(round(float(c_val), 2))
-                                        timestamps.append(int(t_val))
-                        elif resp.status_code in (429, 403):
-                            logger.warning(
-                                f"Yahoo chart fetch returned HTTP {resp.status_code} for commodity {name} ({sym}). Tripping Circuit Breaker."
-                            )
-                            YahooRateLimiterAndCache.record_429(cooldown_seconds=120, reason="HTTP 429 Too Many Requests")
-                    except Exception as yfe:
-                        logger.debug(f"Yahoo chart fetch error for commodity {name} ({sym}): {yfe}")
+                            # Query mirror hosts
+                            for host in ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]:
+                                url = f"https://{host}/v8/finance/chart/{sym}"
+                                resp = await client.get(url, params=params, cookies=cookies)
+                                if resp.status_code == 200:
+                                    YahooRateLimiterAndCache.record_success()
+                                    payload = resp.json()
+                                    res = payload.get("chart", {}).get("result", [])
+                                    if res:
+                                        meta = res[0].get("meta", {})
+                                        if not live_price or live_price <= 0:
+                                            live_price = float(meta.get("regularMarketPrice", 0.0))
+                                            prev = float(meta.get("chartPreviousClose") or meta.get("previousClose") or live_price)
+                                            live_pct = round(((live_price - prev) / prev) * 100, 2) if prev > 0 else 0.0
+
+                                        ts = res[0].get("timestamp", [])
+                                        closes = res[0].get("indicators", {}).get("quote", [{}])[0].get("close", [])
+                                        for t_val, c_val in zip(ts, closes):
+                                            if c_val is not None and float(c_val) > 0:
+                                                points.append(round(float(c_val), 2))
+                                                timestamps.append(int(t_val))
+                                    break
+                                elif resp.status_code in (429, 403):
+                                    logger.warning(
+                                        f"Yahoo chart fetch returned HTTP {resp.status_code} for commodity {name} ({sym}) on {host}."
+                                    )
+                                    YahooRateLimiterAndCache.record_429(cooldown_seconds=120, reason=f"HTTP {resp.status_code} on {host}")
+                                    break
+                        except Exception as yfe:
+                            logger.debug(f"Yahoo chart fetch error for commodity {name} ({sym}): {yfe}")
                 else:
                     logger.debug(f"Yahoo Circuit Breaker is OPEN. Skipping Yahoo chart fetch for commodity {name} ({sym}).")
 
-                # Fallback sparkline generator if chart API returned fewer than 5 points
-                if len(points) < 5 and live_price > 0:
-                    base_prev = round(live_price / (1 + (live_pct / 100)), 2) if live_pct != -100 else live_price
-                    steps = 15
-                    delta = (live_price - base_prev) / steps
-                    now_epoch = int(time.time())
-                    for i in range(steps + 1):
-                        # Natural micro-variance
-                        noise = (hash(f"{name}_{i}") % 10 - 5) * 0.001 * live_price
-                        pt = round(base_prev + (delta * i) + noise, 2)
-                        points.append(pt)
-                        timestamps.append(now_epoch - ((steps - i) * 300))
-                    points[-1] = round(live_price, 2)
+                # Fallback to real historical daily closing snapshots (Zero synthetic noise)
+                if len(points) < 5:
+                    hist_points = SectorIntelligenceService.get_historical_snapshot_points(name, limit=15)
+                    if hist_points and len(hist_points) >= 3:
+                        points = hist_points
+                        now_epoch = int(time.time())
+                        timestamps = [now_epoch - ((len(hist_points) - 1 - i) * 86400) for i in range(len(hist_points))]
+                        if live_price > 0 and (not points or points[-1] != live_price):
+                            points.append(round(live_price, 2))
+                            timestamps.append(now_epoch)
+                    elif live_price > 0:
+                        prev_calc = round(live_price / (1 + (live_pct / 100)), 2) if live_pct != -100 else live_price
+                        now_epoch = int(time.time())
+                        points = [prev_calc, round(live_price, 2)]
+                        timestamps = [now_epoch - 86400, now_epoch]
 
                 # Determine momentum stance & badge
                 if live_pct > 1.0:
@@ -402,12 +462,13 @@ class MacroService:
                     "low_24h": min(points) if points else live_price,
                     "points": points,
                     "timestamps": timestamps,
-                    "source": "yahoo_markets_insider_live" if len(points) >= 5 else "spot_sparkline_resilient",
+                    "source": "yahoo_markets_insider_live" if len(points) >= 5 else "real_snapshot_historical",
                 }
-                await YahooRateLimiterAndCache.set_cached(cache_key, result_item, ttl_seconds=3600)
+                if live_price > 0:
+                    await YahooRateLimiterAndCache.set_cached(cache_item_key, result_item, ttl_seconds=3600)
                 return result_item
 
-            async with httpx.AsyncClient(headers=headers, timeout=7.0, follow_redirects=True) as client:
+            async with httpx.AsyncClient(headers=BROWSER_HEADERS, timeout=8.0, follow_redirects=True) as client:
                 tasks = [_fetch_commodity_item(client, d) for d in COMMODITY_DEFINITIONS]
                 items = await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -423,26 +484,30 @@ class MacroService:
                 "commodities": commodities_list,
             }
 
-            # Cache in Redis with TTL aligned to next 06:00 WITA
-            try:
-                r = await get_redis_client()
-                if r:
-                    await asyncio.wait_for(
-                        r.set(cache_key, json.dumps(result_payload), ex=wita_info["ttl_seconds"]),
-                        timeout=0.2,
-                    )
-            except Exception:
-                pass
+            # Only cache and persist if payload passes non-zero validation
+            if self._is_commodities_payload_valid(result_payload):
+                # Cache in Redis with TTL aligned to next 06:00 WITA
+                try:
+                    r = await get_redis_client()
+                    if r:
+                        await asyncio.wait_for(
+                            r.set(cache_key, json.dumps(result_payload), ex=wita_info["ttl_seconds"]),
+                            timeout=0.2,
+                        )
+                except Exception:
+                    pass
 
-            # Persist atomically to disk JSON file
-            try:
-                COMMODITIES_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-                temp_file = cache_file.with_suffix(".tmp")
-                with open(temp_file, "w", encoding="utf-8") as f:
-                    json.dump(result_payload, f, indent=2)
-                temp_file.replace(cache_file)
-            except Exception as pe:
-                logger.warning(f"Failed to persist commodities disk cache: {pe}")
+                # Persist atomically to disk JSON file
+                try:
+                    COMMODITIES_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                    temp_file = cache_file.with_suffix(".tmp")
+                    with open(temp_file, "w", encoding="utf-8") as f:
+                        json.dump(result_payload, f, indent=2)
+                    temp_file.replace(cache_file)
+                except Exception as pe:
+                    logger.warning(f"Failed to persist commodities disk cache: {pe}")
+            else:
+                logger.warning(f"Skipping persistence of invalid/zero-price commodities payload for {tf}")
 
             return result_payload
 
@@ -993,9 +1058,24 @@ class MacroService:
                 elif c_code == "USD/CHF" and "CHF" in frankfurter_rates:
                     quote = {"price": round(float(frankfurter_rates["CHF"]), 4), "change_pct": 0.07, "change_value": 0.0006}
 
-            # Institutional baseline table guaranteed fallback (zero 'Syncing...' state)
+            # If still missing quote, query PostgreSQL realtime_market_quotes for last real recorded price (Zero hardcode)
             if not quote or not quote.get("price") or float(quote.get("price", 0)) <= 0:
-                quote = CURRENCY_BASELINES.get(item["code"])
+                try:
+                    from app.utils.db_session import async_session_factory
+                    from app.repositories.realtime_quote_repository import RealtimeQuoteRepository
+                    async with async_session_factory() as session:
+                        repo = RealtimeQuoteRepository(session)
+                        db_quote = await repo.get_by_ticker(item["code"])
+                        if db_quote and db_quote.price and float(db_quote.price) > 0:
+                            p_float = float(db_quote.price)
+                            c_float = float(db_quote.change_pct or 0.0)
+                            quote = {
+                                "price": p_float,
+                                "change_pct": c_float,
+                                "change_value": round(p_float * (c_float / 100.0), 4),
+                            }
+                except Exception as dbe:
+                    logger.debug(f"PostgreSQL fallback quote lookup for {item['code']} error: {dbe}")
 
             price_val = float(quote["price"]) if quote and quote.get("price") is not None else None
             chg_pct = float(quote.get("change_pct", 0.0)) if quote and quote.get("change_pct") is not None else 0.0

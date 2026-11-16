@@ -1197,40 +1197,31 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
             except Exception as e:
                 logger.debug(f"Redis commodities cache read error: {e}")
 
-        # Seed results with calibrated institutional baselines (guarantees zero missing commodity)
-        results = {
-            "Emas": {"price": 2749.20, "prev_price": 2736.88, "pct": 0.45},
-            "Perak": {"price": 31.85, "prev_price": 31.95, "pct": -0.32},
-            "Minyak Mentah WTI": {"price": 70.40, "prev_price": 71.00, "pct": -0.85},
-            "Minyak Mentah Brent": {"price": 74.25, "prev_price": 74.79, "pct": -0.72},
-            "Gas Alam": {"price": 2.58, "prev_price": 2.55, "pct": 1.15},
-            "Batubara": {"price": 145.50, "prev_price": 144.99, "pct": 0.35},
-            "Nikel": {"price": 16120.0, "prev_price": 16184.74, "pct": -0.40},
-            "Timah": {"price": 31250.0, "prev_price": 31017.37, "pct": 0.75},
-            "Tembaga": {"price": 4.35, "prev_price": 4.33, "pct": 0.50},
-            "Aluminium": {"price": 2620.0, "prev_price": 2627.88, "pct": -0.30},
-            "Gandum": {"price": 575.25, "prev_price": 576.40, "pct": -0.20},
-            "Jagung": {"price": 415.50, "prev_price": 416.12, "pct": -0.15},
-            "CPO": {"price": 1047.50, "prev_price": 1054.67, "pct": -0.68},
-            "Bitcoin": {"price": 68500.0, "prev_price": 67487.68, "pct": 1.50},
-        }
+        # 0. Initialize dynamically from real previous daily closing snapshot (zero hardcoded seeds)
+        results: dict[str, dict[str, float]] = {}
+        prev_snap = cls.get_previous_daily_snapshot()
+        if prev_snap and isinstance(prev_snap, dict):
+            for c_k, c_v in prev_snap.items():
+                if isinstance(c_v, dict) and float(c_v.get("price", 0.0)) > 0:
+                    results[c_k] = {
+                        "price": float(c_v.get("price", 0.0)),
+                        "prev_price": float(c_v.get("prev_price") or c_v.get("price", 0.0)),
+                        "pct": float(c_v.get("pct", 0.0)),
+                    }
 
-        # Baseline from persistent disk cache if present
+        # Baseline from persistent disk cache if present and strictly non-zero
         if LIVE_COMMODITIES_FILE.exists():
             try:
                 disk_data = json.loads(LIVE_COMMODITIES_FILE.read_text(encoding="utf-8"))
                 if isinstance(disk_data, dict) and disk_data:
                     for c_k, c_v in disk_data.items():
-                        if isinstance(c_v, dict) and "prev_price" not in c_v:
+                        if isinstance(c_v, dict) and float(c_v.get("price", 0.0)) > 0:
                             p = float(c_v.get("price", 0.0))
                             pc = float(c_v.get("pct", 0.0))
-                            c_v["prev_price"] = round(p / (1.0 + pc / 100.0), 2) if (pc != 0 and (1.0 + pc / 100.0) != 0) else p
-                    results.update(disk_data)
+                            prev_p = float(c_v.get("prev_price") or (round(p / (1.0 + pc / 100.0), 2) if (pc != 0 and (1.0 + pc / 100.0) != 0) else p))
+                            results[c_k] = {"price": p, "prev_price": prev_p, "pct": pc}
             except Exception:
                 pass
-
-        # Guarantee CPO baseline in USD is always present in results
-        results.setdefault("CPO", {"price": 1047.50, "prev_price": 1054.67, "pct": -0.68})
 
         # Yahoo Finance real-time ticker mapping
         yahoo_symbols = {
@@ -1433,6 +1424,32 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
         except Exception as e:
             logger.debug(f"get_previous_daily_snapshot error: {e}")
         return {}
+
+    @classmethod
+    def get_historical_snapshot_points(cls, commodity_name: str, limit: int = 20) -> list[float]:
+        """
+        Dynamically extracts real historical closing prices for a commodity from stored daily snapshots.
+        Ensures 100% genuine market data without artificial noise or static seeds.
+        """
+        try:
+            snapshot_dir = MACRO_CACHE_DIR / "snapshots"
+            if not snapshot_dir.exists():
+                return []
+            snap_files = sorted(snapshot_dir.glob("*.json"))
+            points: list[float] = []
+            for f in snap_files[-limit:]:
+                try:
+                    data = json.loads(f.read_text(encoding="utf-8"))
+                    if isinstance(data, dict) and commodity_name in data:
+                        val = float(data[commodity_name].get("price", 0.0))
+                        if val > 0:
+                            points.append(round(val, 2))
+                except Exception:
+                    continue
+            return points
+        except Exception as e:
+            logger.debug(f"Error fetching snapshot points for {commodity_name}: {e}")
+            return []
 
     @classmethod
     async def fetch_newcastle_coal_price(cls) -> tuple[float, float]:
