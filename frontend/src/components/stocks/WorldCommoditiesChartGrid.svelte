@@ -209,7 +209,7 @@
   </div>
 
   <!-- Loading Skeleton State -->
-  {#if isLoading && commodities.length === 0}
+  {#if (isLoading && commodities.length === 0) || commodities.length === 0}
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
       {#each Array(11) as _}
         <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 animate-pulse h-48">
@@ -220,9 +220,9 @@
       {/each}
     </div>
   {:else}
-    <!-- Grid of 11 Real Visual SVG Charts with Full Localization -->
+    <!-- Grid of Real Visual SVG Charts with Full Localization (Strict non-zero prices only) -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-      {#each commodities as c, idx}
+      {#each commodities.filter(c => c && typeof c.price === 'number' && c.price > 0) as c, idx}
         {@const isPos = c.change_pct >= 0}
         {@const stroke = getStrokeColor(isPos)}
         {@const gradColor = getGradientColor(isPos)}

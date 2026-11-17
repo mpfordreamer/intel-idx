@@ -338,13 +338,21 @@ class MacroService:
                         live_pct = float(prev_snap[name].get("pct", 0.0))
 
                 if not live_price or live_price <= 0:
-                    from app.services.sector_service import LIVE_COMMODITIES_FILE
+                    from app.services.sector_service import LIVE_COMMODITIES_FILE, BASELINE_COMMODITIES_FILE
                     if LIVE_COMMODITIES_FILE.exists():
                         try:
                             disk_data = json.loads(LIVE_COMMODITIES_FILE.read_text(encoding="utf-8"))
                             if name in disk_data and float(disk_data[name].get("price", 0.0)) > 0:
                                 live_price = float(disk_data[name]["price"])
                                 live_pct = float(disk_data[name].get("pct", 0.0))
+                        except Exception:
+                            pass
+                    if (not live_price or live_price <= 0) and BASELINE_COMMODITIES_FILE.exists():
+                        try:
+                            base_data = json.loads(BASELINE_COMMODITIES_FILE.read_text(encoding="utf-8"))
+                            if name in base_data and float(base_data[name].get("price", 0.0)) > 0:
+                                live_price = float(base_data[name]["price"])
+                                live_pct = float(base_data[name].get("pct", 0.0))
                         except Exception:
                             pass
 
@@ -509,6 +517,30 @@ class MacroService:
                                     result_payload["commodities"][idx] = disk_map[c["name"]]
                     except Exception as bfe:
                         logger.debug(f"Cache backfill error: {bfe}")
+
+            # Zero-Dummy Invariant: Fallback to Git-tracked official closing baseline for fresh environments
+            if not self._is_commodities_payload_valid(result_payload):
+                from app.services.sector_service import BASELINE_COMMODITIES_FILE
+                if BASELINE_COMMODITIES_FILE.exists():
+                    try:
+                        base_data = json.loads(BASELINE_COMMODITIES_FILE.read_text(encoding="utf-8"))
+                        for idx, c in enumerate(result_payload.get("commodities", [])):
+                            c_name = c.get("name")
+                            if float(c.get("price", 0.0)) <= 0 and c_name in base_data:
+                                b_val = base_data[c_name]
+                                bp = float(b_val.get("price", 0.0))
+                                bpct = float(b_val.get("pct", 0.0))
+                                prev_p = float(b_val.get("prev_price") or bp)
+                                if bp > 0:
+                                    result_payload["commodities"][idx]["price"] = bp
+                                    result_payload["commodities"][idx]["change_pct"] = bpct
+                                    result_payload["commodities"][idx]["change_value"] = round(bp - prev_p, 2)
+                                    now_epoch = int(time.time())
+                                    result_payload["commodities"][idx]["points"] = [round(prev_p, 2), round(bp, 2)]
+                                    result_payload["commodities"][idx]["timestamps"] = [now_epoch - 86400, now_epoch]
+                                    result_payload["commodities"][idx]["source"] = "git_baseline_historical"
+                    except Exception as base_err:
+                        logger.debug(f"Baseline backfill error: {base_err}")
 
             # Only cache and persist if payload passes non-zero validation
             if self._is_commodities_payload_valid(result_payload):

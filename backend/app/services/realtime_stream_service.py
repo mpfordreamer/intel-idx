@@ -378,6 +378,66 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
         await YahooRateLimiterAndCache.set_cached(cache_key, stooq_quote, ttl_seconds=60)
         return stooq_quote
 
+    # 2B. Resilient Failover: TradingView Public Scanner for Broad Indices (IHSG & SPX)
+    if "^JKSE" in symbol or "IHSG" in symbol:
+        try:
+            async with httpx.AsyncClient(timeout=4.0) as tv_client:
+                tv_p = {
+                    "symbols": {"tickers": ["IDX:COMPOSITE"]},
+                    "columns": ["close", "change", "change_abs", "high", "low", "open"]
+                }
+                tv_res = await tv_client.post("https://scanner.tradingview.com/indonesia/scan", json=tv_p)
+                if tv_res.status_code == 200:
+                    tv_d = tv_res.json().get("data", [])
+                    if tv_d and len(tv_d[0].get("d", [])) >= 3:
+                        vals = tv_d[0]["d"]
+                        tv_px = float(vals[0]) if vals[0] else 0.0
+                        if tv_px > 0:
+                            tv_chg_val = float(vals[2] or 0.0)
+                            tv_quote = {
+                                "price": round(tv_px, 2),
+                                "change_pct": round(float(vals[1] or 0.0), 2),
+                                "change_value": round(tv_chg_val, 2),
+                                "previous_close": round(tv_px - tv_chg_val, 2),
+                                "high_24h": round(float(vals[3]), 2) if len(vals) > 3 and vals[3] else None,
+                                "low_24h": round(float(vals[4]), 2) if len(vals) > 4 and vals[4] else None,
+                                "source": "tradingview_idx_live",
+                            }
+                            logger.info(f"Retrieved live IHSG via TradingView IDX Scanner: price={tv_quote['price']}")
+                            await YahooRateLimiterAndCache.set_cached(cache_key, tv_quote, ttl_seconds=60)
+                            return tv_quote
+        except Exception as tve:
+            logger.debug(f"TradingView IHSG failover error: {tve}")
+    elif "^GSPC" in symbol or "SPX" in symbol:
+        try:
+            async with httpx.AsyncClient(timeout=4.0) as tv_client:
+                tv_p = {
+                    "symbols": {"tickers": ["SP:SPX"]},
+                    "columns": ["close", "change", "change_abs", "high", "low", "open"]
+                }
+                tv_res = await tv_client.post("https://scanner.tradingview.com/america/scan", json=tv_p)
+                if tv_res.status_code == 200:
+                    tv_d = tv_res.json().get("data", [])
+                    if tv_d and len(tv_d[0].get("d", [])) >= 3:
+                        vals = tv_d[0]["d"]
+                        tv_px = float(vals[0]) if vals[0] else 0.0
+                        if tv_px > 0:
+                            tv_chg_val = float(vals[2] or 0.0)
+                            tv_quote = {
+                                "price": round(tv_px, 2),
+                                "change_pct": round(float(vals[1] or 0.0), 2),
+                                "change_value": round(tv_chg_val, 2),
+                                "previous_close": round(tv_px - tv_chg_val, 2),
+                                "high_24h": round(float(vals[3]), 2) if len(vals) > 3 and vals[3] else None,
+                                "low_24h": round(float(vals[4]), 2) if len(vals) > 4 and vals[4] else None,
+                                "source": "tradingview_spx_live",
+                            }
+                            logger.info(f"Retrieved live SPX via TradingView America Scanner: price={tv_quote['price']}")
+                            await YahooRateLimiterAndCache.set_cached(cache_key, tv_quote, ttl_seconds=60)
+                            return tv_quote
+        except Exception as tve:
+            logger.debug(f"TradingView SPX failover error: {tve}")
+
     # 3. Graceful fallback: Pure PostgreSQL SSOT (last authentic scraped quote from database, zero default)
     ticker_clean = "IHSG" if "^JKSE" in symbol else "SPX" if "^GSPC" in symbol else "XAU" if "GC=F" in symbol or "XAU" in symbol else symbol
     try:

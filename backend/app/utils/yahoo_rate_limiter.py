@@ -142,37 +142,60 @@ class YahooRateLimiterAndCache:
     Centralized Yahoo Finance Pacer & Persistent Cache with integrated Circuit Breaker.
     Ensures human mimicry pacing, eliminates duplicate HTTP downloads, and protects
     against thundering herd retry storms when Yahoo Finance rate-limits datacenter VPS IPs.
+    Maintains isolated circuit breakers for market data (charts/quotes) and news search.
     """
 
-    circuit_breaker: YahooCircuitBreaker = YahooCircuitBreaker()
+    circuit_breaker: YahooCircuitBreaker = YahooCircuitBreaker()  # Market data quotes/charts
+    news_circuit_breaker: YahooCircuitBreaker = YahooCircuitBreaker()  # News search feeds
     _last_request_time: float = 0.0
     _pacing_lock: asyncio.Lock = asyncio.Lock()
     _db_initialized: bool = False
 
     @classmethod
     def is_circuit_open(cls) -> bool:
-        """Returns True if the circuit breaker is currently OPEN (blocking requests)."""
+        """Returns True if the market data circuit breaker is currently OPEN (blocking requests)."""
         return cls.circuit_breaker.is_open()
 
     @classmethod
     def is_circuit_available(cls) -> bool:
-        """Returns True if Yahoo requests are permitted."""
+        """Returns True if Yahoo market data requests are permitted."""
         return cls.circuit_breaker.is_available()
 
     @classmethod
     def record_429(cls, cooldown_seconds: int = 120, reason: str = "HTTP 429 Too Many Requests"):
-        """Records a 429 rate limit violation and opens the breaker."""
+        """Records a 429 rate limit violation for market data and opens the breaker."""
         cls.circuit_breaker.record_429(base_cooldown_seconds=cooldown_seconds, reason=reason)
 
     @classmethod
     def record_success(cls):
-        """Records a successful response and closes the breaker."""
+        """Records a successful market data response and closes the breaker."""
         cls.circuit_breaker.record_success()
 
     @classmethod
     def get_cooldown_remaining(cls) -> float:
-        """Returns remaining cooldown in seconds."""
+        """Returns remaining market data cooldown in seconds."""
         return cls.circuit_breaker.get_remaining_cooldown()
+
+    # Isolated News Search Circuit Breaker APIs
+    @classmethod
+    def is_news_circuit_open(cls) -> bool:
+        """Returns True if the news search circuit breaker is currently OPEN."""
+        return cls.news_circuit_breaker.is_open()
+
+    @classmethod
+    def is_news_circuit_available(cls) -> bool:
+        """Returns True if Yahoo news search requests are permitted."""
+        return cls.news_circuit_breaker.is_available()
+
+    @classmethod
+    def record_news_429(cls, cooldown_seconds: int = 180, reason: str = "HTTP 429 Too Many Requests on News"):
+        """Records a 429 rate limit violation on news search without impacting market data."""
+        cls.news_circuit_breaker.record_429(base_cooldown_seconds=cooldown_seconds, reason=reason)
+
+    @classmethod
+    def record_news_success(cls):
+        """Records a successful news search response."""
+        cls.news_circuit_breaker.record_success()
 
     @classmethod
     def _init_sqlite_db(cls):

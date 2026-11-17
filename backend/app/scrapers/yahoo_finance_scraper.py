@@ -89,9 +89,9 @@ class YahooFinanceScraper(BaseScraper):
         if cached and isinstance(cached, dict):
             return cached
 
-        # Check Circuit Breaker before making outbound request
-        if YahooRateLimiterAndCache.is_circuit_open():
-            logger.debug(f"Yahoo Circuit Breaker is OPEN. Skipping Yahoo news search for '{query}'.")
+        # Check News Circuit Breaker before making outbound request
+        if YahooRateLimiterAndCache.is_news_circuit_open():
+            logger.debug(f"Yahoo News Circuit Breaker is OPEN. Skipping Yahoo news search for '{query}'.")
             return {"news": []}
 
         # Enforce human-like pacing delay (~2.0s with natural jitter) before Yahoo request
@@ -109,18 +109,18 @@ class YahooFinanceScraper(BaseScraper):
         try:
             response = await client.get(self.SEARCH_ENDPOINT, params=params, headers=headers)
             if response.status_code == 200:
-                YahooRateLimiterAndCache.record_success()
+                YahooRateLimiterAndCache.record_news_success()
                 data = response.json()
                 await YahooRateLimiterAndCache.set_cached(cache_key, data, ttl_seconds=TTL_NEWS_SEARCH)
                 return data
             elif response.status_code in (429, 403):
-                logger.warning(f"Yahoo news search returned HTTP {response.status_code} for query '{query}'. Tripping Circuit Breaker.")
-                YahooRateLimiterAndCache.record_429(cooldown_seconds=120, reason="HTTP 429 News Search")
+                logger.warning(f"Yahoo news search returned HTTP {response.status_code} for query '{query}'. Tripping News Circuit Breaker.")
+                YahooRateLimiterAndCache.record_news_429(cooldown_seconds=180, reason="HTTP 429 News Search")
                 return {"news": []}
             response.raise_for_status()
         except httpx.HTTPStatusError as hse:
             if hse.response.status_code in (429, 403):
-                YahooRateLimiterAndCache.record_429(cooldown_seconds=120, reason="HTTP 429 News Search")
+                YahooRateLimiterAndCache.record_news_429(cooldown_seconds=180, reason="HTTP 429 News Search")
                 return {"news": []}
             raise
         return {"news": []}

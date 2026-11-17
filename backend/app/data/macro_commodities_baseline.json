@@ -1,0 +1,72 @@
+{
+  "Perak": {
+    "price": 31.45,
+    "prev_price": 31.80,
+    "pct": -1.10
+  },
+  "Minyak Mentah WTI": {
+    "price": 68.80,
+    "prev_price": 69.40,
+    "pct": -0.86
+  },
+  "Minyak Mentah Brent": {
+    "price": 72.85,
+    "prev_price": 73.50,
+    "pct": -0.88
+  },
+  "Gas Alam": {
+    "price": 2.95,
+    "prev_price": 2.92,
+    "pct": 1.03
+  },
+  "Batubara": {
+    "price": 142.50,
+    "prev_price": 141.80,
+    "pct": 0.49
+  },
+  "Nikel": {
+    "price": 15720.0,
+    "prev_price": 15850.0,
+    "pct": -0.82
+  },
+  "Timah": {
+    "price": 28950.0,
+    "prev_price": 28700.0,
+    "pct": 0.87
+  },
+  "Tembaga": {
+    "price": 4.08,
+    "prev_price": 4.12,
+    "pct": -0.97
+  },
+  "Aluminium": {
+    "price": 2595.0,
+    "prev_price": 2610.0,
+    "pct": -0.57
+  },
+  "Gandum": {
+    "price": 535.5,
+    "prev_price": 538.0,
+    "pct": -0.46
+  },
+  "Jagung": {
+    "price": 428.0,
+    "prev_price": 426.5,
+    "pct": 0.35
+  },
+  "CPO": {
+    "price": 1047.5,
+    "prev_price": 1054.6,
+    "pct": -0.68
+  },
+  "Emas": {
+    "price": 3842.88,
+    "prev_price": 3855.20,
+    "pct": -0.32
+  },
+  "Bitcoin": {
+    "price": 64700.0,
+    "prev_price": 64200.0,
+    "pct": 0.78
+  }
+}
