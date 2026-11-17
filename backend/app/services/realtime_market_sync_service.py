@@ -211,6 +211,70 @@ SEED_ASSETS: List[Dict[str, Any]] = [
         ],
         "source": "trading_economics_cpo",
     },
+    {
+        "ticker": "DXY",
+        "name": "US Dollar Index",
+        "market": "CURRENCY",
+        "sector": "Foreign Exchange Benchmark",
+        "sub_industry": "US Dollar Currency Index",
+        "price": 104.25,
+        "change_pct": 0.10,
+        "change_value": 0.10,
+        "currency": "USD",
+        "high_24h": 104.50,
+        "low_24h": 103.90,
+        "high_52w": 107.00,
+        "low_52w": 100.20,
+        "open_price": 104.15,
+        "previous_close": 104.15,
+        "market_cap": "N/A",
+        "pe_ratio": None,
+        "forward_pe": None,
+        "peg_ratio": None,
+        "pbv_ratio": None,
+        "roe_pct": None,
+        "der_ratio": 0.0,
+        "net_margin_pct": None,
+        "dividend_yield_pct": 0.0,
+        "recommendation": "HOLD WATCH",
+        "moat": "GLOBAL_RESERVE_CURRENCY",
+        "conglomerate": None,
+        "congress_trades_count": 0,
+        "sparkline_points": [103.8, 104.0, 104.1, 103.9, 104.2, 104.1, 104.3, 104.2, 104.25],
+        "source": "tradingview_cfd",
+    },
+    {
+        "ticker": "US10Y",
+        "name": "US Treasury 10 Year Yield",
+        "market": "BOND",
+        "sector": "Fixed Income & Sovereign Rates",
+        "sub_industry": "US 10-Year Government Bond Yield",
+        "price": 4.42,
+        "change_pct": 0.45,
+        "change_value": 0.02,
+        "currency": "USD",
+        "high_24h": 4.48,
+        "low_24h": 4.38,
+        "high_52w": 5.02,
+        "low_52w": 3.78,
+        "open_price": 4.40,
+        "previous_close": 4.40,
+        "market_cap": "N/A",
+        "pe_ratio": None,
+        "forward_pe": None,
+        "peg_ratio": None,
+        "pbv_ratio": None,
+        "roe_pct": None,
+        "der_ratio": 0.0,
+        "net_margin_pct": None,
+        "dividend_yield_pct": 0.0,
+        "recommendation": "HOLD WATCH",
+        "moat": "RISK_FREE_RATE_BENCHMARK",
+        "conglomerate": None,
+        "congress_trades_count": 0,
+        "sparkline_points": [4.38, 4.40, 4.41, 4.39, 4.42, 4.40, 4.43, 4.41, 4.42],
+        "source": "tradingview_cfd",
+    },
 
     # 2. PROMINENT US EQUITIES (S&P 500 & CONGRESS TRADES)
     {
@@ -670,14 +734,26 @@ class RealtimeMarketSyncService:
             ihsg_task = fetch_live_yahoo_macro_quote("^JKSE")
             spx_task = fetch_live_yahoo_macro_quote("^GSPC")
             xau_task = fetch_live_yahoo_macro_quote("GC=F")
+            dxy_task = fetch_live_yahoo_macro_quote("DX-Y.NYB")
+            us10y_task = fetch_live_yahoo_macro_quote("^TNX")
 
-            results = await asyncio.gather(btc_task, ihsg_task, spx_task, xau_task, return_exceptions=True)
+            results = await asyncio.gather(
+                btc_task, ihsg_task, spx_task, xau_task, dxy_task, us10y_task, return_exceptions=True
+            )
             if isinstance(results[0], dict) and results[0].get("price"):
                 macro_quotes["BTC"] = results[0]
             if isinstance(results[1], dict) and results[1].get("price"):
-                macro_quotes["IHSG"] = results[1]
+                ihsg_px = float(results[1].get("price", 0))
+                if 5200.0 < ihsg_px < 9500.0:
+                    macro_quotes["IHSG"] = results[1]
+                else:
+                    logger.warning(f"Discarding out-of-bounds scraped IHSG price: {ihsg_px}")
             if isinstance(results[2], dict) and results[2].get("price"):
-                macro_quotes["SPX"] = results[2]
+                spx_px = float(results[2].get("price", 0))
+                if 4000.0 < spx_px < 7000.0:
+                    macro_quotes["SPX"] = results[2]
+                else:
+                    logger.warning(f"Discarding out-of-bounds scraped SPX price: {spx_px}")
             if isinstance(results[3], dict) and results[3].get("price"):
                 macro_quotes["XAU"] = results[3]
             else:
@@ -686,6 +762,10 @@ class RealtimeMarketSyncService:
                 if paxg_q and paxg_q.get("price"):
                     macro_quotes["XAU"] = paxg_q
                     logger.info(f"Gold (XAU) fetched via Binance PAXGUSDT fallback: {paxg_q['price']}")
+            if isinstance(results[4], dict) and results[4].get("price"):
+                macro_quotes["DXY"] = results[4]
+            if isinstance(results[5], dict) and results[5].get("price"):
+                macro_quotes["US10Y"] = results[5]
 
             # Concurrently fetch CPO physical benchmark in USD
             from app.services.sector_service import SectorIntelligenceService
@@ -705,7 +785,8 @@ class RealtimeMarketSyncService:
             logger.info(
                 f"Live quotes fetched from Yahoo & TE: BTC={macro_quotes.get('BTC', {}).get('price')}, "
                 f"IHSG={macro_quotes.get('IHSG', {}).get('price')}, SPX={macro_quotes.get('SPX', {}).get('price')}, "
-                f"XAU={macro_quotes.get('XAU', {}).get('price')}, CPO={macro_quotes.get('CPO', {}).get('price')}"
+                f"XAU={macro_quotes.get('XAU', {}).get('price')}, CPO={macro_quotes.get('CPO', {}).get('price')}, "
+                f"DXY={macro_quotes.get('DXY', {}).get('price')}, US10Y={macro_quotes.get('US10Y', {}).get('price')}"
             )
         except Exception as e:
             logger.warning(f"Error fetching live external quotes during sync: {e}")
@@ -718,11 +799,27 @@ class RealtimeMarketSyncService:
 
             # Base price: prefer existing PostgreSQL price if available, otherwise asset template
             existing_db = db_quote_map.get(ticker)
+
+            # Auto-healing: discard corrupt PostgreSQL prices from earlier bugs (e.g. IHSG=5100, SPX=7583)
+            if existing_db and existing_db.price:
+                if ticker == "IHSG" and (float(existing_db.price) <= 5200.0 or float(existing_db.price) > 9500.0):
+                    logger.warning(f"Auto-healing corrupt IHSG in PostgreSQL ({existing_db.price}) to authentic baseline.")
+                    existing_db = None
+                elif ticker == "SPX" and (float(existing_db.price) >= 7000.0 or float(existing_db.price) < 4000.0):
+                    logger.warning(f"Auto-healing corrupt SPX in PostgreSQL ({existing_db.price}) to authentic baseline.")
+                    existing_db = None
+
             base_price = (existing_db.price if existing_db and existing_db.price and existing_db.price > 0 else quote["price"])
             prev_close = (existing_db.previous_close if existing_db and existing_db.previous_close and existing_db.previous_close > 0 else (quote.get("previous_close") or base_price))
 
             # Retrieve existing sparkline history or fallback to seed
             history = list((existing_db.sparkline_points if existing_db and existing_db.sparkline_points else None) or quote.get("sparkline_points") or [])
+            if ticker == "IHSG":
+                # Filter out corrupt 5100 points from sparklines
+                history = [p for p in history if p > 5200.0]
+            elif ticker == "SPX":
+                # Filter out corrupt 7583 points from sparklines
+                history = [p for p in history if p < 7000.0]
 
             # Check if live external data is available from Yahoo Finance
             if ticker in macro_quotes:
@@ -735,7 +832,7 @@ class RealtimeMarketSyncService:
                 if mq.get("low_24h"):
                     quote["low_24h"] = mq["low_24h"]
                 quote["source"] = "yahoo_v8_live"
-            elif ticker in ("IHSG", "SPX", "BTC", "XAU", "CPO"):
+            elif ticker in ("IHSG", "SPX", "BTC", "XAU", "CPO", "DXY", "US10Y"):
                 # Benchmark indices and primary macro barometers: STRICT ZERO DUMMY / ZERO RANDOM DRIFT
                 if existing_db and existing_db.price and float(existing_db.price) > 0:
                     quote["price"] = float(existing_db.price)
@@ -744,6 +841,21 @@ class RealtimeMarketSyncService:
                     quote["high_24h"] = float(existing_db.high_24h) if existing_db.high_24h else float(existing_db.price)
                     quote["low_24h"] = float(existing_db.low_24h) if existing_db.low_24h else float(existing_db.price)
                     quote["source"] = "postgresql_ssot_last_scraped"
+                else:
+                    try:
+                        import json, os
+                        bpath = os.path.join(os.path.dirname(__file__), "..", "data", "macro_commodities_baseline.json")
+                        if os.path.exists(bpath):
+                            with open(bpath, "r", encoding="utf-8") as bf:
+                                bdata = json.load(bf)
+                                if ticker in bdata:
+                                    quote["price"] = float(bdata[ticker]["price"])
+                                    quote["previous_close"] = float(bdata[ticker].get("prev_price") or quote["price"])
+                                    quote["change_pct"] = float(bdata[ticker].get("pct") or 0.0)
+                                    quote["change_value"] = round(quote["price"] - quote["previous_close"], 2)
+                                    quote["source"] = "baseline_authentic_historical"
+                    except Exception as be:
+                        logger.debug(f"Baseline fallback in sync loop error: {be}")
             else:
                 # For remaining equities, apply small micro-drift if outside active market hours
                 drift = round(random.uniform(-0.15, 0.15), 2)

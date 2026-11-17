@@ -142,7 +142,17 @@ async def hydrate_live_prices_from_db():
             y_map = {"BTC": "BTC-USD", "IHSG": "^JKSE", "SPX": "^GSPC", "XAU": "GC=F"}
             for ticker in ["BTC", "IHSG", "SPX", "XAU"]:
                 q = quote_map.get(ticker)
+                # Sanity check: Reject corrupted/stale out-of-bounds DB quotes (e.g. IHSG=5100, SPX=7583)
+                is_corrupted = False
                 if q and q.price and q.price > 0:
+                    if ticker == "IHSG" and (q.price <= 5200.0 or q.price > 9500.0):
+                        is_corrupted = True
+                        logger.warning(f"Corrupt IHSG price in DB ({q.price}), bypassing DB hydration to probe fresh live quote.")
+                    elif ticker == "SPX" and (q.price >= 7000.0 or q.price < 4000.0):
+                        is_corrupted = True
+                        logger.warning(f"Corrupt SPX price in DB ({q.price}), bypassing DB hydration to probe fresh live quote.")
+
+                if q and q.price and q.price > 0 and not is_corrupted:
                     prev_c = getattr(q, "previous_close", None) or (q.price - (q.change_value or 0.0))
                     LIVE_PRICES_STATE[ticker] = {
                         "ticker": q.ticker,
@@ -159,11 +169,11 @@ async def hydrate_live_prices_from_db():
                     }
                     logger.info(f"Hydrated {ticker} from PostgreSQL SSOT: price={q.price} ({q.change_pct}%)")
                 else:
-                    logger.info(f"PostgreSQL quote missing or zero for {ticker}. Probing Yahoo Finance...")
+                    logger.info(f"PostgreSQL quote missing or invalid for {ticker}. Probing Yahoo/TradingView Finance...")
                     live_q = await fetch_live_yahoo_macro_quote(y_map[ticker])
                     if live_q and live_q.get("price"):
                         LIVE_PRICES_STATE[ticker].update(live_q)
-                        logger.info(f"Hydrated {ticker} from Yahoo Finance: price={live_q['price']}")
+                        logger.info(f"Hydrated {ticker} from Yahoo/TradingView: price={live_q['price']}")
     except Exception as e:
         logger.error(f"Error during hydrate_live_prices_from_db: {e}")
 
@@ -437,26 +447,120 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
                             return tv_quote
         except Exception as tve:
             logger.debug(f"TradingView SPX failover error: {tve}")
+    elif "DX-Y.NYB" in symbol or "DXY" in symbol:
+        try:
+            async with httpx.AsyncClient(timeout=4.0) as tv_client:
+                tv_p = {
+                    "symbols": {"tickers": ["TVC:DXY", "INDEX:DXY", "CAPITALCOM:DXY"]},
+                    "columns": ["close", "change", "change_abs", "high", "low", "open"]
+                }
+                tv_res = await tv_client.post("https://scanner.tradingview.com/cfd/scan", json=tv_p)
+                if tv_res.status_code == 200:
+                    tv_d = tv_res.json().get("data", [])
+                    if tv_d and len(tv_d[0].get("d", [])) >= 3:
+                        vals = tv_d[0]["d"]
+                        tv_px = float(vals[0]) if vals[0] else 0.0
+                        if tv_px > 0:
+                            tv_chg_val = float(vals[2] or 0.0)
+                            tv_quote = {
+                                "price": round(tv_px, 2),
+                                "change_pct": round(float(vals[1] or 0.0), 2),
+                                "change_value": round(tv_chg_val, 2),
+                                "previous_close": round(tv_px - tv_chg_val, 2),
+                                "high_24h": round(float(vals[3]), 2) if len(vals) > 3 and vals[3] else None,
+                                "low_24h": round(float(vals[4]), 2) if len(vals) > 4 and vals[4] else None,
+                                "source": "tradingview_dxy_live",
+                            }
+                            logger.info(f"Retrieved live DXY via TradingView CFD Scanner: price={tv_quote['price']}")
+                            await YahooRateLimiterAndCache.set_cached(cache_key, tv_quote, ttl_seconds=60)
+                            return tv_quote
+        except Exception as tve:
+            logger.debug(f"TradingView DXY failover error: {tve}")
+    elif "^TNX" in symbol or "US10Y" in symbol:
+        try:
+            async with httpx.AsyncClient(timeout=4.0) as tv_client:
+                tv_p = {
+                    "symbols": {"tickers": ["TVC:US10Y", "INDEX:US10Y", "FRED:DGS10"]},
+                    "columns": ["close", "change", "change_abs", "high", "low", "open"]
+                }
+                tv_res = await tv_client.post("https://scanner.tradingview.com/cfd/scan", json=tv_p)
+                if tv_res.status_code == 200:
+                    tv_d = tv_res.json().get("data", [])
+                    if tv_d and len(tv_d[0].get("d", [])) >= 3:
+                        vals = tv_d[0]["d"]
+                        tv_px = float(vals[0]) if vals[0] else 0.0
+                        if tv_px > 0:
+                            tv_chg_val = float(vals[2] or 0.0)
+                            tv_quote = {
+                                "price": round(tv_px, 2),
+                                "change_pct": round(float(vals[1] or 0.0), 2),
+                                "change_value": round(tv_chg_val, 2),
+                                "previous_close": round(tv_px - tv_chg_val, 2),
+                                "high_24h": round(float(vals[3]), 2) if len(vals) > 3 and vals[3] else None,
+                                "low_24h": round(float(vals[4]), 2) if len(vals) > 4 and vals[4] else None,
+                                "source": "tradingview_us10y_live",
+                            }
+                            logger.info(f"Retrieved live US10Y via TradingView CFD Scanner: price={tv_quote['price']}")
+                            await YahooRateLimiterAndCache.set_cached(cache_key, tv_quote, ttl_seconds=60)
+                            return tv_quote
+        except Exception as tve:
+            logger.debug(f"TradingView US10Y failover error: {tve}")
 
     # 3. Graceful fallback: Pure PostgreSQL SSOT (last authentic scraped quote from database, zero default)
-    ticker_clean = "IHSG" if "^JKSE" in symbol else "SPX" if "^GSPC" in symbol else "XAU" if "GC=F" in symbol or "XAU" in symbol else symbol
+    ticker_clean = (
+        "IHSG" if "^JKSE" in symbol or "IHSG" in symbol
+        else "SPX" if "^GSPC" in symbol or "SPX" in symbol
+        else "XAU" if "GC=F" in symbol or "XAU" in symbol
+        else "DXY" if "DX-Y.NYB" in symbol or "DXY" in symbol
+        else "US10Y" if "^TNX" in symbol or "US10Y" in symbol
+        else symbol
+    )
     try:
         async with async_session_factory() as session:
             repo = RealtimeQuoteRepository(session)
             db_q = await repo.get_by_ticker(ticker_clean)
             if db_q and db_q.price and float(db_q.price) > 0:
                 p_val = float(db_q.price)
-                return {
-                    "price": p_val,
-                    "previous_close": float(db_q.previous_close or p_val),
-                    "change_pct": float(db_q.change_pct or 0.0),
-                    "change_value": float(db_q.change_value or 0.0),
-                    "high_24h": float(db_q.high_24h) if db_q.high_24h else None,
-                    "low_24h": float(db_q.low_24h) if db_q.low_24h else None,
-                    "source": "postgresql_ssot_last_scraped",
-                }
+                # Sanity guard: reject corrupt feedback loop prices
+                if ticker_clean == "IHSG" and (p_val <= 5200.0 or p_val > 9500.0):
+                    logger.warning(f"Rejecting corrupt DB SSOT IHSG price: {p_val}")
+                elif ticker_clean == "SPX" and (p_val >= 7000.0 or p_val < 4000.0):
+                    logger.warning(f"Rejecting corrupt DB SPX price: {p_val}")
+                else:
+                    return {
+                        "price": p_val,
+                        "previous_close": float(db_q.previous_close or p_val),
+                        "change_pct": float(db_q.change_pct or 0.0),
+                        "change_value": float(db_q.change_value or 0.0),
+                        "high_24h": float(db_q.high_24h) if db_q.high_24h else None,
+                        "low_24h": float(db_q.low_24h) if db_q.low_24h else None,
+                        "source": "postgresql_ssot_last_scraped",
+                    }
     except Exception as dbe:
         logger.debug(f"DB SSOT fallback error for {symbol}: {dbe}")
+
+    # 4. Fallback: Authentic baseline historical data from macro_commodities_baseline.json
+    try:
+        import json, os
+        baseline_path = os.path.join(os.path.dirname(__file__), "..", "data", "macro_commodities_baseline.json")
+        if os.path.exists(baseline_path):
+            with open(baseline_path, "r", encoding="utf-8") as bf:
+                base_data = json.load(bf)
+                b_entry = base_data.get(ticker_clean)
+                if b_entry and b_entry.get("price"):
+                    b_px = float(b_entry["price"])
+                    b_prev = float(b_entry.get("prev_price") or b_px)
+                    return {
+                        "price": b_px,
+                        "previous_close": b_prev,
+                        "change_pct": float(b_entry.get("pct") or 0.0),
+                        "change_value": round(b_px - b_prev, 2),
+                        "high_24h": None,
+                        "low_24h": None,
+                        "source": "baseline_authentic_historical",
+                    }
+    except Exception as be:
+        logger.debug(f"Baseline fallback error for {symbol}: {be}")
 
     current_state = LIVE_PRICES_STATE.get(ticker_clean)
     if current_state and current_state.get("price", 0) > 0:

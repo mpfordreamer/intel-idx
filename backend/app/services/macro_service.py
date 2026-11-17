@@ -1135,6 +1135,26 @@ class MacroService:
                 except Exception as dbe:
                     logger.debug(f"PostgreSQL fallback quote lookup for {item['code']} error: {dbe}")
 
+            # If still missing quote (e.g. cold start / offline fallback), load authentic closing from baseline
+            if not quote or not quote.get("price") or float(quote.get("price", 0)) <= 0:
+                try:
+                    import json, os
+                    baseline_path = os.path.join(os.path.dirname(__file__), "..", "data", "macro_commodities_baseline.json")
+                    if os.path.exists(baseline_path):
+                        with open(baseline_path, "r", encoding="utf-8") as bf:
+                            base_data = json.load(bf)
+                            b_item = base_data.get(item["code"])
+                            if b_item and b_item.get("price"):
+                                p_float = float(b_item["price"])
+                                c_float = float(b_item.get("pct", 0.0))
+                                quote = {
+                                    "price": p_float,
+                                    "change_pct": c_float,
+                                    "change_value": round(p_float * (c_float / 100.0), 4),
+                                }
+                except Exception as bfe:
+                    logger.debug(f"Baseline fallback quote lookup for {item['code']} error: {bfe}")
+
             price_val = float(quote["price"]) if quote and quote.get("price") is not None else None
             chg_pct = float(quote.get("change_pct", 0.0)) if quote and quote.get("change_pct") is not None else 0.0
             chg_val = float(quote.get("change_value", 0.0)) if quote and quote.get("change_value") is not None else 0.0

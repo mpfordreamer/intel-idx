@@ -151,7 +151,12 @@
 
     const liveTick = $marketTicks[activeAsset.ticker];
     if (liveTick?.price && base.length > 0 && timeframe === '1D') {
-      base[base.length - 1] = liveTick.price;
+      const prevPoint = base.length > 1 ? base[base.length - 2] : base[0];
+      const diffPct = prevPoint > 0 ? Math.abs((liveTick.price - prevPoint) / prevPoint) * 100 : 0;
+      const isOutlier = (activeAsset.ticker === 'IHSG' || activeAsset.ticker === 'SPX') && diffPct > 6.0;
+      if (!isOutlier) {
+        base[base.length - 1] = liveTick.price;
+      }
     }
     return base;
   })();
@@ -184,11 +189,16 @@
 
     const liveTick = $marketTicks[activeAsset.ticker];
     if (liveTick?.price && base.length > 0 && timeframe === '1D') {
-      const last = { ...base[base.length - 1] };
-      last.close = liveTick.price;
-      last.high = Math.max(last.high, liveTick.price);
-      last.low = Math.min(last.low, liveTick.price);
-      base[base.length - 1] = last;
+      const prevCandle = base.length > 1 ? base[base.length - 2].close : base[0].close;
+      const diffPct = prevCandle > 0 ? Math.abs((liveTick.price - prevCandle) / prevCandle) * 100 : 0;
+      const isOutlier = (activeAsset.ticker === 'IHSG' || activeAsset.ticker === 'SPX') && diffPct > 6.0;
+      if (!isOutlier) {
+        const last = { ...base[base.length - 1] };
+        last.close = liveTick.price;
+        last.high = Math.max(last.high, liveTick.price);
+        last.low = Math.min(last.low, liveTick.price);
+        base[base.length - 1] = last;
+      }
     }
     return base;
   })();

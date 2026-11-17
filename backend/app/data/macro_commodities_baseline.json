@@ -68,5 +68,25 @@
     "price": 64700.0,
     "prev_price": 64200.0,
     "pct": 0.78
+  },
+  "DXY": {
+    "price": 104.25,
+    "prev_price": 104.15,
+    "pct": 0.10
+  },
+  "US10Y": {
+    "price": 4.42,
+    "prev_price": 4.40,
+    "pct": 0.45
+  },
+  "IHSG": {
+    "price": 5489.66,
+    "prev_price": 5480.00,
+    "pct": 0.18
+  },
+  "SPX": {
+    "price": 5865.20,
+    "prev_price": 5840.50,
+    "pct": 0.42
   }
 }

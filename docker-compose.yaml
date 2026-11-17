@@ -1,0 +1,122 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: idx_intel_postgres
+    restart: unless-stopped
+    env_file:
+      - .dockerenv
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-idx_intel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-Parawangsa02.}
+      POSTGRES_DB: ${POSTGRES_DB:-idx_intel_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U idx_intel -d idx_intel_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: idx_intel_redis
+    restart: unless-stopped
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  waha:
+    image: devlikeapro/waha:latest
+    container_name: idx_intel_waha
+    restart: unless-stopped
+    environment:
+      WAHA_LOG_LEVEL: info
+      WAHA_SESSION_ID: Ternak-Automation
+    ports:
+      - "3002:3000"
+    volumes:
+      - waha_data:/app/.media
+      - waha_sessions:/app/.sessions
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - .dockerenv
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: idx_intel_backend:latest
+    container_name: idx_intel_backend
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: production
+      DEBUG: "False"
+      REDIS_URL: redis://redis:6379/0
+      HERMES_GATEWAY_URL: ${HERMES_GATEWAY_URL:-http://host.docker.internal:8642}
+      DEFAULT_ANALYSIS_ENGINE: ${DEFAULT_ANALYSIS_ENGINE:-hermes}
+      WAHA_SESSION_ID: Ternak-Automation
+      WAHA_BASE_URL: ${WAHA_BASE_URL:-http://waha:3000}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      HERMES_BASE_URL: ${HERMES_BASE_URL:-http://host.docker.internal:8642/v1}
+      HERMES_CHAT_ENDPOINT: ${HERMES_CHAT_ENDPOINT:-http://host.docker.internal:8642/v1/chat/completions}
+      HERMES_API_KEY: ${HERMES_API_KEY:-hermes-secret-api-key-2026}
+      HERMES_MODEL: ${HERMES_MODEL:-hermes}
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - .dockerenv
+    ports:
+      - "8045:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+      - ./frontend:/frontend:ro
+    stop_grace_period: 3s
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: idx_intel_qdrant
+    restart: unless-stopped
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  nginx:
+    image: nginx:alpine
+    container_name: idx_intel_nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./frontend/out:/usr/share/nginx/html:ro
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  redis_data:
+  waha_data:
+  waha_sessions:
+  qdrant_data:
