@@ -58,7 +58,7 @@ async def get_macro_overview(
     try:
         return await macro_service.get_overview(session=session)
     except Exception as e:
-        logger.error(f"Error generating macro overview: {e}")
+        logger.error(f"[ROUTER_ERROR] Error generating macro overview: {e}", endpoint="/overview", error=str(e), exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to generate macro overview: {str(e)}",
@@ -82,7 +82,7 @@ async def get_realtime_barometer():
         data = await unified_svc.get_barometer_quotes()
         return {"status": "success", "barometer": data}
     except Exception as e:
-        logger.error(f"Error fetching real-time barometer: {e}")
+        logger.error(f"[ROUTER_ERROR] Error fetching real-time barometer: {e}", endpoint="/barometer", error=str(e), exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to fetch real-time barometer: {str(e)}",
@@ -105,7 +105,7 @@ async def get_commodities_charts(
     try:
         return await macro_service.get_commodities_charts(timeframe=timeframe)
     except Exception as e:
-        logger.error(f"Error fetching commodities charts: {e}")
+        logger.error(f"[ROUTER_ERROR] Error fetching commodities charts: {e}", endpoint="/commodities/charts", timeframe=timeframe, error=str(e), exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to fetch commodities charts: {str(e)}",
@@ -129,7 +129,7 @@ async def get_multi_timeframe_chart(
     try:
         return await MarketDataService.get_chart_data(ticker=ticker, timeframe=timeframe)
     except Exception as e:
-        logger.error(f"Error fetching chart data for {ticker}: {e}")
+        logger.error(f"[ROUTER_ERROR] Error fetching chart data for {ticker}: {e}", endpoint=f"/charts/{ticker}", ticker=ticker, timeframe=timeframe, error=str(e), exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to fetch chart data: {str(e)}",

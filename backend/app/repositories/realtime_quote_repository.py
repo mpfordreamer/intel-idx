@@ -50,7 +50,7 @@ async def run_startup_migrations(session: AsyncSession) -> None:
         await session.commit()
         logger.info("DDL migration & baseline healing applied: realtime_market_quotes healthy.")
     except Exception as exc:
-        logger.warning(f"DDL migration or baseline heal skipped: {exc}")
+        logger.error(f"[DB_ERROR] Startup migration or baseline heal failed: {exc}", error=str(exc), exc_info=True)
 
 
 class RealtimeQuoteRepository(BaseRepository[RealtimeMarketQuote]):
@@ -71,9 +71,13 @@ class RealtimeQuoteRepository(BaseRepository[RealtimeMarketQuote]):
 
     async def get_by_ticker(self, ticker: str) -> Optional[RealtimeMarketQuote]:
         """Fetch a single quote by its ticker symbol."""
-        stmt = select(RealtimeMarketQuote).where(RealtimeMarketQuote.ticker == ticker.upper())
-        result = await self.session.execute(stmt)
-        return result.scalars().first()
+        try:
+            stmt = select(RealtimeMarketQuote).where(RealtimeMarketQuote.ticker == ticker.upper())
+            result = await self.session.execute(stmt)
+            return result.scalars().first()
+        except Exception as e:
+            logger.error(f"[DB_ERROR] Failed to query quote for ticker {ticker}: {e}", ticker=ticker, error=str(e), exc_info=True)
+            return None
 
     async def upsert_quote(self, quote_dict: dict[str, Any]) -> RealtimeMarketQuote:
         """

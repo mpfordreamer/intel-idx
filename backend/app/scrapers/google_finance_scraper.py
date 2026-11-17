@@ -162,7 +162,19 @@ class GoogleFinanceScraper:
                             }
                             logger.info(f"Retrieved live {ticker_or_symbol} from Google Finance ({target}): price={price} ({chg_pct}%)")
                             return quote
+                    else:
+                        logger.warning(
+                            f"[SCRAPER_WARNING] Google Finance returned unexpected HTTP status for {target}",
+                            target=target,
+                            status_code=resp.status_code,
+                        )
             except Exception as e:
-                logger.debug(f"Google Finance fetch attempt failed for {target}: {e}")
+                logger.error(
+                    f"[SCRAPER_ERROR] Google Finance fetch exception for {target}",
+                    target=target,
+                    ticker=ticker_or_symbol,
+                    error=str(e),
+                    exc_info=True,
+                )
 
         return None

@@ -789,7 +789,7 @@ class RealtimeMarketSyncService:
                 f"DXY={macro_quotes.get('DXY', {}).get('price')}, US10Y={macro_quotes.get('US10Y', {}).get('price')}"
             )
         except Exception as e:
-            logger.warning(f"Error fetching live external quotes during sync: {e}")
+            logger.error(f"[SYNC_ERROR] External macro quotes fetch failed during sync cycle: {e}", error=str(e), exc_info=True)
 
         quotes_to_upsert: List[Dict[str, Any]] = []
 
@@ -897,12 +897,12 @@ class RealtimeMarketSyncService:
                     barometer_items = [q for q in quotes_to_upsert if q["ticker"] in ("IHSG", "SPX", "BTC", "XAU")]
                     await redis.setex("cache:realtime_barometer", 120, json.dumps(barometer_items))
             except Exception as re:
-                logger.debug(f"Redis cache sync error: {re}")
+                logger.warning(f"[CACHE_WARNING] Redis barometer cache update failed: {re}", error=str(re))
 
             return len(quotes_to_upsert)
 
         except Exception as e:
-            logger.error(f"Failed to persist realtime market quotes to PostgreSQL: {e}")
+            logger.error(f"[DB_ERROR] Failed to persist realtime market quotes to PostgreSQL: {e}", error=str(e), count=len(quotes_to_upsert), exc_info=True)
             raise
 
     async def execute_daily_rollover(self) -> Dict[str, Any]:

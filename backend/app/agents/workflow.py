@@ -85,11 +85,21 @@ async def run_intelligence_pipeline(document: ScrapedRawDocument) -> AgentState:
         "notified_subscribers_count": 0,
     }
     logger.info("Starting intelligence pipeline", ticker=document.ticker, title=document.title)
-    final_state = await app.ainvoke(initial_state)
-    logger.info(
-        "Intelligence pipeline finished",
-        ticker=document.ticker,
-        category=final_state.get("category", "N/A"),
-        recommendation=final_state.get("recommendation_class", "N/A"),
-    )
-    return final_state
+    try:
+        final_state = await app.ainvoke(initial_state)
+        logger.info(
+            "Intelligence pipeline finished",
+            ticker=document.ticker,
+            category=final_state.get("category", "N/A"),
+            recommendation=final_state.get("recommendation_class", "N/A"),
+        )
+        return final_state
+    except Exception as exc:
+        logger.error(
+            f"[AI_MODEL_ERROR] Intelligence pipeline failed during execution for {document.ticker}",
+            ticker=document.ticker,
+            title=document.title,
+            error=str(exc),
+            exc_info=True,
+        )
+        raise exc

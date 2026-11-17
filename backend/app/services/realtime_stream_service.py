@@ -421,7 +421,7 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
                             await YahooRateLimiterAndCache.set_cached(cache_key, tv_quote, ttl_seconds=60)
                             return tv_quote
         except Exception as tve:
-            logger.debug(f"TradingView IHSG failover error: {tve}")
+            logger.warning(f"[FAILOVER_WARNING] TradingView IHSG scanner failed for {symbol}: {tve}", symbol=symbol, error=str(tve))
     elif "^GSPC" in symbol or "SPX" in symbol:
         try:
             async with httpx.AsyncClient(timeout=4.0) as tv_client:
@@ -450,7 +450,7 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
                             await YahooRateLimiterAndCache.set_cached(cache_key, tv_quote, ttl_seconds=60)
                             return tv_quote
         except Exception as tve:
-            logger.debug(f"TradingView SPX failover error: {tve}")
+            logger.warning(f"[FAILOVER_WARNING] TradingView SPX scanner failed for {symbol}: {tve}", symbol=symbol, error=str(tve))
     elif "DX-Y.NYB" in symbol or "DXY" in symbol:
         try:
             async with httpx.AsyncClient(timeout=4.0) as tv_client:
@@ -479,7 +479,7 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
                             await YahooRateLimiterAndCache.set_cached(cache_key, tv_quote, ttl_seconds=60)
                             return tv_quote
         except Exception as tve:
-            logger.debug(f"TradingView DXY failover error: {tve}")
+            logger.warning(f"[FAILOVER_WARNING] TradingView DXY scanner failed for {symbol}: {tve}", symbol=symbol, error=str(tve))
     elif "^TNX" in symbol or "US10Y" in symbol:
         try:
             async with httpx.AsyncClient(timeout=4.0) as tv_client:
@@ -508,7 +508,14 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
                             await YahooRateLimiterAndCache.set_cached(cache_key, tv_quote, ttl_seconds=60)
                             return tv_quote
         except Exception as tve:
-            logger.debug(f"TradingView US10Y failover error: {tve}")
+            logger.warning(f"[FAILOVER_WARNING] TradingView US10Y scanner failed for {symbol}: {tve}", symbol=symbol, error=str(tve))
+
+    # 3. Resilient Failover Tier 2: Stooq Public API (kebal blokir IP datacenter)
+    stooq_quote = await fetch_stooq_macro_quote(symbol)
+    if stooq_quote and stooq_quote.get("price"):
+        logger.info(f"Retrieved quote for {symbol} via resilient Stooq failover: price={stooq_quote['price']}")
+        await YahooRateLimiterAndCache.set_cached(cache_key, stooq_quote, ttl_seconds=60)
+        return stooq_quote
 
     # 3. Resilient Failover Tier 2: Stooq Public API (kebal blokir IP datacenter)
     stooq_quote = await fetch_stooq_macro_quote(symbol)

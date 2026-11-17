@@ -186,7 +186,28 @@ def create_app() -> FastAPI:
         path = request.url.path
         method = request.method
 
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
+            logger.error(
+                f"[SERVER_ERROR] Unhandled server exception on {method} {path}: {exc}",
+                method=method,
+                path=path,
+                ip=client_ip,
+                duration=f"{duration_ms}ms",
+                error=str(exc),
+                exc_info=True,
+            )
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "status": "error",
+                    "detail": "Internal Server Error. Exception captured in structured logs.",
+                    "path": path,
+                },
+            )
+
         duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
 
         # Ignore static asset files to prevent noise
