@@ -143,7 +143,7 @@
           class="p-5 rounded-xl border border-white/10 bg-[#0A0A0A] hover:border-emerald-500/50 hover:bg-slate-900/60 transition-all group flex flex-col justify-between"
         >
           <div>
-            <span class="text-xs text-emerald-400 font-semibold">Mindset Investor</span>
+            <span class="text-xs text-emerald-400 font-semibold">{$t("articles.1.badge")}</span>
             <h4 class="font-outfit font-bold text-white text-lg group-hover:text-emerald-400 transition-colors mt-1">
               {$t("articles.1.title")}
             </h4>
@@ -152,7 +152,7 @@
             </p>
           </div>
           <span class="text-xs font-semibold text-emerald-400 flex items-center gap-1 mt-4">
-            Baca Panduan <ArrowUpRight size={14} />
+            {$t("articles.read_more")} <ArrowUpRight size={14} />
           </span>
         </a>
 
@@ -161,7 +161,7 @@
           class="p-5 rounded-xl border border-white/10 bg-[#0A0A0A] hover:border-emerald-500/50 hover:bg-slate-900/60 transition-all group flex flex-col justify-between"
         >
           <div>
-            <span class="text-xs text-emerald-400 font-semibold">Analisis Fundamental</span>
+            <span class="text-xs text-emerald-400 font-semibold">{$t("articles.2.badge")}</span>
             <h4 class="font-outfit font-bold text-white text-lg group-hover:text-emerald-400 transition-colors mt-1">
               {$t("articles.2.title")}
             </h4>
@@ -170,23 +170,22 @@
             </p>
           </div>
           <span class="text-xs font-semibold text-emerald-400 flex items-center gap-1 mt-4">
-            Baca Panduan <ArrowUpRight size={14} />
+            {$t("articles.read_more")} <ArrowUpRight size={14} />
           </span>
         </a>
       </div>
     </div>
 
-    <!-- CTA Card -->
     <div class="mt-12 glass-card p-8 text-center border-emerald-500/30">
       <h3 class="font-outfit font-extrabold text-xl sm:text-2xl text-white mb-2">
-        Mulai Terima Notifikasi Intelijen Sekarang
+        {$t("articles.cta.notif_title")}
       </h3>
       <p class="text-slate-300 text-sm max-w-lg mx-auto mb-6">
-        Akses gratis ke notifikasi keterbukaan informasi BEI dan pergerakan Smart Money langsung di ponsel Anda.
+        {$t("articles.cta.notif_desc")}
       </p>
       <a href="/connect" class="btn-patriot inline-flex items-center gap-2">
         <WhatsappLogo size={20} weight="fill" />
-        <span>Daftar WhatsApp Gratis</span>
+        <span>{$t("articles.cta.notif_btn")}</span>
       </a>
     </div>
   </main>

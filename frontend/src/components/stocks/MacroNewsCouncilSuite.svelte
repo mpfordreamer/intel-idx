@@ -590,13 +590,13 @@
             </div>
             {#if autoVerdict.tradingAction}
               <div class="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-500/15 border border-purple-500/30 text-purple-300 text-xs font-bold font-mono">
-                <span>⚡ Aksi Berita Trading : {autoVerdict.tradingAction}</span>
+                <span>{$language === 'en' ? 'Market Action :' : 'Aksi Pasar :'} {autoVerdict.tradingAction}</span>
               </div>
             {/if}
             <p class="text-[11px] text-slate-300 mt-2 leading-relaxed">
               {autoVerdict.tradingActionDesc || ($language === 'en'
-                ? "Official council ruling calculated from global money supply velocity and institutional ETF flows."
-                : "Klasifikasi resmi dewan analis berdasarkan kalkulasi likuiditas uang beredar dunia dan arus ETF.")}
+                ? "Market liquidity analysis and volatility estimation based on institutional fund flows."
+                : "Analisis likuiditas pasar dan estimasi volatilitas berbasis pergerakan dana institusi.")}
             </p>
           </div>
         </div>
@@ -619,7 +619,7 @@
             {autoVerdict.tacticalPlaybook}
           </div>
           <p class="text-[10px] text-purple-400 mt-2 font-mono">
-            {$language === 'en' ? "Liquidity order block confirmed valid." : "Order block likuiditas terkonfirmasi valid."}
+            {$language === 'en' ? "Price liquidity zone confirmed active." : "Zona likuiditas harga terkonfirmasi aktif."}
           </p>
         </div>
       </div>
@@ -842,10 +842,10 @@
           <Sparkle size={20} class="text-purple-400 animate-pulse" />
           <div>
             <h3 class="font-outfit font-bold text-base md:text-lg text-white">
-              {$language === 'en' ? "AI Expert Consensus Synthesis & Summary" : "Ringkasan Sintesis Konsensus Pakar AI"}
+              {$language === 'en' ? "Multi-Asset Market Synthesis" : "Ringkasan Sintesis Multi-Aset"}
             </h3>
             <p class="text-xs text-slate-400 mt-0.5">
-              {$language === 'en' ? "Multi-desk institutional viewpoint distillation and news execution playbook" : "Distilasi pandangan institusional lintas meja analis dan panduan eksekusi berita"}
+              {$language === 'en' ? "Institutional desk analysis across global commodities and currency benchmarks" : "Analisis meja institusional pada komoditas acuan dan pasar valuta global"}
             </p>
           </div>
         </div>

@@ -129,10 +129,10 @@ export const translations: Record<Language, Record<string, string>> = {
       "Dibangun oleh praktisi pasar modal dan AI engineer yang memahami seluk-beluk keterbukaan informasi bursa. Sistem ini dirancang untuk bekerja secara otomatis, terstruktur, dan akurat tanpa rekayasa data.",
 
     // Warren Buffett Quote Section
-    "quote.warren.badge": "WARREN BUFFETT MINDSET",
-    "quote.warren.quote_pre": "Hal yang penting adalah mengetahui apa yang Anda ketahui dan mengetahui apa yang tidak Anda ketahui.",
-    "quote.warren.quote_highlight": "Jangan berinvestasi pada sesuatu yang tidak Anda pahami.",
-    "quote.warren.author": "— Warren Buffett",
+    "quote.warren.badge": "WARREN BUFFETT",
+    "quote.warren.quote_pre": "Ketahui apa yang Anda pahami, dan ketahui apa yang tidak Anda ketahui.",
+    "quote.warren.quote_highlight": "Jangan berinvestasi pada sesuatu yang tidak Anda mengerti.",
+    "quote.warren.author": "- Warren Buffett",
 
     // Articles & Guides Section
     "articles.badge": "Artikel & Panduan",
@@ -142,6 +142,15 @@ export const translations: Record<Language, Record<string, string>> = {
     "articles.read_more": "Selengkapnya",
     "articles.back_home": "Kembali ke Beranda",
     "articles.other_guides": "Artikel & Panduan Lainnya",
+    "articles.cta.community_title": "Bergabung dengan Komunitas Diskusi",
+    "articles.cta.community_desc": "Pantau aksi korporasi BEI dan dapatkan notifikasi intelijen pasar langsung ke WhatsApp Anda.",
+    "articles.cta.community_btn": "Gabung WhatsApp Gratis",
+    "articles.cta.grid_title": "Pantau Kinerja Saham Pilihan Anda",
+    "articles.cta.grid_desc": "Gunakan Market Intelligence Grid untuk memantau data valuasi, P/E, PBV, ROE, dan pergerakan harga real-time.",
+    "articles.cta.grid_btn": "Buka Market Intelligence Grid",
+    "articles.cta.notif_title": "Mulai Terima Notifikasi Intelijen Sekarang",
+    "articles.cta.notif_desc": "Akses gratis ke notifikasi keterbukaan informasi BEI dan pergerakan Smart Money langsung di ponsel Anda.",
+    "articles.cta.notif_btn": "Daftar WhatsApp Gratis",
     
     // 3 Articles
     "articles.1.badge": "Investor Mindset",
@@ -554,10 +563,10 @@ export const translations: Record<Language, Record<string, string>> = {
       "Built by capital market practitioners and AI engineers who understand the ins and outs of exchange disclosures. The system is designed to work automatically, structured, and accurately without data manipulation.",
 
     // Warren Buffett Quote Section
-    "quote.warren.badge": "WARREN BUFFETT MINDSET",
-    "quote.warren.quote_pre": "The important thing is to know what you know and know what you don't know.",
+    "quote.warren.badge": "WARREN BUFFETT",
+    "quote.warren.quote_pre": "Know what you know, and know what you don't know.",
     "quote.warren.quote_highlight": "Don't invest in something you don't understand.",
-    "quote.warren.author": "— Warren Buffett",
+    "quote.warren.author": "- Warren Buffett",
 
     // Articles & Guides Section
     "articles.badge": "Articles & Guides",
@@ -567,6 +576,15 @@ export const translations: Record<Language, Record<string, string>> = {
     "articles.read_more": "Read More",
     "articles.back_home": "Back to Home",
     "articles.other_guides": "Other Articles & Guides",
+    "articles.cta.community_title": "Join Our Investment Community",
+    "articles.cta.community_desc": "Monitor IDX corporate actions and receive real-time market intelligence on your WhatsApp.",
+    "articles.cta.community_btn": "Join Free WhatsApp Group",
+    "articles.cta.grid_title": "Track Your Watchlist Stocks",
+    "articles.cta.grid_desc": "Use Market Intelligence Grid to monitor valuation metrics, P/E, PBV, ROE, and live price movements.",
+    "articles.cta.grid_btn": "Open Market Intelligence Grid",
+    "articles.cta.notif_title": "Start Receiving Intelligence Alerts Today",
+    "articles.cta.notif_desc": "Free access to IDX disclosure notifications and Smart Money movements delivered straight to your phone.",
+    "articles.cta.notif_btn": "Get Free WhatsApp Alerts",
     
     // 3 Articles
     "articles.1.badge": "Investor Mindset",

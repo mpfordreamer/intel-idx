@@ -64,9 +64,9 @@
       <!-- Quote Callout -->
       <div class="bg-black/50 border-l-4 border-emerald-400 p-6 rounded-r-xl">
         <p class="text-lg sm:text-xl font-medium text-white italic">
-          "The important thing is to know what you know and know what you don't know. Don't invest in something you don't understand."
+          "{$t("quote.warren.quote_pre")} {$t("quote.warren.quote_highlight")}"
         </p>
-        <p class="text-sm text-slate-400 mt-2">— Warren Buffett</p>
+        <p class="text-sm text-slate-400 mt-2">{$t("quote.warren.author")}</p>
       </div>
 
       <section class="space-y-4">
@@ -151,7 +151,7 @@
             </p>
           </div>
           <span class="text-xs font-semibold text-emerald-400 flex items-center gap-1 mt-4">
-            Baca Panduan <ArrowUpRight size={14} />
+            {$t("articles.read_more")} <ArrowUpRight size={14} />
           </span>
         </a>
 
@@ -160,7 +160,7 @@
           class="p-5 rounded-xl border border-white/10 bg-[#0A0A0A] hover:border-emerald-500/50 hover:bg-slate-900/60 transition-all group flex flex-col justify-between"
         >
           <div>
-            <span class="text-xs text-emerald-400 font-semibold">Sistem Intelijen</span>
+            <span class="text-xs text-emerald-400 font-semibold">{$t("articles.3.badge")}</span>
             <h4 class="font-outfit font-bold text-white text-lg group-hover:text-emerald-400 transition-colors mt-1">
               {$t("articles.3.title")}
             </h4>
@@ -169,23 +169,22 @@
             </p>
           </div>
           <span class="text-xs font-semibold text-emerald-400 flex items-center gap-1 mt-4">
-            Baca Panduan <ArrowUpRight size={14} />
+            {$t("articles.read_more")} <ArrowUpRight size={14} />
           </span>
         </a>
       </div>
     </div>
 
-    <!-- CTA Card -->
     <div class="mt-12 glass-card p-8 text-center border-emerald-500/30">
       <h3 class="font-outfit font-bold text-xl sm:text-2xl text-white mb-2">
-        Bergabung dengan Komunitas Diskusi
+        {$t("articles.cta.community_title")}
       </h3>
       <p class="text-slate-300 text-sm max-w-lg mx-auto mb-6">
-        Pantau aksi korporasi BEI dan dapatkan notifikasi intelijen pasar langsung ke WhatsApp Anda.
+        {$t("articles.cta.community_desc")}
       </p>
       <a href="/connect" class="btn-patriot inline-flex items-center gap-2">
         <WhatsappLogo size={20} weight="fill" />
-        <span>Gabung WhatsApp Gratis</span>
+        <span>{$t("articles.cta.community_btn")}</span>
       </a>
     </div>
   </main>
