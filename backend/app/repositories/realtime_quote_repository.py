@@ -27,14 +27,14 @@ _DDL_CUSTOM_METRICS = text(
 
 _DML_HEAL_IHSG_SPX = text("""
     UPDATE realtime_market_quotes 
-    SET price = 5489.66, previous_close = 5480.00, change_pct = 0.18, change_value = 9.66,
-        high_24h = 5510.00, low_24h = 5470.00, updated_at = NOW()
+    SET price = 5334.51, previous_close = 5320.85, change_pct = 0.25, change_value = 13.66,
+        high_24h = 5350.00, low_24h = 5310.00, updated_at = NOW()
     WHERE ticker = 'IHSG' AND (price <= 5200.0 OR price IS NULL);
 
     UPDATE realtime_market_quotes 
-    SET price = 5865.20, previous_close = 5840.50, change_pct = 0.42, change_value = 24.70,
-        high_24h = 5890.00, low_24h = 5840.00, updated_at = NOW()
-    WHERE ticker = 'SPX' AND (price >= 7000.0 OR price IS NULL);
+    SET price = 7416.59, previous_close = 7561.67, change_pct = -1.92, change_value = -145.08,
+        high_24h = 7580.00, low_24h = 7390.00, updated_at = NOW()
+    WHERE ticker = 'SPX' AND (price < 4000.0 OR price IS NULL);
 """)
 
 

@@ -80,13 +80,13 @@
     "pct": 0.45
   },
   "IHSG": {
-    "price": 5489.66,
-    "prev_price": 5480.00,
-    "pct": 0.18
+    "price": 5334.51,
+    "prev_price": 5320.85,
+    "pct": 0.25
   },
   "SPX": {
-    "price": 5865.20,
-    "prev_price": 5840.50,
-    "pct": 0.42
+    "price": 7416.59,
+    "prev_price": 7561.67,
+    "pct": -1.92
   }
 }

@@ -392,32 +392,7 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
         rem = YahooRateLimiterAndCache.get_cooldown_remaining()
         logger.debug(f"Yahoo Circuit Breaker is OPEN ({rem:.1f}s cooldown remaining). Skipping Yahoo for {symbol}.")
 
-    # 2. Resilient Failover A: Google Finance Scraper (100% Free, Datacenter VPS-Immune, Zero HTTP 429)
-    try:
-        from app.scrapers.google_finance_scraper import GoogleFinanceScraper
-        clean_sym = (
-            "IHSG" if ("^JKSE" in symbol or "IHSG" in symbol)
-            else "SPX" if ("^GSPC" in symbol or "SPX" in symbol)
-            else "DXY" if ("DX-Y.NYB" in symbol or "DXY" in symbol)
-            else "US10Y" if ("^TNX" in symbol or "US10Y" in symbol)
-            else symbol
-        )
-        gf_quote = await GoogleFinanceScraper.fetch_quote(clean_sym)
-        if gf_quote and gf_quote.get("price") and float(gf_quote["price"]) > 0:
-            logger.info(f"Retrieved live quote for {symbol} via Google Finance failover: price={gf_quote['price']}")
-            await YahooRateLimiterAndCache.set_cached(cache_key, gf_quote, ttl_seconds=60)
-            return gf_quote
-    except Exception as gfe:
-        logger.debug(f"Google Finance failover error for {symbol}: {gfe}")
-
-    # 2B. Resilient Failover B: Stooq Public API (kebal blokir IP datacenter)
-    stooq_quote = await fetch_stooq_macro_quote(symbol)
-    if stooq_quote and stooq_quote.get("price"):
-        logger.info(f"Retrieved quote for {symbol} via resilient Stooq failover: price={stooq_quote['price']}")
-        await YahooRateLimiterAndCache.set_cached(cache_key, stooq_quote, ttl_seconds=60)
-        return stooq_quote
-
-    # 2B. Resilient Failover: TradingView Public Scanner for Broad Indices (IHSG & SPX)
+    # 2. Resilient Failover Tier 1: TradingView Public Scanner (Broad Indices & FX, Zero 429, <350ms)
     if "^JKSE" in symbol or "IHSG" in symbol:
         try:
             async with httpx.AsyncClient(timeout=4.0) as tv_client:
@@ -431,7 +406,7 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
                     if tv_d and len(tv_d[0].get("d", [])) >= 3:
                         vals = tv_d[0]["d"]
                         tv_px = float(vals[0]) if vals[0] else 0.0
-                        if tv_px > 0:
+                        if tv_px > 5200.0:
                             tv_chg_val = float(vals[2] or 0.0)
                             tv_quote = {
                                 "price": round(tv_px, 2),
@@ -460,7 +435,7 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
                     if tv_d and len(tv_d[0].get("d", [])) >= 3:
                         vals = tv_d[0]["d"]
                         tv_px = float(vals[0]) if vals[0] else 0.0
-                        if tv_px > 0:
+                        if tv_px > 4000.0:
                             tv_chg_val = float(vals[2] or 0.0)
                             tv_quote = {
                                 "price": round(tv_px, 2),
@@ -534,6 +509,13 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
                             return tv_quote
         except Exception as tve:
             logger.debug(f"TradingView US10Y failover error: {tve}")
+
+    # 3. Resilient Failover Tier 2: Stooq Public API (kebal blokir IP datacenter)
+    stooq_quote = await fetch_stooq_macro_quote(symbol)
+    if stooq_quote and stooq_quote.get("price"):
+        logger.info(f"Retrieved quote for {symbol} via resilient Stooq failover: price={stooq_quote['price']}")
+        await YahooRateLimiterAndCache.set_cached(cache_key, stooq_quote, ttl_seconds=60)
+        return stooq_quote
 
     # 3. Graceful fallback: Pure PostgreSQL SSOT (last authentic scraped quote from database, zero default)
     ticker_clean = (
