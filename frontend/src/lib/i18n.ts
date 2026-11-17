@@ -130,33 +130,31 @@ export const translations: Record<Language, Record<string, string>> = {
 
     // Warren Buffett Quote Section
     "quote.warren.badge": "WARREN BUFFETT MINDSET",
-    "quote.warren.quote_pre": "The important thing is to know what you know and know what you don't know.",
-    "quote.warren.quote_highlight": "Don't invest in something you don't understand.",
-    "quote.warren.quote_id": "(Hal yang penting adalah mengetahui apa yang Anda ketahui dan mengetahui apa yang tidak Anda ketahui. Jangan berinvestasi pada sesuatu yang tidak Anda pahami.)",
+    "quote.warren.quote_pre": "Hal yang penting adalah mengetahui apa yang Anda ketahui dan mengetahui apa yang tidak Anda ketahui.",
+    "quote.warren.quote_highlight": "Jangan berinvestasi pada sesuatu yang tidak Anda pahami.",
     "quote.warren.author": "— Warren Buffett",
 
     // Articles & Guides Section
     "articles.badge": "Artikel & Panduan",
     "articles.title": "Artikel & Panduan Eksklusif",
-    "articles.subtitle": "Edukasi esensial seputar mindset investasi, bedah fundamental, dan pemanfaatan intelijen pasar modal.",
+    "articles.brand_title": "IDX-Intel AI",
+    "articles.subtitle": "Edukasi esensial seputar mindset investor, analisis fundamental, dan sistem intelijen pasar modal.",
     "articles.read_more": "Selengkapnya",
     "articles.back_home": "Kembali ke Beranda",
-    "articles.page_badge": "Edukasi & Riset Saham",
-    "articles.page_title": "Panduan Cerdas & Mindset Investasi Saham",
-    "articles.page_subtitle": "Kumpulan wawasan mendalam seputar psikologi investor, pembacaan laporan keuangan praktis, dan teknologi intelijen pasar untuk investor ritel cerdas.",
+    "articles.other_guides": "Artikel & Panduan Lainnya",
     
     // 3 Articles
     "articles.1.badge": "Investor Mindset",
-    "articles.1.title": "Mengenal Batas Kemampuan (Circle of Competence) & Ketenangan Menghadapi Volatilitas",
-    "articles.1.desc": "Pelajari cara mengendalikan emosi saat bursa terkoreksi, menghindari jebakan FOMO, dan rahasia mengapa kesabaran investor jangka panjang selalu mengalahkan trading impulsif.",
+    "articles.1.title": "Warren Buffett Mindset",
+    "articles.1.desc": "Mengenal batas kemampuan (Circle of Competence), analogi kartu 20 pukulan, dan mengapa kesabaran investor jangka panjang mengalahkan spekulasi impulsif.",
     
     "articles.2.badge": "Stock Fundamental",
-    "articles.2.title": "Menemukan Perusahaan Hebat: Cara Sederhana Membaca Laba Bersih, Arus Kas & Moat",
-    "articles.2.desc": "Panduan praktis membedakan laba akuntansi semu vs Free Cash Flow riil, mengukur rasio utang sehat (DER), dan menyaring saham yang memiliki keunggulan kompetitif bertahan lama.",
+    "articles.2.title": "Stock Fundamental",
+    "articles.2.desc": "Cara membedakan laba akuntansi semu vs Free Cash Flow riil, menguji rasio utang sehat (DER), dan mengenali Economic Moat pada bisnis hebat.",
     
-    "articles.3.badge": "Intel IDX AI",
-    "articles.3.title": "Mendeteksi Jejak Smart Money & Akumulasi Konglomerat BEI Secara Otomatis",
-    "articles.3.desc": "Manfaatkan kecerdasan buatan untuk membaca ribuan halaman keterbukaan informasi bursa, crossing negosiasi jumbo, dan sinyal backdoor listing langsung ke WhatsApp Anda.",
+    "articles.3.badge": "IDX-Intel AI",
+    "articles.3.title": "Apa Itu IDX-Intel AI & Manfaatnya",
+    "articles.3.desc": "Tujuan sistem, automasi pemindaian keterbukaan bursa 24/7, pelacakan crossing negosiasi jumbo & konglomerat, serta ringkasan instan ke WhatsApp.",
 
     // Pricing Section
     "price.title": "Daftar & Gabung Sekarang",
@@ -559,31 +557,29 @@ export const translations: Record<Language, Record<string, string>> = {
     "quote.warren.badge": "WARREN BUFFETT MINDSET",
     "quote.warren.quote_pre": "The important thing is to know what you know and know what you don't know.",
     "quote.warren.quote_highlight": "Don't invest in something you don't understand.",
-    "quote.warren.quote_id": "(The important thing is to know what you know and know what you don't know. Don't invest in something you don't understand.)",
     "quote.warren.author": "— Warren Buffett",
 
     // Articles & Guides Section
     "articles.badge": "Articles & Guides",
     "articles.title": "Exclusive Articles & Guides",
-    "articles.subtitle": "Essential education on investment mindset, fundamental analysis, and market intelligence.",
+    "articles.brand_title": "IDX-Intel AI",
+    "articles.subtitle": "Essential education on investment mindset, fundamental analysis, and market intelligence systems.",
     "articles.read_more": "Read More",
     "articles.back_home": "Back to Home",
-    "articles.page_badge": "Stock Education & Research",
-    "articles.page_title": "Smart Guides & Investment Mindset",
-    "articles.page_subtitle": "In-depth insights into investor psychology, practical financial statement reading, and market intelligence technology.",
+    "articles.other_guides": "Other Articles & Guides",
     
     // 3 Articles
     "articles.1.badge": "Investor Mindset",
-    "articles.1.title": "Knowing Your Circle of Competence & Staying Calm During Market Volatility",
-    "articles.1.desc": "Learn how to master emotions during downturns, avoid FOMO traps, and why long-term patience consistently outperforms impulsive trading.",
+    "articles.1.title": "Warren Buffett Mindset",
+    "articles.1.desc": "Understanding your Circle of Competence, the 20-slot punch card framework, and why long-term patience consistently beats impulsive speculation.",
     
     "articles.2.badge": "Stock Fundamental",
-    "articles.2.title": "Finding Great Companies: A Simple Guide to Net Profit, Cash Flow & Moats",
-    "articles.2.desc": "Practical guide to separating accounting profits from real Free Cash Flow, evaluating safe leverage (DER), and screening durable economic moats.",
+    "articles.2.title": "Stock Fundamental",
+    "articles.2.desc": "How to separate accounting profits from real Free Cash Flow, evaluate debt leverage (DER), and screen durable Economic Moats in quality businesses.",
     
-    "articles.3.badge": "Intel IDX AI",
-    "articles.3.title": "Automatically Detecting Smart Money & Indonesian Conglomerate Moves",
-    "articles.3.desc": "Leverage AI to scan thousands of disclosure documents, jumbo negotiated crossing trades, and backdoor listing signals sent directly to WhatsApp.",
+    "articles.3.badge": "IDX-Intel AI",
+    "articles.3.title": "What IDX-Intel AI Is For & Its Benefits",
+    "articles.3.desc": "System purpose, 24/7 disclosure automation, tracking jumbo negotiated crossing trades and conglomerate accumulation directly to WhatsApp.",
 
     // Pricing Section
     "price.title": "Register & Join Now",

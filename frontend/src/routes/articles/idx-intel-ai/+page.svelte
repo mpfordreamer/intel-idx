@@ -1,0 +1,195 @@
+<script lang="ts">
+  import Navbar from '../../../components/layout/Navbar.svelte';
+  import Footer from '../../../components/layout/Footer.svelte';
+  import { t } from '../../../lib/i18n';
+  import {
+    CaretLeft,
+    CheckCircle,
+    ArrowUpRight,
+    Sparkle,
+    WhatsappLogo,
+    Lightning,
+  } from 'phosphor-svelte';
+</script>
+
+<svelte:head>
+  <title>Apa Itu IDX-Intel AI & Manfaatnya | IDX-Intel AI</title>
+  <meta
+    name="description"
+    content="Tujuan sistem IDX-Intel AI: otomasi pemindaian keterbukaan informasi BEI 24/7, deteksi transaksi crossing negosiasi jumbo & akumulasi konglomerat, serta notifikasi instan WhatsApp."
+  />
+</svelte:head>
+
+<div class="min-h-screen flex flex-col bg-[#090D16] text-white font-inter">
+  <Navbar />
+
+  <main class="flex-1 max-w-4xl w-full mx-auto px-4 py-8 md:py-14">
+    <!-- Breadcrumb -->
+    <div class="w-full flex items-center justify-between mb-8">
+      <a
+        href="/"
+        class="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white transition-colors cursor-pointer"
+      >
+        <CaretLeft size={18} />
+        <span>{$t("articles.back_home")}</span>
+      </a>
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-500/10 border border-red-500/30 text-xs font-semibold text-red-400">
+        <Sparkle size={13} />
+        <span>{$t("articles.3.badge")}</span>
+      </div>
+    </div>
+
+    <!-- Article Header & Hero Image -->
+    <header class="mb-10">
+      <h1 class="font-outfit font-extrabold text-3xl sm:text-4xl md:text-5xl text-white mb-4 tracking-tight leading-tight">
+        Apa Itu IDX-Intel AI &amp; Manfaatnya
+      </h1>
+      <p class="text-slate-400 text-base md:text-lg leading-relaxed mb-8">
+        {$t("articles.3.desc")}
+      </p>
+
+      <div class="relative aspect-[16/10] w-full rounded-2xl overflow-hidden border border-white/10 shadow-2xl bg-[#111111]">
+        <img
+          src="/assets/article-3.webp"
+          alt="IDX-Intel AI System"
+          class="w-full h-full object-cover"
+        />
+        <div class="absolute inset-0 bg-gradient-to-t from-[#090D16] via-transparent to-transparent opacity-60"></div>
+      </div>
+    </header>
+
+    <!-- Article Content (Anti-Slop Human Writing) -->
+    <article class="space-y-8 text-slate-300 text-base sm:text-lg leading-relaxed">
+      <!-- Quote Callout -->
+      <div class="bg-black/50 border-l-4 border-[#E1242E] p-6 rounded-r-xl">
+        <p class="text-lg sm:text-xl font-medium text-white italic">
+          "Follow the footprint of smart money before the narrative hits the public media."
+        </p>
+        <p class="text-sm text-slate-400 mt-2">— Prinsip Deteksi Pasar Modal</p>
+      </div>
+
+      <section class="space-y-4">
+        <h2 class="font-outfit font-bold text-2xl text-white">
+          Kesenjangan Informasi Investor Ritel
+        </h2>
+        <p>
+          Bursa Efek Indonesia mempublikasikan puluhan dokumen keterbukaan informasi setiap hari: perubahan kepemilikan saham pengendali di atas 5%, laporan transaksi afiliasi, penambahan modal tanpa hak memesan efek terlebih dahulu (Private Placement), hingga aksi merger dan akuisisi.
+        </p>
+        <p>
+          Masalahnya, dokumen-dokumen ini kerap berbentuk lampiran PDF tebal dengan bahasa hukum pasar modal yang padat. Seorang investor individu dengan kesibukan harian praktis tidak memiliki waktu untuk membaca dan memverifikasi ratusan lembar dokumen tersebut setiap sore.
+        </p>
+        <p>
+          Akibatnya, ketika kabar aksi korporasi tersebut akhirnya diulas di portal berita umum satu atau dua minggu kemudian, harga saham sering kali sudah mengalami lonjakan tajam. Investor ritel yang baru membaca berita tersebut rentan menjadi pihak yang membeli di harga pucuk.
+        </p>
+      </section>
+
+      <section class="space-y-4">
+        <h2 class="font-outfit font-bold text-2xl text-white">
+          Bagaimana IDX-Intel AI Bekerja
+        </h2>
+        <p>
+          IDX-Intel AI dirancang sebagai sistem intelijen terotomasi yang bekerja memantau seluruh saluran resmi bursa 24 jam sehari tanpa henti:
+        </p>
+        <ul class="list-disc list-inside space-y-2 text-slate-300 pl-2">
+          <li><strong>Penyaringan &amp; Deduplikasi:</strong> Menyingkirkan kebisingan data seperti jadwal paparan publik rutin atau pengumuman administratif biasa, sehingga Anda hanya menerima informasi bernilai strategis tinggi.</li>
+          <li><strong>Klasifikasi 3-Kategori Ketat:</strong> Menguji apakah suatu pengumuman mengandung indikasi akumulasi modal besar (<code>KONGLO_MOVE</code>), perubahan kendali bisnis (<code>BACKDOOR_LISTING</code>), atau sekadar rutinitas bursa (<code>IRRELEVANT</code>).</li>
+          <li><strong>Pelacakan Transaksi Konglomerat:</strong> Memindai perpindahan saham pemegang saham pengendali, crossing transaksi jumbo di pasar negosiasi, dan keterlibatan figur konglomerat terkemuka Indonesia.</li>
+        </ul>
+      </section>
+
+      <section class="space-y-4">
+        <h2 class="font-outfit font-bold text-2xl text-white">
+          Nilai Tambah Nyata Bagi Keputusan Anda
+        </h2>
+        <p>
+          Sistem ini bukan grup pemberi rekomendasi sinyal spekulatif. IDX-Intel AI adalah instrumen riset objektif. Dokumen bursa yang rumit disarikan menjadi ringkasan faktual 30 detik yang dikirim langsung ke WhatsApp Anda: siapa pihak pembeli, berapa volume dan harga transaksi, serta apa implikasi fundamentalnya bagi emiten tersebut.
+        </p>
+        <p>
+          Dengan fakta yang terverifikasi lebih awal, Anda memiliki ruang waktu untuk melakukan analisis mendalam secara mandiri sebelum pasar secara luas menyadari pergerakan modal tersebut.
+        </p>
+      </section>
+
+      <!-- Key Takeaways Box -->
+      <div class="p-6 sm:p-8 rounded-2xl bg-red-950/20 border border-[#E1242E]/30">
+        <h3 class="font-outfit font-bold text-[#E1242E] text-lg sm:text-xl flex items-center gap-2 mb-4">
+          <CheckCircle size={22} weight="fill" />
+          Fungsi &amp; Manfaat Sistem:
+        </h3>
+        <ul class="space-y-2.5 text-sm sm:text-base text-slate-300">
+          <li class="flex items-start gap-2">
+            <span class="text-[#E1242E] font-bold">•</span>
+            <span>Pemantauan bursa otomatis 24/7 tanpa perlu membaca puluhan dokumen PDF secara manual.</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="text-[#E1242E] font-bold">•</span>
+            <span>Deteksi awal transaksi negosiasi crossing jumbo dan manuver konglomerat pengendali saham.</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <span class="text-[#E1242E] font-bold">•</span>
+            <span>Ringkasan bahasa manusia 30 detik dikirim langsung ke ponsel Anda via WhatsApp resmi.</span>
+          </li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- Bottom Direct Navigation to Other Articles -->
+    <div class="mt-16 pt-8 border-t border-white/10">
+      <h3 class="text-sm font-semibold text-slate-400 uppercase tracking-widest mb-6">
+        {$t("articles.other_guides")}
+      </h3>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <a
+          href="/articles/warren-buffett-mindset"
+          class="p-5 rounded-xl border border-white/10 bg-[#0A0A0A] hover:border-emerald-500/50 hover:bg-slate-900/60 transition-all group flex flex-col justify-between"
+        >
+          <div>
+            <span class="text-xs text-emerald-400 font-semibold">Mindset Investor</span>
+            <h4 class="font-outfit font-bold text-white text-lg group-hover:text-emerald-400 transition-colors mt-1">
+              {$t("articles.1.title")}
+            </h4>
+            <p class="text-slate-400 text-xs sm:text-sm mt-1 line-clamp-2">
+              {$t("articles.1.desc")}
+            </p>
+          </div>
+          <span class="text-xs font-semibold text-emerald-400 flex items-center gap-1 mt-4">
+            Baca Panduan <ArrowUpRight size={14} />
+          </span>
+        </a>
+
+        <a
+          href="/articles/stock-fundamental"
+          class="p-5 rounded-xl border border-white/10 bg-[#0A0A0A] hover:border-emerald-500/50 hover:bg-slate-900/60 transition-all group flex flex-col justify-between"
+        >
+          <div>
+            <span class="text-xs text-emerald-400 font-semibold">Analisis Fundamental</span>
+            <h4 class="font-outfit font-bold text-white text-lg group-hover:text-emerald-400 transition-colors mt-1">
+              {$t("articles.2.title")}
+            </h4>
+            <p class="text-slate-400 text-xs sm:text-sm mt-1 line-clamp-2">
+              {$t("articles.2.desc")}
+            </p>
+          </div>
+          <span class="text-xs font-semibold text-emerald-400 flex items-center gap-1 mt-4">
+            Baca Panduan <ArrowUpRight size={14} />
+          </span>
+        </a>
+      </div>
+    </div>
+
+    <!-- CTA Card -->
+    <div class="mt-12 glass-card p-8 text-center border-emerald-500/30">
+      <h3 class="font-outfit font-extrabold text-xl sm:text-2xl text-white mb-2">
+        Mulai Terima Notifikasi Intelijen Sekarang
+      </h3>
+      <p class="text-slate-300 text-sm max-w-lg mx-auto mb-6">
+        Akses gratis ke notifikasi keterbukaan informasi BEI dan pergerakan Smart Money langsung di ponsel Anda.
+      </p>
+      <a href="/connect" class="btn-patriot inline-flex items-center gap-2">
+        <WhatsappLogo size={20} weight="fill" />
+        <span>Daftar WhatsApp Gratis</span>
+      </a>
+    </div>
+  </main>
+
+  <Footer />
+</div>

@@ -17,9 +17,6 @@
       <p class="text-2xl md:text-4xl font-medium leading-normal md:leading-snug text-white font-outfit">
         "{$t("quote.warren.quote_pre")} <span class="text-emerald-400 font-semibold">{$t("quote.warren.quote_highlight")}</span>"
       </p>
-      <p class="mt-3 text-sm md:text-base text-slate-400 italic">
-        {$t("quote.warren.quote_id")}
-      </p>
       <p class="mt-4 text-lg text-white/70 font-semibold tracking-wide">
         {$t("quote.warren.author")}
       </p>
