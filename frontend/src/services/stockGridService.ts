@@ -256,12 +256,18 @@ export const stockGridService = {
             ? 7200000
             : 21600000;
 
-        // Discard any corrupt cache (e.g. stale EIDO data where IHSG price < 500)
+        // Discard any corrupt cache (e.g. stale EIDO data < 500 or legacy seed anomaly <= 5200)
         const isCorruptIhsg =
           sym === "IHSG" &&
           Array.isArray(cached?.points) &&
           cached.points.length > 0 &&
-          cached.points[cached.points.length - 1] < 500;
+          (cached.points[cached.points.length - 1] <= 5200 || cached.points[cached.points.length - 1] > 9500);
+
+        const isCorruptSpx =
+          sym === "SPX" &&
+          Array.isArray(cached?.points) &&
+          cached.points.length > 0 &&
+          (cached.points[cached.points.length - 1] >= 7000 || cached.points[cached.points.length - 1] < 4000);
 
         // Invalidate flat/stuck cached lines
         const isStuckPoints =
@@ -280,6 +286,7 @@ export const stockGridService = {
         if (
           cached &&
           !isCorruptIhsg &&
+          !isCorruptSpx &&
           !isStuckPoints &&
           !isOldFallback &&
           hasValidCandles &&

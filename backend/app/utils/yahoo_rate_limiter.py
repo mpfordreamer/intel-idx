@@ -240,10 +240,34 @@ class YahooRateLimiterAndCache:
             cls._last_request_time = time.time()
 
     @classmethod
+    def _is_corrupt_cache_data(cls, cache_key: str, data: Any) -> bool:
+        """
+        Sanitizes cache payloads to permanently eliminate legacy corrupt entries
+        such as IHSG=5100 or SPX=7583.
+        """
+        if not isinstance(data, dict):
+            return False
+        if "IHSG" in cache_key or "^JKSE" in cache_key:
+            px = float(data.get("price") or data.get("current_price") or 0.0)
+            if 0 < px <= 5200.0 or px > 9500.0:
+                return True
+            pts = data.get("points")
+            if isinstance(pts, list) and len(pts) > 0 and (pts[-1] <= 5200.0 or pts[-1] > 9500.0):
+                return True
+        elif "SPX" in cache_key or "^GSPC" in cache_key:
+            px = float(data.get("price") or data.get("current_price") or 0.0)
+            if px >= 7000.0 or (0 < px < 4000.0):
+                return True
+            pts = data.get("points")
+            if isinstance(pts, list) and len(pts) > 0 and (pts[-1] >= 7000.0 or pts[-1] < 4000.0):
+                return True
+        return False
+
+    @classmethod
     async def get_cached(cls, cache_key: str) -> Optional[Any]:
         """
         Retrieves cached payload from Tier 1 (Redis) or Tier 2 (SQLite).
-        Returns None if cache is expired or missing.
+        Returns None if cache is expired, missing, or corrupted.
         """
         # Tier 1: Redis L1 Cache
         try:
@@ -251,8 +275,13 @@ class YahooRateLimiterAndCache:
             if redis:
                 val = await redis.get(f"cache:yahoo:{cache_key}")
                 if val:
-                    logger.debug(f"Yahoo cache L1 HIT (Redis): {cache_key}")
-                    return json.loads(val)
+                    data = json.loads(val)
+                    if cls._is_corrupt_cache_data(cache_key, data):
+                        logger.warning(f"Purging corrupt cache entry from Redis L1: {cache_key}")
+                        await redis.delete(f"cache:yahoo:{cache_key}")
+                    else:
+                        logger.debug(f"Yahoo cache L1 HIT (Redis): {cache_key}")
+                        return data
         except Exception as re:
             logger.debug(f"Redis get cache exception for {cache_key}: {re}")
 
@@ -270,8 +299,14 @@ class YahooRateLimiterAndCache:
                 if row:
                     payload_str, expires_at = row
                     if expires_at > now_sec:
-                        logger.debug(f"Yahoo cache L2 HIT (SQLite): {cache_key}")
                         data = json.loads(payload_str)
+                        if cls._is_corrupt_cache_data(cache_key, data):
+                            logger.warning(f"Purging corrupt cache entry from SQLite L2: {cache_key}")
+                            cursor.execute("DELETE FROM yahoo_http_cache WHERE cache_key = ?", (cache_key,))
+                            conn.commit()
+                            return None
+
+                        logger.debug(f"Yahoo cache L2 HIT (SQLite): {cache_key}")
                         # Backfill Tier 1 Redis
                         try:
                             redis = await get_redis_client()

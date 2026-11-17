@@ -324,7 +324,18 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
     cache_key = f"quote:{symbol}"
     cached = await YahooRateLimiterAndCache.get_cached(cache_key)
     if cached and isinstance(cached, dict) and cached.get("price"):
-        return cached
+        c_price = float(cached["price"])
+        # Sanity check cached quote: reject corrupt stale entries
+        is_corrupt_cache = False
+        if ("^JKSE" in symbol or "IHSG" in symbol) and (c_price <= 5200.0 or c_price > 9500.0):
+            is_corrupt_cache = True
+        elif ("^GSPC" in symbol or "SPX" in symbol) and (c_price >= 7000.0 or c_price < 4000.0):
+            is_corrupt_cache = True
+
+        if not is_corrupt_cache:
+            return cached
+        else:
+            logger.warning(f"Bypassing and invalidating corrupt cached price for {symbol}: {c_price}")
 
     # 1. Attempt Yahoo Finance ONLY if Circuit Breaker is AVAILABLE (with Session Crumb handshake)
     if YahooRateLimiterAndCache.is_circuit_available():
@@ -381,7 +392,25 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
         rem = YahooRateLimiterAndCache.get_cooldown_remaining()
         logger.debug(f"Yahoo Circuit Breaker is OPEN ({rem:.1f}s cooldown remaining). Skipping Yahoo for {symbol}.")
 
-    # 2. Resilient Failover: Stooq Public API (kebal blokir IP datacenter)
+    # 2. Resilient Failover A: Google Finance Scraper (100% Free, Datacenter VPS-Immune, Zero HTTP 429)
+    try:
+        from app.scrapers.google_finance_scraper import GoogleFinanceScraper
+        clean_sym = (
+            "IHSG" if ("^JKSE" in symbol or "IHSG" in symbol)
+            else "SPX" if ("^GSPC" in symbol or "SPX" in symbol)
+            else "DXY" if ("DX-Y.NYB" in symbol or "DXY" in symbol)
+            else "US10Y" if ("^TNX" in symbol or "US10Y" in symbol)
+            else symbol
+        )
+        gf_quote = await GoogleFinanceScraper.fetch_quote(clean_sym)
+        if gf_quote and gf_quote.get("price") and float(gf_quote["price"]) > 0:
+            logger.info(f"Retrieved live quote for {symbol} via Google Finance failover: price={gf_quote['price']}")
+            await YahooRateLimiterAndCache.set_cached(cache_key, gf_quote, ttl_seconds=60)
+            return gf_quote
+    except Exception as gfe:
+        logger.debug(f"Google Finance failover error for {symbol}: {gfe}")
+
+    # 2B. Resilient Failover B: Stooq Public API (kebal blokir IP datacenter)
     stooq_quote = await fetch_stooq_macro_quote(symbol)
     if stooq_quote and stooq_quote.get("price"):
         logger.info(f"Retrieved quote for {symbol} via resilient Stooq failover: price={stooq_quote['price']}")

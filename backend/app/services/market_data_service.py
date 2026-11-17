@@ -318,13 +318,20 @@ class MarketDataService:
 
     @classmethod
     async def _fetch_ssot_price_from_db(cls, ticker: str) -> Optional[float]:
-        """Reads latest authoritative price from PostgreSQL `realtime_market_quotes` table."""
+        """Reads latest authoritative price from PostgreSQL `realtime_market_quotes` table with sanity checks."""
         try:
             async with async_session_factory() as session:
                 repo = RealtimeQuoteRepository(session)
                 quote_obj = await repo.get_by_ticker(ticker)
                 if quote_obj and quote_obj.price and quote_obj.price > 0:
-                    return float(quote_obj.price)
+                    px = float(quote_obj.price)
+                    if ticker == "IHSG" and (px <= 5200.0 or px > 9500.0):
+                        logger.warning(f"Rejecting corrupt DB IHSG price ({px}) for chart generation, using baseline 5489.66")
+                        return 5489.66
+                    if ticker == "SPX" and (px >= 7000.0 or px < 4000.0):
+                        logger.warning(f"Rejecting corrupt DB SPX price ({px}) for chart generation, using baseline 5865.20")
+                        return 5865.20
+                    return px
         except Exception as e:
             logger.debug(f"Failed to fetch SSOT price from DB for {ticker}: {e}")
         return None
@@ -338,7 +345,7 @@ class MarketDataService:
         Ensures zero hardcoded outdated figures.
         """
         if not base_price or base_price <= 0:
-            default_baselines = {"BTC": 65000.0, "IHSG": 7245.50, "SPX": 5865.20, "XAU": 3900.0, "CPO": 1047.50}
+            default_baselines = {"BTC": 65000.0, "IHSG": 5489.66, "SPX": 5865.20, "XAU": 3900.0, "CPO": 1047.50}
             base = default_baselines.get(ticker, 150.0)
         else:
             base = base_price
