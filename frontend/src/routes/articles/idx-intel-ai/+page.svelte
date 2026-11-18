@@ -137,41 +137,83 @@
       <h3 class="text-sm font-semibold text-slate-400 uppercase tracking-widest mb-6">
         {$t("articles.other_guides")}
       </h3>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
         <a
           href="/articles/warren-buffett-mindset"
-          class="p-5 rounded-xl border border-white/10 bg-[#0A0A0A] hover:border-emerald-500/50 hover:bg-slate-900/60 transition-all group flex flex-col justify-between"
+          class="group bg-[#0A0A0A] border border-white/10 rounded-2xl overflow-hidden hover:border-emerald-500/50 transition-all duration-300 hover:-translate-y-2 hover:shadow-[0_12px_40px_rgba(16,185,129,0.2)] flex flex-col h-full cursor-pointer"
         >
-          <div>
-            <span class="text-xs text-emerald-400 font-semibold">{$t("articles.1.badge")}</span>
-            <h4 class="font-outfit font-bold text-white text-lg group-hover:text-emerald-400 transition-colors mt-1">
-              {$t("articles.1.title")}
-            </h4>
-            <p class="text-slate-400 text-xs sm:text-sm mt-1 line-clamp-2">
-              {$t("articles.1.desc")}
-            </p>
+          <div class="relative aspect-[16/10] overflow-hidden bg-[#111111]">
+            <img
+              src="/assets/article-1.webp"
+              alt={$t("articles.1.title")}
+              class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+              loading="lazy"
+            />
+            <div class="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-transparent to-transparent opacity-80 pointer-events-none"></div>
+            <div class="absolute top-4 left-4 z-10">
+              <span class="bg-black/70 backdrop-blur-md border border-white/10 text-xs font-semibold px-3 py-1 rounded-full text-white/90 group-hover:border-emerald-500/40 group-hover:text-emerald-400 transition-colors">
+                {$t("articles.1.badge")}
+              </span>
+            </div>
+            <div class="absolute top-4 right-4 z-10 w-8 h-8 rounded-full bg-black/70 backdrop-blur-md border border-white/10 flex items-center justify-center text-white/70 group-hover:bg-emerald-500 group-hover:text-slate-950 group-hover:border-emerald-500 transition-all">
+              <ArrowUpRight size={16} />
+            </div>
           </div>
-          <span class="text-xs font-semibold text-emerald-400 flex items-center gap-1 mt-4">
-            {$t("articles.read_more")} <ArrowUpRight size={14} />
-          </span>
+          <div class="p-6 flex flex-col flex-grow justify-between">
+            <div>
+              <h4 class="text-xl font-bold text-white group-hover:text-emerald-400 transition-colors line-clamp-2 leading-snug font-outfit">
+                {$t("articles.1.title")}
+              </h4>
+              <p class="mt-2 text-sm text-white/60 line-clamp-2 leading-relaxed">
+                {$t("articles.1.desc")}
+              </p>
+            </div>
+            <div class="mt-6 pt-4 border-t border-white/5 flex items-center justify-between">
+              <span class="text-sm font-semibold text-emerald-400 flex items-center gap-1 group-hover:translate-x-1 transition-transform">
+                {$t("articles.read_more")}
+                <ArrowUpRight size={14} />
+              </span>
+            </div>
+          </div>
         </a>
 
         <a
           href="/articles/stock-fundamental"
-          class="p-5 rounded-xl border border-white/10 bg-[#0A0A0A] hover:border-emerald-500/50 hover:bg-slate-900/60 transition-all group flex flex-col justify-between"
+          class="group bg-[#0A0A0A] border border-white/10 rounded-2xl overflow-hidden hover:border-emerald-500/50 transition-all duration-300 hover:-translate-y-2 hover:shadow-[0_12px_40px_rgba(16,185,129,0.2)] flex flex-col h-full cursor-pointer"
         >
-          <div>
-            <span class="text-xs text-emerald-400 font-semibold">{$t("articles.2.badge")}</span>
-            <h4 class="font-outfit font-bold text-white text-lg group-hover:text-emerald-400 transition-colors mt-1">
-              {$t("articles.2.title")}
-            </h4>
-            <p class="text-slate-400 text-xs sm:text-sm mt-1 line-clamp-2">
-              {$t("articles.2.desc")}
-            </p>
+          <div class="relative aspect-[16/10] overflow-hidden bg-[#111111]">
+            <img
+              src="/assets/article-2.webp"
+              alt={$t("articles.2.title")}
+              class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+              loading="lazy"
+            />
+            <div class="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-transparent to-transparent opacity-80 pointer-events-none"></div>
+            <div class="absolute top-4 left-4 z-10">
+              <span class="bg-black/70 backdrop-blur-md border border-white/10 text-xs font-semibold px-3 py-1 rounded-full text-white/90 group-hover:border-emerald-500/40 group-hover:text-emerald-400 transition-colors">
+                {$t("articles.2.badge")}
+              </span>
+            </div>
+            <div class="absolute top-4 right-4 z-10 w-8 h-8 rounded-full bg-black/70 backdrop-blur-md border border-white/10 flex items-center justify-center text-white/70 group-hover:bg-emerald-500 group-hover:text-slate-950 group-hover:border-emerald-500 transition-all">
+              <ArrowUpRight size={16} />
+            </div>
           </div>
-          <span class="text-xs font-semibold text-emerald-400 flex items-center gap-1 mt-4">
-            {$t("articles.read_more")} <ArrowUpRight size={14} />
-          </span>
+          <div class="p-6 flex flex-col flex-grow justify-between">
+            <div>
+              <h4 class="text-xl font-bold text-white group-hover:text-emerald-400 transition-colors line-clamp-2 leading-snug font-outfit">
+                {$t("articles.2.title")}
+              </h4>
+              <p class="mt-2 text-sm text-white/60 line-clamp-2 leading-relaxed">
+                {$t("articles.2.desc")}
+              </p>
+            </div>
+            <div class="mt-6 pt-4 border-t border-white/5 flex items-center justify-between">
+              <span class="text-sm font-semibold text-emerald-400 flex items-center gap-1 group-hover:translate-x-1 transition-transform">
+                {$t("articles.read_more")}
+                <ArrowUpRight size={14} />
+              </span>
+            </div>
+          </div>
         </a>
       </div>
     </div>

@@ -31,8 +31,14 @@
 </script>
 
 <section class="problem-section" id="problem">
-  <div class="section-badge" use:reveal={{ delay: 100 }}>{$t("prob.badge")}</div>
-  <h2 class="section-title" use:reveal={{ delay: 200 }}>{$t("prob.title")}</h2>
+  <div class="text-center max-w-3xl mx-auto mb-12">
+    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 text-xs font-semibold tracking-widest uppercase mb-4" use:reveal={{ delay: 100 }}>
+      {$t("prob.badge")}
+    </div>
+    <h2 class="text-3xl md:text-5xl font-extrabold tracking-tight text-white mb-4 font-outfit" use:reveal={{ delay: 200 }}>
+      {$t("prob.title")}
+    </h2>
+  </div>
   <div class="problem-timeline">
     {#each problems as prob, idx}
       <div class="problem-module-item" use:reveal={{ delay: 150 + idx * 120 }}>

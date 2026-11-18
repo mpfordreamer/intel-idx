@@ -1443,6 +1443,48 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
             "Perak", "Minyak Mentah WTI", "Minyak Mentah Brent", "Gas Alam",
             "Batubara", "Nikel", "Timah", "Tembaga", "Aluminium", "Gandum", "Jagung", "CPO", "Emas", "Bitcoin"
         ]
+
+        # 1. Check PostgreSQL realtime_market_quotes for any commodity still missing (Zero Dummy SSOT)
+        ticker_map = {
+            "Emas": "GC=F",
+            "Perak": "SI=F",
+            "Minyak Mentah WTI": "CL=F",
+            "Minyak Mentah Brent": "BZ=F",
+            "Gas Alam": "NG=F",
+            "Tembaga": "HG=F",
+            "Aluminium": "ALI=F",
+            "Gandum": "ZW=F",
+            "Jagung": "ZC=F",
+            "CPO": "FCPO.KL",
+            "Bitcoin": "BTC-USD",
+        }
+        missing_commodities = [b for b in benchmark_commodities if b not in results or float(results[b].get("price", 0.0)) <= 0]
+        if missing_commodities:
+            try:
+                from app.utils.db_session import async_session_factory
+                from app.repositories.realtime_quote_repository import RealtimeQuoteRepository
+                async with async_session_factory() as session:
+                    repo = RealtimeQuoteRepository(session)
+                    for m_name in missing_commodities:
+                        lookup_keys = [m_name]
+                        if m_name in ticker_map:
+                            lookup_keys.append(ticker_map[m_name])
+                        for l_key in lookup_keys:
+                            db_q = await repo.get_by_ticker(l_key)
+                            if db_q and db_q.price and float(db_q.price) > 0:
+                                p_float = float(db_q.price)
+                                c_float = float(db_q.change_pct or 0.0)
+                                prev_float = round(p_float / (1.0 + c_float / 100.0), 2) if (c_float != 0 and (1.0 + c_float / 100.0) != 0) else p_float
+                                results[m_name] = {
+                                    "price": p_float,
+                                    "prev_price": prev_float,
+                                    "pct": c_float,
+                                }
+                                break
+            except Exception as dbe:
+                logger.debug(f"PostgreSQL realtime_market_quotes fallback for commodities error: {dbe}")
+
+        # 2. Backfill from Historical Snapshots
         if prev_snap and isinstance(prev_snap, dict):
             for b_name in benchmark_commodities:
                 if (b_name not in results or float(results[b_name].get("price", 0.0)) <= 0) and b_name in prev_snap:
@@ -1453,7 +1495,7 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
                             "pct": float(prev_snap[b_name].get("pct", 0.0)),
                         }
 
-        # Backfill from Git-tracked official closing baseline for fresh VPS environments
+        # 3. Backfill from Git-tracked official closing baseline for fresh VPS environments
         if BASELINE_COMMODITIES_FILE.exists():
             try:
                 base_data = json.loads(BASELINE_COMMODITIES_FILE.read_text(encoding="utf-8"))
