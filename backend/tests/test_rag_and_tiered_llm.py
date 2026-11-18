@@ -146,13 +146,15 @@ async def test_4_each_model_health():
 
 def test_5_hermes_agent_deployment_config():
     print_banner("TEST 5: Hermes Agent Docker Compose & Data Persistence")
-    compose_path = backend_dir.parent / "docker-compose.yml"
-    assert compose_path.exists(), f"docker-compose.yml not found at {compose_path}"
+    compose_path = backend_dir.parent / "docker-compose.yaml"
+    if not compose_path.exists():
+        compose_path = backend_dir.parent / "docker-compose.yml"
+    assert compose_path.exists(), f"Docker compose file not found at {compose_path}"
 
     with open(compose_path, "r", encoding="utf-8") as f:
         compose_content = f.read()
 
-    assert "hermes:" in compose_content, "Service 'hermes' not found in docker-compose.yml!"
+    assert "hermes:" in compose_content, "Service 'hermes' not found in docker compose file!"
     assert "nousresearch/hermes-agent:latest" in compose_content, "Image 'nousresearch/hermes-agent:latest' not found!"
     assert "8642:8642" in compose_content, "Gateway port 8642 not mapped in docker-compose.yml!"
     assert "9119:9119" in compose_content, "Web UI port 9119 not mapped in docker-compose.yml!"
