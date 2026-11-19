@@ -78,16 +78,69 @@ async def get_gold_news():
     summary="[Arbitrase 4 News] Daftar template 4 sub-data untuk PPI, CPI, NFP, & FOMC",
     status_code=status.HTTP_200_OK,
 )
-async def get_arbitrage_catalysts():
+async def get_arbitrage_catalysts(
+    auto_sync: bool = Query(default=False, description="Sinkronkan nilai aktual dari kalender resmi secara otomatis"),
+):
     """
     Mengembalikan template 4 sub-data simultan untuk rilis berita berdampak tinggi (PPI, CPI, NFP, FOMC).
-    Digunakan trader untuk menganalisis keselarasan angka dan mendeteksi divergensi jebakan pasar.
+    Jika auto_sync=true, otomatis memetakan angka rilis terkini dari TradingView Economic Calendar.
     """
     try:
-        return xau_service.get_arbitrage_catalyst_templates()
+        templates = xau_service.get_arbitrage_catalyst_templates()
+        if auto_sync:
+            synced = []
+            for t in templates:
+                res = await xau_service.sync_catalyst_metrics_from_calendar(t.catalyst_id)
+                synced.append(res or t)
+            return synced
+        return templates
     except Exception as e:
         logger.error(f"Failed to get arbitrage catalysts: {e}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.get(
+    "/arbitrage-4-news/sync",
+    response_model=ArbitrageCatalystTemplate,
+    summary="[Arbitrase 4 News] Sinkronisasi nilai rilis aktual dari kalender TradingView untuk 1 katalis",
+    status_code=status.HTTP_200_OK,
+)
+async def sync_arbitrage_catalyst(
+    catalyst_id: str = Query(default="PPI", description="Katalis ID: PPI, CPI, NFP, atau FOMC"),
+):
+    """
+    Menarik nilai Actual, Forecast, dan Previous terkini langsung dari TradingView Economic Calendar.
+    """
+    try:
+        res = await xau_service.sync_catalyst_metrics_from_calendar(catalyst_id=catalyst_id)
+        if not res:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Katalis {catalyst_id} tidak ditemukan")
+        return res
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to sync catalyst {catalyst_id}: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.get(
+    "/arbitrage-4-news/news",
+    summary="[Arbitrase 4 News] Live news stream terverifikasi untuk katalis PPI, CPI, NFP, atau FOMC",
+    status_code=status.HTTP_200_OK,
+)
+async def get_arbitrage_catalyst_news(
+    catalyst_id: str = Query(default="PPI", description="Katalis ID: PPI, CPI, NFP, atau FOMC"),
+    limit: int = Query(default=10, ge=1, le=25, description="Jumlah artikel maksimal"),
+):
+    """
+    Mengembalikan feed berita real-time dan terverifikasi dari TradingView, Fed Wire,
+    dan Reuters/Bloomberg khusus untuk katalis terpilih. Zero dummy data.
+    """
+    try:
+        return await xau_service.get_arbitrage_news(catalyst_id=catalyst_id, limit=limit)
+    except Exception as e:
+        logger.error(f"Failed to fetch arbitrage news for {catalyst_id}: {e}")
+        return []
 
 
 @router.post(

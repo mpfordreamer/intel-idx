@@ -39,6 +39,9 @@
   let arbitrageResult: any = null;
   let isArbitrageLoading = false;
   let onlyHighImpactXau = false;
+  let catalystNews: any[] = [];
+  let isCatalystNewsLoading = false;
+  let isSyncingCalendar = false;
 
   // News items state - supports top 3 by default and expands up to max 10
   let allMacroNews: any[] = [];
@@ -107,58 +110,62 @@
     ? (allMacroNews.length > 0 ? allMacroNews.slice(0, 10) : defaultTop3)
     : (allMacroNews.length > 0 ? allMacroNews.slice(0, 3) : defaultTop3);
 
+  $: macroNewsList = allMacroNews.length > 0 ? allMacroNews : defaultTop3;
+  $: leadStory = macroNewsList[0];
+  $: wireStories = macroNewsList.slice(1, showAllNews ? 10 : 5);
+
   // Dynamic AI Specialist Desks from Scraped News Analysis
   let dynamicDesksFromAI: any[] = [];
 
   const defaultEnDesks = [
-    { id: 1, name: "Dean Vance", title: "50-Yr Macro Dean", bias: "BULLISH", conviction: 95, pips: "+250 Pips", thesis: "Global liquidity expansion and falling sovereign yields pave the way for a structural expansion rally across reserve assets." },
-    { id: 2, name: "Macro Interest Rates Analyst", title: "US Yields & Dollar Specialist", bias: "BEARISH", conviction: 78, pips: "-120 Pips", thesis: "Potential yield spikes above consensus could elevate the dollar index, testing asset prices near key support." },
-    { id: 3, name: "Global Geopolitics Analyst", title: "Regional Risk & Conflict Specialist", bias: "BULLISH", conviction: 91, pips: "+200 Pips", thesis: "Maritime transit friction and trade fragmentation sustain a high safe-haven risk premium regardless of short-term noise." },
-    { id: 4, name: "Risk Management Analyst", title: "Market Traps & Liquidity Manager", bias: "NEUTRAL", conviction: 82, pips: "±50 Pips", thesis: "Crowded one-sided retail positioning is prone to liquidity sweeps before the primary continuation leg unfolds." },
-    { id: 5, name: "Central Bank Reserves Analyst", title: "Official Sector Gold De-dollarization", bias: "BULLISH", conviction: 96, pips: "+300 Pips", thesis: "Unabated gold bullion accumulation by emerging central banks provides an unconditional structural floor." },
-    { id: 6, name: "SMC & Order Flow Analyst", title: "Institutional Order Blocks & Imbalances", bias: "BULLISH", conviction: 94, pips: "+280 Pips", thesis: "Market structure confirms fresh bullish order blocks with unmitigated buy-side liquidity targets overhead." },
-    { id: 7, name: "Market Volatility Analyst", title: "Options Surface & Standard Deviation", bias: "NEUTRAL", conviction: 78, pips: "±140 Pips", thesis: "Implied volatility compression ahead of major releases signals a two-way whipsaw in the knee-jerk reaction window." },
-    { id: 8, name: "Commodity & Inflation Analyst", title: "Physical Energy & Real Inflation", bias: "BULLISH", conviction: 88, pips: "+170 Pips", thesis: "Rising operational extraction costs and firm energy benchmarks serve as an inflation hedge against paper currency dilution." },
-    { id: 9, name: "Institutional Flows Analyst", title: "CFTC Commitments of Traders Specialist", bias: "BULLISH", conviction: 89, pips: "+210 Pips", thesis: "Commitments of Traders reporting demonstrates institutional asset managers consistently accumulating net-long exposure." },
-    { id: 10, name: "Global Liquidity Analyst", title: "Central Bank Balance Sheets & M2", bias: "BULLISH", conviction: 93, pips: "+260 Pips", thesis: "Aggregate global M2 money supply growth has inflected upward, historically driving strong tailwinds for real assets." },
-    { id: 11, name: "Retail Sentiment Analyst", title: "Crowd Psychology & Contrarian Fade", bias: "BULLISH", conviction: 85, pips: "+180 Pips", thesis: "Heavy retail short exposure creates an ideal wall of worry enabling smart money to drive upward continuation." },
-    { id: 12, name: "News Catalyst Analyst", title: "Cross-News Sequence & Lag Specialist", bias: "NEUTRAL", conviction: 76, pips: "±110 Pips", thesis: "Catalyst chain reactions across jobs, inflation, and rate expectations require multi-week structural absorption." },
-    { id: 13, name: "Chief Investment Strategist", title: "Multi-Asset Strategic Allocation", bias: "BULLISH", conviction: 90, pips: "+220 Pips", thesis: "Institutional portfolio rebalancing shows calculated capital flows from elevated paper assets to tangible stores of value." },
-    { id: 14, name: "Warren Buffett", title: "Intrinsic Value & Moat Strategy", bias: "BULLISH", conviction: 94, pips: "+250 Pips", thesis: "Holding durable real assets purchased with a conservative margin of safety offers the best defense against long-term purchasing power loss." },
-    { id: 15, name: "Jerome Powell", title: "Fed Monetary Policy Official", bias: "NEUTRAL", conviction: 88, pips: "-160 Pips", thesis: "Monetary policy adjustments remain strictly data-dependent on labor market health and sustainable inflation convergence." }
+    { id: 1, name: "Dean Vance", title: "50-Yr Macro Dean", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 2, name: "Macro Interest Rates Analyst", title: "US Yields & Dollar Specialist", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 3, name: "Global Geopolitics Analyst", title: "Regional Risk & Conflict Specialist", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 4, name: "Risk Management Analyst", title: "Market Traps & Liquidity Manager", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 5, name: "Central Bank Reserves Analyst", title: "Official Sector Gold De-dollarization", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 6, name: "SMC & Order Flow Analyst", title: "Institutional Order Blocks & Imbalances", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 7, name: "Market Volatility Analyst", title: "Options Surface & Standard Deviation", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 8, name: "Commodity & Inflation Analyst", title: "Physical Energy & Real Inflation", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 9, name: "Institutional Flows Analyst", title: "CFTC Commitments of Traders Specialist", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 10, name: "Global Liquidity Analyst", title: "Central Bank Balance Sheets & M2", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 11, name: "Retail Sentiment Analyst", title: "Crowd Psychology & Contrarian Fade", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 12, name: "News Catalyst Analyst", title: "Cross-News Sequence & Lag Specialist", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 13, name: "Chief Investment Strategist", title: "Multi-Asset Strategic Allocation", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 14, name: "Warren Buffett", title: "Intrinsic Value & Moat Strategy", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 15, name: "Jerome Powell", title: "Fed Monetary Policy Official", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" }
   ];
 
   const defaultIdDesks = [
-    { id: 1, name: "Dean Vance", title: "Kepala Analis Makro 50 Tahun", bias: "BULLISH", conviction: 95, pips: "+250 Pips", thesis: "Siklus likuiditas global dan penurunan imbal hasil riil obligasi membuka jalan bagi reli ekspansi aset acuan." },
-    { id: 2, name: "Analis Suku Bunga Makro", title: "Spesialis Imbal Hasil & Dolar AS", bias: "BEARISH", conviction: 78, pips: "-120 Pips", thesis: "Potensi lonjakan imbal hasil di atas konsensus dapat mengangkat indeks dolar dan menguji harga aset di area support." },
-    { id: 3, name: "Analis Geopolitik Global", title: "Analis Risiko Kawasan & Perang", bias: "BULLISH", conviction: 91, pips: "+200 Pips", thesis: "Eskalasi logistik maritim dan fragmentasi perdagangan mempertahankan premi risiko lindung nilai tetap tinggi." },
-    { id: 4, name: "Analis Manajemen Risiko", title: "Analis Jebakan Pasar & Likuiditas", bias: "NEUTRAL", conviction: 82, pips: "±50 Pips", thesis: "Posisi ritel yang terlalu searah rentan memicu sapuan likuiditas dua arah sebelum pergerakan utama berlanjut." },
-    { id: 5, name: "Analis Cadangan Bank Sentral", title: "Analis Devisa Emas Bank Sentral", bias: "BULLISH", conviction: 96, pips: "+300 Pips", thesis: "Pembelian teratur cadangan devisa emas oleh bank sentral negara berkembang membentuk lantai harga struktural kokoh." },
-    { id: 6, name: "Analis Teknis & Smart Money", title: "Analis Order Block & FVG", bias: "BULLISH", conviction: 94, pips: "+280 Pips", thesis: "Struktur harga mengonfirmasi pembentukan order block valid dengan target area likuiditas atas yang belum terserap." },
-    { id: 7, name: "Analis Volatilitas Pasar", title: "Analis Opsi & Deviasi Standar", bias: "NEUTRAL", conviction: 78, pips: "±140 Pips", thesis: "Kompresi volatilitas tersirat sebelum rilis berita besar mengindikasikan lonjakan deviasi dua arah dalam fase awal." },
-    { id: 8, name: "Analis Komoditas & Inflasi", title: "Analis Pasokan Energi & Minyak", bias: "BULLISH", conviction: 88, pips: "+170 Pips", thesis: "Kenaikan biaya produksi riil dan stabilitas harga energi menjadi jangkar proteksi terhadap penurunan daya beli uang fiat." },
-    { id: 9, name: "Analis Arus Dana Institusi", title: "Analis Komitmen Pedagang COT", bias: "BULLISH", conviction: 89, pips: "+210 Pips", thesis: "Laporan komitmen pedagang membuktikan institusi besar terus menambah posisi beli bersih melampaui rata-rata historis." },
-    { id: 10, name: "Analis Likuiditas Global", title: "Analis Pasokan Uang M2 Dunia", bias: "BULLISH", conviction: 93, pips: "+260 Pips", thesis: "Pertumbuhan pasokan uang beredar gabungan bank sentral utama dunia mencatat infleksi naik yang memperkuat aset riil." },
-    { id: 11, name: "Analis Sentimen Pasar Ritel", title: "Analis Kontrarian Posisi Ritel", bias: "BULLISH", conviction: 85, pips: "+180 Pips", thesis: "Tingkat keraguan dan posisi jual pasar ritel menciptakan dinding keraguan ideal untuk kelanjutan tren bullish institusional." },
-    { id: 12, name: "Analis Rantai Katalis Berita", title: "Pelacak Dampak Berita Berantai", bias: "NEUTRAL", conviction: 76, pips: "±110 Pips", thesis: "Efek berantai antara data inflasi, ketenagakerjaan, dan arah kebijakan suku bunga membutuhkan konfirmasi multi-pekan." },
-    { id: 13, name: "Kepala Strategi Investasi", title: "Pengarah Alokasi Portofolio", bias: "BULLISH", conviction: 90, pips: "+220 Pips", thesis: "Realokasi modal institusional global secara terukur berpindah dari aset kertas mahal ke komoditas riil berwujud." },
-    { id: 14, name: "Warren Buffett", title: "Tokoh Investasi Nilai Intrinsik", bias: "BULLISH", conviction: 94, pips: "+250 Pips", thesis: "Kepemilikan aset riil bermutu tinggi dengan margin keamanan memadai adalah pertahanan terbaik melawan depresiasi modal jangka panjang." },
-    { id: 15, name: "Jerome Powell", title: "Pejabat Reaksi Kebijakan The Fed", bias: "NEUTRAL", conviction: 88, pips: "-160 Pips", thesis: "Arah penyesuaian suku bunga acuan sepenuhnya bergantung pada kesinambungan data tenaga kerja dan pelonggaran tekanan inflasi." }
+    { id: 1, name: "Dean Vance", title: "Kepala Analis Makro 50 Tahun", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 2, name: "Analis Suku Bunga Makro", title: "Spesialis Imbal Hasil & Dolar AS", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 3, name: "Analis Geopolitik Global", title: "Analis Risiko Kawasan & Perang", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 4, name: "Analis Manajemen Risiko", title: "Analis Jebakan Pasar & Likuiditas", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 5, name: "Analis Cadangan Bank Sentral", title: "Analis Devisa Emas Bank Sentral", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 6, name: "Analis Teknis & Smart Money", title: "Analis Order Block & FVG", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 7, name: "Analis Volatilitas Pasar", title: "Analis Opsi & Deviasi Standar", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 8, name: "Analis Komoditas & Inflasi", title: "Analis Pasokan Energi & Minyak", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 9, name: "Analis Arus Dana Institusi", title: "Analis Komitmen Pedagang COT", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 10, name: "Analis Likuiditas Global", title: "Analis Pasokan Uang M2 Dunia", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 11, name: "Analis Sentimen Pasar Ritel", title: "Analis Kontrarian Posisi Ritel", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 12, name: "Analis Rantai Katalis Berita", title: "Pelacak Dampak Berita Berantai", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 13, name: "Kepala Strategi Investasi", title: "Pengarah Alokasi Portofolio", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 14, name: "Warren Buffett", title: "Tokoh Investasi Nilai Intrinsik", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" },
+    { id: 15, name: "Jerome Powell", title: "Pejabat Reaksi Kebijakan The Fed", bias: "PROCESSING", conviction: 0, pips: "—", thesis: "" }
   ];
 
   $: specialistDesks = (() => {
     const baseList = $language === 'en' ? defaultEnDesks : defaultIdDesks;
     if (dynamicDesksFromAI && dynamicDesksFromAI.length > 0) {
-      const aiMap = new Map(dynamicDesksFromAI.map((d: any) => [d.agent_id, d]));
+      const aiMap = new Map(dynamicDesksFromAI.map((d: any) => [d.id ?? d.agent_id, d]));
       return baseList.map((base) => {
         const aiItem: any = aiMap.get(base.id);
         if (aiItem) {
           return {
             ...base,
             bias: aiItem.bias || base.bias,
-            conviction: aiItem.conviction_pct || base.conviction,
-            pips: aiItem.pips_impact_estimate || base.pips,
-            thesis: aiItem.argument_text || base.thesis
+            conviction: aiItem.conviction ?? aiItem.conviction_pct ?? base.conviction,
+            pips: aiItem.pips ?? aiItem.pips_impact_estimate ?? base.pips,
+            thesis: aiItem.thesis ?? aiItem.argument_text ?? base.thesis
           };
         }
         return base;
@@ -166,6 +173,41 @@
     }
     return baseList;
   })();
+
+  async function loadCatalystNews(catId: string) {
+    isCatalystNewsLoading = true;
+    try {
+      const res = await fetch(`/api/v1/xau/arbitrage-4-news/news?catalyst_id=${catId}&limit=10`);
+      if (res.ok) {
+        catalystNews = await res.json();
+      } else {
+        catalystNews = [];
+      }
+    } catch (e) {
+      console.warn("Could not load catalyst news:", e);
+      catalystNews = [];
+    } finally {
+      isCatalystNewsLoading = false;
+    }
+  }
+
+  async function syncFromCalendar() {
+    isSyncingCalendar = true;
+    try {
+      const res = await fetch(`/api/v1/xau/arbitrage-4-news/sync?catalyst_id=${selectedCatalystId}`);
+      if (res.ok) {
+        const syncedTemplate = await res.json();
+        if (syncedTemplate && Array.isArray(syncedTemplate.metrics)) {
+          editableMetrics = syncedTemplate.metrics.map((m: any) => ({ ...m }));
+          await evaluateArbitrage();
+        }
+      }
+    } catch (e) {
+      console.warn("Auto-sync error from calendar:", e);
+    } finally {
+      isSyncingCalendar = false;
+    }
+  }
 
   async function loadArbitrageTemplates() {
     try {
@@ -188,6 +230,7 @@
       activeArbitrageTemplate = found;
       editableMetrics = found.metrics.map((m: any) => ({ ...m }));
       evaluateArbitrage();
+      loadCatalystNews(id);
     }
   }
 
@@ -205,6 +248,9 @@
       });
       if (res.ok) {
         arbitrageResult = await res.json();
+        if (arbitrageResult && Array.isArray(arbitrageResult.council_specialists) && arbitrageResult.council_specialists.length > 0) {
+          dynamicDesksFromAI = arbitrageResult.council_specialists;
+        }
       }
     } catch (e) {
       console.warn("Arbitrage evaluation error:", e);
@@ -216,8 +262,9 @@
   async function loadData() {
     isRefreshing = true;
     try {
-      // 0. Fetch Arbitrage 4 News Templates
+      // 0. Fetch Arbitrage 4 News Templates & Live Catalyst News
       await loadArbitrageTemplates();
+      await loadCatalystNews(selectedCatalystId);
 
       // 1. Fetch Latest Market News - max 10 news items
       try {
@@ -406,122 +453,96 @@
 </script>
 
 <div class="w-full mt-8 pt-8 border-t border-slate-800/80 text-white font-inter">
-  <!-- Suite Section Title -->
-  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-    <!-- [LEGACY COMMENTED — non-destruktif]
-    <div>
-      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-purple-500/30 bg-purple-500/10 text-purple-300 text-xs font-semibold mb-2">
-        <Globe size={14} class="text-purple-400" />
-        <span>{$t("macro.suite.title")}</span>
-      </div>
-      <p class="text-xs md:text-sm text-slate-400">
-        {$t("macro.suite.subtitle")}
-      </p>
-    </div>
-    -->
-    <div class="flex items-center gap-2">
-      <Newspaper size={16} class="text-purple-400" />
-      <h3 class="font-outfit font-bold text-sm text-white">{$t("macro.suite.title")}</h3>
-    </div>
-
-    <div class="flex items-center gap-2 text-xs">
-      <span class="text-slate-500 font-mono text-[11px]">Sync: {lastSyncTime}</span>
-      <button
-        type="button"
-        on:click={loadData}
-        disabled={isRefreshing}
-        class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition-all cursor-pointer"
-      >
-        <ArrowsClockwise size={13} class={isRefreshing ? "animate-spin text-purple-400" : ""} />
-        <span>{isRefreshing ? $t("macro.verdict.refreshing") : $t("macro.verdict.refreshBtn")}</span>
-      </button>
-    </div>
-  </div>
-
-  <!-- AI Executive Summary and Breaking News Stack - 1 Grid Top-Bottom Layout -->
-  <div class="flex flex-col gap-6 mb-8">
-    <!-- Top Section: Ringkasan Eksekutif AI Makro Global - 1 Grid Full Width -->
-    <div class="w-full bg-gradient-to-br from-slate-900/95 via-[#0F172A] to-slate-900/90 border border-slate-800 rounded-2xl p-5 md:p-6 shadow-xl">
-      <div class="flex items-center justify-between gap-2 mb-4">
-        <div class="flex items-center gap-2">
-          <Sparkle size={18} class="text-amber-400 animate-pulse" />
-          <h3 class="font-outfit font-bold text-sm md:text-base text-white">
-            {$t("macro.summary.title")}
-          </h3>
-        </div>
-        <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full border bg-emerald-500/15 text-emerald-300 border-emerald-500/30">
-          {$t("macro.summary.badge")}
+  <!-- Section 1: Kawat Berita Makro Global & Komoditas (Editorial Split Layout Antislop) -->
+  <div class="mb-10">
+    <div class="flex items-center justify-between gap-3 mb-4 flex-wrap">
+      <div class="flex items-center gap-2.5">
+        <div class="w-2.5 h-5 bg-gradient-to-b from-purple-500 to-indigo-600 rounded-full shadow-[0_0_8px_rgba(168,85,247,0.3)]"></div>
+        <h3 class="font-outfit font-extrabold text-sm md:text-base text-white tracking-tight flex items-center gap-2">
+          <span>{$t("macro.suite.title")}</span>
+        </h3>
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-purple-500/10 text-purple-300 border border-purple-500/25 text-[10px] font-mono font-bold tracking-wider">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          LIVE FEED
         </span>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
-        {#each summaryPoints as point, idx}
-          <div class="flex items-start gap-2.5 bg-slate-950/40 p-3 rounded-xl border border-slate-800/60">
-            <span class="flex items-center justify-center w-5 h-5 rounded-md bg-[#E1242E]/20 text-[#E1242E] font-bold text-[10px] shrink-0 mt-0.5">
-              {idx + 1}
-            </span>
-            <span class="text-xs text-slate-300 leading-relaxed">{point}</span>
+      <div class="flex items-center gap-2.5 text-xs">
+        <span class="text-slate-500 font-mono text-[11px] hidden sm:inline">Sync: {lastSyncTime}</span>
+        <button
+          type="button"
+          on:click={loadData}
+          disabled={isRefreshing}
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold border border-slate-700/80 transition-all cursor-pointer shadow-sm disabled:opacity-50"
+        >
+          <ArrowsClockwise size={13} class={isRefreshing ? "animate-spin text-purple-400" : "text-slate-400"} />
+          <span>{isRefreshing ? $t("macro.verdict.refreshing") : $t("macro.verdict.refreshBtn")}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Editorial Split Grid: Lead Story (Left) + Market Wire List (Right) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- Lead Story Card (lg:col-span-7) -->
+      {#if leadStory}
+        <div class="lg:col-span-7 bg-[#0A0E17] border border-white/10 hover:border-purple-500/40 rounded-2xl p-5 md:p-6 transition-all flex flex-col justify-between group shadow-lg">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-3 flex-wrap text-[11px] font-mono">
+              <span class="px-2.5 py-0.5 rounded-md bg-purple-500/15 text-purple-300 border border-purple-500/30 font-bold uppercase tracking-wider">
+                {leadStory.source || "Global Macro News"}
+              </span>
+              <span class="flex items-center gap-1 text-slate-400">
+                <Clock size={12} class="text-purple-400" />
+                <span>{leadStory.time || leadStory.date || "Baru saja"}</span>
+              </span>
+            </div>
+
+            {#if leadStory.url || leadStory.source_url}
+              <a
+                href={leadStory.url || leadStory.source_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-block font-outfit font-extrabold text-base md:text-xl text-white group-hover:text-purple-300 leading-snug transition-colors cursor-pointer mb-3"
+              >
+                <span>{leadStory.title}</span>
+                <ArrowUpRight size={16} class="inline ml-1 text-slate-500 group-hover:text-purple-400" />
+              </a>
+            {:else}
+              <h4 class="font-outfit font-extrabold text-base md:text-xl text-white group-hover:text-purple-300 leading-snug mb-3">
+                {leadStory.title}
+              </h4>
+            {/if}
+
+            <p class="text-xs text-slate-400 leading-relaxed line-clamp-2">
+              Katalis makro global utama saat ini memandu transmisi likuiditas rilis berita resmi bursa ke pergerakan harga lintas aset dan arus modal institusional.
+            </p>
           </div>
-        {/each}
-      </div>
 
-      <div class="pt-3 border-t border-slate-800/80 text-[10px] text-slate-500 flex items-center justify-between font-mono">
-        <span>Global Macro & CME Comex Intelligence</span>
-        <span class="text-emerald-400 font-semibold">100% Verified Feed</span>
-      </div>
-    </div>
-
-    <!-- Bottom Section: Breaking News Cards with Selengkapnya Expander - Up to 10 News -->
-    <div class="w-full flex flex-col space-y-3">
-      <div class="flex items-center justify-between px-1 mb-1">
-        <div class="flex items-center gap-2">
-          <Newspaper size={16} class="text-purple-400" />
-          <h3 class="font-outfit font-bold text-sm text-white">
-            {$t("macro.top3.title")}
-          </h3>
-        </div>
-        <span class="text-[11px] text-slate-500 font-mono">
-          {$language === 'en' ? "Daily Scraper 06:00 WIB" : "Scraper Harian 06.00 WIB"}
-        </span>
-      </div>
-
-      <div class="grid grid-cols-1 gap-3">
-        {#each (displayedNews.length > 0 ? displayedNews : defaultTop3) as item}
-          <div class="bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-purple-500/40 rounded-xl p-3.5 transition-all duration-200 group flex items-start justify-between gap-3 shadow-md">
-            <div class="flex-1">
-              <div class="flex items-center gap-2 text-[10px] text-slate-400 font-mono mb-1.5 flex-wrap">
-                {#if item.url || item.source_url}
-                  <a
-                    href={item.url || item.source_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-500/15 hover:bg-purple-500/30 text-purple-300 hover:text-white border border-purple-500/30 hover:border-purple-400/60 font-bold uppercase tracking-wider transition-all cursor-pointer"
-                    title={$language === 'en' ? "Open publisher article" : "Buka artikel penerbit"}
-                  >
-                    <span>{item.source || "Global Macro News"}</span>
-                    <ArrowUpRight size={11} class="text-purple-400 group-hover:text-purple-200" />
-                  </a>
-                {:else}
-                  <span class="px-2 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 font-bold uppercase tracking-wider">
-                    {item.source || "Global Macro News"}
-                  </span>
-                {/if}
-                <span>•</span>
-                {#if item.date}
-                  <span class="flex items-center gap-1 text-slate-300 font-mono">
-                    <CalendarBlank size={11} class="text-purple-400" />
-                    <span>{item.date}</span>
-                  </span>
-                  <span>•</span>
-                {/if}
-                <span class="flex items-center gap-1">
-                  <Clock size={11} />
-                  <span>{item.time || ($language === 'en' ? "Just now" : "Baru saja")}</span>
+          <!-- Bottom Micro-Summary Grid -->
+          <div class="mt-5 pt-4 border-t border-white/5 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+            {#each summaryPoints.slice(0, 3) as point, pIdx}
+              <div class="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800/80 text-slate-300 flex items-start gap-2">
+                <span class="w-4 h-4 rounded bg-[#E1242E]/20 text-[#E1242E] font-bold text-[9px] flex items-center justify-center shrink-0 mt-0.5">
+                  {pIdx + 1}
                 </span>
-                {#if item.category}
-                  <span>•</span>
-                  <span class="text-slate-400">{item.category}</span>
-                {/if}
+                <span class="line-clamp-2 text-[10px] leading-tight">{point}</span>
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      <!-- Market Wire Feed List (lg:col-span-5) -->
+      <div class="lg:col-span-5 flex flex-col gap-2.5">
+        {#each wireStories as item}
+          <div class="bg-[#0A0E17] hover:bg-[#0E1422] border border-white/10 hover:border-purple-500/30 rounded-xl p-3.5 transition-all group flex items-start justify-between gap-3 shadow-sm">
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-2 text-[10px] text-slate-400 font-mono mb-1.5 flex-wrap">
+                <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-semibold uppercase tracking-wider text-[9px]">
+                  {item.source || "Market Wire"}
+                </span>
+                <span>•</span>
+                <span>{item.time || item.date || "Baru saja"}</span>
               </div>
 
               {#if item.url || item.source_url}
@@ -529,47 +550,44 @@
                   href={item.url || item.source_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  class="group/link inline-flex items-start gap-1.5 text-xs md:text-sm font-semibold text-slate-200 hover:text-purple-300 leading-snug transition-colors cursor-pointer"
+                  class="block text-xs md:text-sm font-semibold text-slate-200 group-hover:text-purple-300 leading-snug transition-colors line-clamp-2"
                 >
-                  <span>{item.title}</span>
-                  <ArrowUpRight size={13} class="shrink-0 text-slate-500 group-hover/link:text-purple-400 transition-colors mt-0.5" />
+                  {item.title}
                 </a>
               {:else}
-                <h4 class="text-xs md:text-sm font-semibold text-slate-200 group-hover:text-white leading-snug">
+                <h4 class="text-xs md:text-sm font-semibold text-slate-200 group-hover:text-white leading-snug line-clamp-2">
                   {item.title}
                 </h4>
               {/if}
             </div>
 
-            <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded border {item.impact === 'High' || item.impact === 'Tinggi' ? 'bg-rose-500/15 text-rose-300 border-rose-500/30' : 'bg-purple-500/10 text-purple-300 border-purple-500/30'}">
-              {item.impact || ($language === 'en' ? "High" : "Tinggi")}
+            <span class="shrink-0 text-[9px] font-bold px-2 py-0.5 rounded border {item.impact === 'High' || item.impact === 'Tinggi' ? 'bg-rose-500/15 text-rose-300 border-rose-500/30' : 'bg-slate-800 text-slate-400 border-slate-700'}">
+              {item.impact || "High"}
             </span>
           </div>
         {/each}
-      </div>
 
-      <!-- Selengkapnya Toggle Button - Expands up to max 10 news -->
-      {#if allMacroNews.length > 3}
-        <div class="flex justify-center pt-2">
+        <!-- Toggle expander button -->
+        {#if macroNewsList.length > 5}
           <button
             type="button"
             on:click={() => (showAllNews = !showAllNews)}
-            class="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 hover:border-purple-500/40 text-xs font-medium text-slate-300 hover:text-white transition-all cursor-pointer shadow-sm"
+            class="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-slate-900/60 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-300 hover:text-white transition-all cursor-pointer"
           >
             {#if showAllNews}
-              <CaretUp size={14} class="text-purple-400" />
-              <span>{$language === 'en' ? "Show Less" : "Tampilkan Lebih Sedikit"}</span>
+              <CaretUp size={13} class="text-purple-400" />
+              <span>Tampilkan Lebih Sedikit</span>
             {:else}
-              <CaretDown size={14} class="text-purple-400" />
-              <span>{$language === 'en' ? "Show More News" : "Lihat Selengkapnya"}</span>
+              <CaretDown size={13} class="text-purple-400" />
+              <span>Lihat Selengkapnya ({macroNewsList.length - 5} Berita)</span>
             {/if}
           </button>
-        </div>
-      {/if}
+        {/if}
+      </div>
     </div>
   </div>
 
-  <!-- XAU Analysis Section Title -->
+  <!-- Section 2: XAU Analysis (GOLD / XAUUSD) Section Title -->
   <div class="flex items-center justify-between mb-4 mt-6">
     <div class="flex items-center gap-2.5">
       <div class="w-2.5 h-6 bg-gradient-to-b from-amber-400 to-amber-600 rounded-full shadow-[0_0_8px_rgba(251,191,36,0.4)]"></div>
@@ -577,7 +595,7 @@
         <span>{$t("macro.xau_analysis.title")}</span>
       </h3>
       <span class="px-2.5 py-0.5 text-[10px] md:text-[11px] font-extrabold rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono tracking-wider shadow-sm">
-        {$t("macro.xau_analysis.badge")}
+        MESIN ARBITRASE 4 DATA
       </span>
     </div>
   </div>
@@ -596,26 +614,21 @@
 
     <button
       type="button"
-      on:click={() => (activeTab = 'auto-verdict')}
-      class="px-4 py-2 rounded-xl transition-all cursor-pointer shrink-0 {activeTab === 'auto-verdict' ? 'bg-[#E1242E] text-white shadow-lg shadow-[#E1242E]/20' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
+      on:click={() => (activeTab = 'council')}
+      class="px-4 py-2 rounded-xl transition-all cursor-pointer shrink-0 flex items-center gap-1.5 {activeTab === 'council' ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 font-bold' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
     >
-      {$t("macro.verdict.tab")}
+      <Buildings size={15} />
+      <span>15 Meja Dewan Spesialis AI</span>
+      <span class="text-[9px] px-1.5 py-0.2 rounded-full font-bold {activeTab === 'council' ? 'bg-slate-950 text-amber-300' : 'bg-amber-500/20 text-amber-300'}">{selectedCatalystId}</span>
     </button>
 
     <button
       type="button"
       on:click={() => (activeTab = 'calendar')}
-      class="px-4 py-2 rounded-xl transition-all cursor-pointer shrink-0 {activeTab === 'calendar' ? 'bg-[#E1242E] text-white shadow-lg shadow-[#E1242E]/20' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
+      class="px-4 py-2 rounded-xl transition-all cursor-pointer shrink-0 flex items-center gap-1.5 {activeTab === 'calendar' ? 'bg-[#E1242E] text-white shadow-lg shadow-[#E1242E]/20' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
     >
-      {$t("macro.calendar.tab")}
-    </button>
-
-    <button
-      type="button"
-      on:click={() => (activeTab = 'council')}
-      class="px-4 py-2 rounded-xl transition-all cursor-pointer shrink-0 {activeTab === 'council' ? 'bg-[#E1242E] text-white shadow-lg shadow-[#E1242E]/20' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
-    >
-      {$t("macro.council.tab")}
+      <CalendarBlank size={15} />
+      <span>{$t("macro.calendar.tab")}</span>
     </button>
   </div>
 
@@ -639,17 +652,30 @@
           </p>
         </div>
 
-        <!-- Catalyst Pills -->
-        <div class="flex items-center gap-2 flex-wrap">
-          {#each (arbitrageCatalysts.length > 0 ? arbitrageCatalysts : [{ catalyst_id: "PPI" }, { catalyst_id: "CPI" }, { catalyst_id: "NFP" }, { catalyst_id: "FOMC" }]) as cat}
-            <button
-              type="button"
-              on:click={() => selectCatalyst(cat.catalyst_id)}
-              class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 {selectedCatalystId === cat.catalyst_id ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/30 font-extrabold' : 'bg-slate-900 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'}"
-            >
-              <span>{cat.catalyst_id}</span>
-            </button>
-          {/each}
+        <!-- Catalyst Pills & Quick Sync Button -->
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <div class="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-950/80 border border-slate-800">
+            {#each (arbitrageCatalysts.length > 0 ? arbitrageCatalysts : [{ catalyst_id: "PPI" }, { catalyst_id: "CPI" }, { catalyst_id: "NFP" }, { catalyst_id: "FOMC" }]) as cat}
+              <button
+                type="button"
+                on:click={() => selectCatalyst(cat.catalyst_id)}
+                class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 {selectedCatalystId === cat.catalyst_id ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/30 font-extrabold' : 'text-slate-400 hover:text-white hover:bg-slate-900'}"
+              >
+                <span>{cat.catalyst_id}</span>
+              </button>
+            {/each}
+          </div>
+
+          <button
+            type="button"
+            on:click={syncFromCalendar}
+            disabled={isSyncingCalendar}
+            title="Tarik nilai rilis terkini langsung dari Kalender Resmi TradingView"
+            class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 hover:border-amber-400/60 transition-all cursor-pointer shadow-sm disabled:opacity-50"
+          >
+            <Lightning size={14} class={isSyncingCalendar ? "animate-spin text-amber-400" : "text-amber-400"} />
+            <span>{isSyncingCalendar ? "Sinkronisasi..." : "⚡ Tarik Data Rilis Terkini"}</span>
+          </button>
         </div>
       </div>
 
@@ -808,6 +834,74 @@
           </div>
         </div>
       {/if}
+
+      <!-- Live Feed Berita Khusus Katalis Terpilih (TradingView & Official Wire) -->
+      <div class="mt-8 pt-6 border-t border-slate-800/80">
+        <div class="flex items-center justify-between mb-4 flex-wrap gap-2">
+          <div class="flex items-center gap-2">
+            <Newspaper size={17} class="text-amber-400" />
+            <h3 class="font-outfit font-bold text-sm md:text-base text-white">
+              Berita Terkini & Analisis Rilis: <span class="text-amber-400 font-mono">{selectedCatalystId}</span>
+            </h3>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">
+              Live Verified Feed
+            </span>
+          </div>
+          <span class="text-[11px] text-slate-500 font-mono">
+            TradingView News, Fed Wire & Reuters
+          </span>
+        </div>
+
+        {#if isCatalystNewsLoading}
+          <div class="p-8 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+            <ArrowsClockwise size={16} class="animate-spin text-amber-400" />
+            <span>Memuat berita resmi {selectedCatalystId}...</span>
+          </div>
+        {:else if catalystNews.length === 0}
+          <div class="p-6 rounded-xl bg-slate-900/40 border border-slate-800/60 text-center text-xs text-slate-400">
+            Belum ada rilis berita mendadak untuk katalis {selectedCatalystId} dalam 24 jam terakhir. Gunakan tombol kalkulator di atas untuk memproyeksikan skenario rilis.
+          </div>
+        {:else}
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {#each catalystNews as news}
+              <div class="p-3.5 rounded-xl bg-[#0A0E17] hover:bg-[#0E1422] border border-white/10 hover:border-amber-500/40 transition-all flex flex-col justify-between group shadow-sm">
+                <div>
+                  <div class="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-2 gap-2 flex-wrap">
+                    <span class="px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/25 font-bold uppercase tracking-wider">
+                      {news.source || "TradingView"}
+                    </span>
+                    <span class="flex items-center gap-1 text-slate-400">
+                      <Clock size={11} />
+                      <span>{news.time || news.date || "Baru saja"}</span>
+                    </span>
+                  </div>
+                  {#if news.url || news.source_url}
+                    <a
+                      href={news.url || news.source_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex items-start gap-1 text-xs md:text-sm font-semibold text-slate-200 group-hover:text-amber-300 leading-snug transition-colors"
+                    >
+                      <span>{news.title}</span>
+                      <ArrowUpRight size={13} class="shrink-0 text-slate-500 group-hover:text-amber-400 transition-colors mt-0.5" />
+                    </a>
+                  {:else}
+                    <h4 class="text-xs md:text-sm font-semibold text-slate-200 group-hover:text-white leading-snug">
+                      {news.title}
+                    </h4>
+                  {/if}
+                </div>
+                <div class="mt-3 pt-2 border-t border-white/5 flex items-center justify-between text-[10px] text-slate-500">
+                  <span class="text-slate-400">{news.category || "US Economic Indicator"}</span>
+                  <span class="px-1.5 py-0.2 rounded font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                    High Impact
+                  </span>
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
     </div>
   {/if}
 
@@ -1099,18 +1193,44 @@
           <div>
             <div class="flex items-center justify-between gap-2 mb-2">
               <span class="font-outfit font-bold text-sm text-white">{desk.name}</span>
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded border {desk.bias === 'BULLISH' ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' : (desk.bias === 'BEARISH' ? 'bg-rose-500/15 text-rose-400 border-rose-500/30' : 'bg-amber-500/15 text-amber-400 border-amber-500/30')}">
-                {desk.bias}
-              </span>
+              {#if !desk.thesis || desk.bias === 'PROCESSING'}
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded border bg-amber-500/10 text-amber-300 border-amber-500/30 flex items-center gap-1">
+                  <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+                  PROCESSING
+                </span>
+              {:else}
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded border {desk.bias === 'BULLISH' ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' : (desk.bias === 'BEARISH' ? 'bg-rose-500/15 text-rose-400 border-rose-500/30' : 'bg-amber-500/15 text-amber-400 border-amber-500/30')}">
+                  {desk.bias}
+                </span>
+              {/if}
             </div>
             <div class="text-[11px] text-purple-400 font-medium mb-3">{desk.title}</div>
-            <p class="text-xs text-slate-300 leading-relaxed mb-4">{desk.thesis}</p>
+            {#if !desk.thesis || desk.bias === 'PROCESSING'}
+              <div class="py-5 px-3 flex flex-col items-center justify-center text-center space-y-1.5 rounded-xl bg-slate-950/40 border border-slate-800/40 my-2">
+                <div class="flex items-center gap-1.5 text-amber-400 text-xs font-mono font-medium">
+                  <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                  <span>{$language === 'en' ? 'Evaluating Catalyst Data...' : 'Sedang Memproses Analisis...'}</span>
+                </div>
+                <p class="text-[11px] text-slate-500 max-w-xs leading-relaxed">
+                  {$language === 'en' ? `Specialist desk evaluating simultaneous release of ${selectedCatalystId}.` : `Meja spesialis sedang mengevaluasi rilis data simultan ${selectedCatalystId}.`}
+                </p>
+              </div>
+            {:else}
+              <p class="text-xs text-slate-300 leading-relaxed mb-4">{desk.thesis}</p>
+            {/if}
           </div>
 
-          <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] font-mono text-slate-400">
-            <span>{$t("macro.council.conviction")}: <strong class="text-white">{desk.conviction}%</strong></span>
-            <span>{$t("macro.council.impactPips")}: <strong class="{desk.pips && desk.pips.startsWith('-') ? 'text-rose-400' : 'text-emerald-400'}">{desk.pips}</strong></span>
-          </div>
+          {#if !desk.thesis || desk.bias === 'PROCESSING'}
+            <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] font-mono text-slate-500">
+              <span>{$t("macro.council.conviction")}: <span class="text-slate-400">—</span></span>
+              <span>{$t("macro.council.impactPips")}: <span class="text-slate-400">—</span></span>
+            </div>
+          {:else}
+            <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] font-mono text-slate-400">
+              <span>{$t("macro.council.conviction")}: <strong class="text-white">{desk.conviction}%</strong></span>
+              <span>{$t("macro.council.impactPips")}: <strong class="{desk.pips && desk.pips.startsWith('-') ? 'text-rose-400' : 'text-emerald-400'}">{desk.pips}</strong></span>
+            </div>
+          {/if}
         </div>
       {/each}
     </div>

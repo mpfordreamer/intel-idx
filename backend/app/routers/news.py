@@ -249,6 +249,24 @@ async def _get_macro_items_from_cache(limit: int = 30) -> List[Dict[str, Any]]:
         except Exception as ge:
             logger.debug(f"Failed to read gold news history: {ge}")
 
+    # Inject verified Arbitrage High-Impact news (PPI, CPI, NFP, FOMC)
+    macro_cache_dir = Path(__file__).resolve().parent.parent.parent / "cache" / "macro"
+    for cat_id in ("ppi", "cpi", "nfp", "fomc"):
+        arb_cache = macro_cache_dir / f"arbitrage_{cat_id}_news.jsonl"
+        if arb_cache.exists():
+            try:
+                with open(arb_cache, "r", encoding="utf-8") as af:
+                    for line in af:
+                        if not line.strip():
+                            continue
+                        a_item = json.loads(line)
+                        at = a_item.get("title", "").strip()
+                        if at and at not in seen_titles:
+                            seen_titles.add(at)
+                            macro_items.append(a_item)
+            except Exception:
+                pass
+
     # Prioritaskan Top 3 berita paling panas menggunakan penalaran Thinking AI
     ranked_items = await _rank_top3_hottest_macro_news(macro_items)
     return ranked_items[:limit]

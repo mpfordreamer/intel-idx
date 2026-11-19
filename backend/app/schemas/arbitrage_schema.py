@@ -67,4 +67,5 @@ class ArbitrageEvaluateResponse(BaseModel):
     tactical_action: str
     institutional_summary: str
     evaluated_metrics: List[ArbitrageSubMetric]
+    council_specialists: Optional[List[dict]] = None
     timestamp: datetime = Field(default_factory=utc_now)
