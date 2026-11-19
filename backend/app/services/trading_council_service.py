@@ -239,6 +239,20 @@ class TradingCouncilService:
     Provides non-blocking async execution, dual news intelligence, and resilient LLM arbitration.
     """
 
+    CURRENCY_TO_COUNTRY: Dict[str, str] = {
+        "USD": "US",
+        "EUR": "EU",
+        "GBP": "GB",
+        "JPY": "JP",
+        "CNY": "CN",
+        "AUD": "AU",
+        "CAD": "CA",
+        "CHF": "CH",
+        "NZD": "NZ",
+        "IDR": "ID",
+    }
+    COUNTRY_TO_CURRENCY: Dict[str, str] = {v: k for k, v in CURRENCY_TO_COUNTRY.items()}
+
     def __init__(self):
         self.hermes_svc = HermesService()
         self.tv_scraper = TradingViewNewsScraper()
@@ -647,16 +661,22 @@ class TradingCouncilService:
         category: Optional[str] = None,
         query: Optional[str] = None,
         limit: int = 300,
+        force_live: bool = False,
     ) -> EconomicCalendarResponse:
         """
         Retrieves filtered economic calendar events with week strip navigator.
         Uses multi-tier cache and live TradingView economic calendar API.
+        Includes bidirectional currency-to-country normalizer (e.g. USD matches US).
         """
         if not self._cached_events:
             await self._load_calendar_tiered_cache()
-        if not self._cached_events or (time.time() - self._last_calendar_fetch_time > 3600):
+        if force_live or not self._cached_events or (time.time() - self._last_calendar_fetch_time > 3600):
             try:
-                await self.fetch_live_economic_calendar(date_from=date_from, date_to=date_to, countries=country or "US,EU,GB")
+                c_fetch = "US,EU,GB"
+                if country and country.strip().upper() not in ("ALL", "NONE", "*"):
+                    c_clean = country.strip().upper()
+                    c_fetch = self.CURRENCY_TO_COUNTRY.get(c_clean, c_clean)
+                await self.fetch_live_economic_calendar(date_from=date_from, date_to=date_to, countries=c_fetch, force_live=force_live)
             except Exception as e:
                 logger.warning(f"Live calendar fetch encountered error: {e}")
 
@@ -673,8 +693,12 @@ class TradingCouncilService:
                 continue
             if date_to and ev_date > date_to:
                 continue
-            if country and ev.get("country", "").upper() != country.upper():
-                continue
+            if country and country.strip().upper() not in ("ALL", "NONE", "*"):
+                target_code = country.strip().upper()
+                mapped_country = self.CURRENCY_TO_COUNTRY.get(target_code, target_code)
+                ev_country = ev.get("country", "").upper()
+                if ev_country != target_code and ev_country != mapped_country:
+                    continue
             if impact_min and ev.get("impact", 1) < impact_min:
                 continue
             if category and category.lower() not in ev.get("category", "").lower():

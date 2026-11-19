@@ -287,11 +287,12 @@ async def get_gold_economic_calendar(
     date_from: Optional[str] = Query(default=None, description="Filter tanggal awal (YYYY-MM-DD)"),
     date_to: Optional[str] = Query(default=None, description="Filter tanggal akhir (YYYY-MM-DD)"),
     date_exact: Optional[str] = Query(default=None, description="Filter tanggal tertentu (YYYY-MM-DD)"),
-    country: Optional[str] = Query(default="USD", description="Filter negara ISO (default USD untuk XAU/USD)"),
+    country: Optional[str] = Query(default=None, description="Filter negara ISO (None=semua global, US/EU/GB)"),
     impact: Optional[int] = Query(default=None, ge=1, le=3, description="Filter dampak minimum (1-3)"),
     category: Optional[str] = Query(default=None, description="Filter kategori"),
     query: Optional[str] = Query(default=None, description="Pencarian kata kunci"),
-    limit: int = Query(default=60, ge=1, le=300, description="Batas jumlah peristiwa"),
+    limit: int = Query(default=300, ge=1, le=500, description="Batas jumlah peristiwa"),
+    force_live: bool = Query(default=False, description="Paksa sinkronisasi live langsung dari TradingView"),
 ):
     """
     Fungsi/Tujuan:
@@ -309,6 +310,7 @@ async def get_gold_economic_calendar(
             category=category,
             query=query,
             limit=limit,
+            force_live=force_live,
         )
         if hasattr(res, "events") and isinstance(res.events, list):
             res.events.sort(key=lambda ev: (getattr(ev, "date", "") or "", getattr(ev, "time", "") or ""), reverse=True)

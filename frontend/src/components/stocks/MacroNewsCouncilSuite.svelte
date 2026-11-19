@@ -23,9 +23,11 @@
     Scales,
     WarningCircle,
     Lightning,
-    CheckCircle
+    CheckCircle,
+    MagnifyingGlass
   } from 'phosphor-svelte';
   import { clientCacheDB } from '../../models/clientCacheDB';
+  import { resolveApiUrl } from '../../services/apiClient';
 
   let activeTab: 'arbitrage' | 'auto-verdict' | 'calendar' | 'council' = 'arbitrage';
   let isRefreshing = false;
@@ -103,8 +105,29 @@
   let selectedImpactFilter: number | null = null;
   let selectedCurrencyFilter: string = "ALL";
   let calendarTimeRange: 'all' | 'upcoming' | 'today' | 'week' = 'all';
+  let calendarSearchQuery: string = "";
 
-  const todayIsoDate = new Date().toISOString().split('T')[0];
+  const todayIsoDate = new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
+
+  const tomorrowIsoDate = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return new Intl.DateTimeFormat('en-CA', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(d);
+  })();
+
+  function isTier1ArbitrageEvent(title: string): boolean {
+    if (!title) return false;
+    const t = title.toUpperCase();
+    return t.includes("CPI") || t.includes("PPI") || t.includes("NFP") || t.includes("NON-FARM") || t.includes("PAYROLL") || t.includes("FOMC") || t.includes("FED RATE") || t.includes("FEDERAL RESERVE");
+  }
 
   $: displayedNews = showAllNews
     ? (allMacroNews.length > 0 ? allMacroNews.slice(0, 10) : defaultTop3)
@@ -177,7 +200,7 @@
   async function loadCatalystNews(catId: string) {
     isCatalystNewsLoading = true;
     try {
-      const res = await fetch(`/api/v1/xau/arbitrage-4-news/news?catalyst_id=${catId}&limit=10`);
+      const res = await fetch(resolveApiUrl(`/api/v1/xau/arbitrage-4-news/news?catalyst_id=${catId}&limit=10`));
       if (res.ok) {
         catalystNews = await res.json();
       } else {
@@ -194,7 +217,7 @@
   async function syncFromCalendar() {
     isSyncingCalendar = true;
     try {
-      const res = await fetch(`/api/v1/xau/arbitrage-4-news/sync?catalyst_id=${selectedCatalystId}`);
+      const res = await fetch(resolveApiUrl(`/api/v1/xau/arbitrage-4-news/sync?catalyst_id=${selectedCatalystId}`));
       if (res.ok) {
         const syncedTemplate = await res.json();
         if (syncedTemplate && Array.isArray(syncedTemplate.metrics)) {
@@ -211,7 +234,7 @@
 
   async function loadArbitrageTemplates() {
     try {
-      const res = await fetch("/api/v1/xau/arbitrage-4-news/catalysts");
+      const res = await fetch(resolveApiUrl("/api/v1/xau/arbitrage-4-news/catalysts"));
       if (res.ok) {
         arbitrageCatalysts = await res.json();
         if (arbitrageCatalysts.length > 0) {
@@ -238,7 +261,7 @@
     if (!editableMetrics || editableMetrics.length !== 4) return;
     isArbitrageLoading = true;
     try {
-      const res = await fetch("/api/v1/xau/arbitrage-4-news/evaluate", {
+      const res = await fetch(resolveApiUrl("/api/v1/xau/arbitrage-4-news/evaluate"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -269,7 +292,7 @@
       // 1. Fetch Latest Market News - max 10 news items
       try {
         isNewsLoading = true;
-        const nRes = await fetch("/api/v1/news/feed?market=macro&limit=10");
+        const nRes = await fetch(resolveApiUrl("/api/v1/news/feed?market=macro&limit=10"));
         if (nRes.ok) {
           const nJson = await nRes.json();
           const items = nJson.data || nJson || [];
@@ -289,7 +312,7 @@
 
       // 2. Fetch Automated AI Decision
       try {
-        const decRes = await fetch("/api/v1/news/ai-decision");
+        const decRes = await fetch(resolveApiUrl("/api/v1/news/ai-decision"));
         if (decRes.ok) {
           const dec = await decRes.json();
           if (dec.catalyst) {
@@ -369,23 +392,31 @@
 
       // 3. Fetch Economic Calendar (Up to 300 events covering past 2 days and upcoming month)
       calendarLoading = true;
-      let res = await fetch("/api/v1/xau/calendar?limit=300");
+      let res = await fetch(resolveApiUrl("/api/v1/xau/calendar?limit=300"));
       if (!res.ok) {
-        res = await fetch("/api/v1/news/calendar?limit=300");
+        res = await fetch(resolveApiUrl("/api/v1/news/calendar?limit=300"));
       }
       if (res.ok) {
         const json = await res.json();
-        calendarEvents = json.events || json || [];
-        await clientCacheDB.saveNavbarCategoryCache("xau", "calendar_events", calendarEvents, 1800000);
+        const evList = json.events || json || [];
+        if (Array.isArray(evList) && evList.length > 0) {
+          calendarEvents = evList;
+          await clientCacheDB.saveNavbarCategoryCache("xau", "calendar_events", calendarEvents, 900000);
+        } else {
+          const cached = await clientCacheDB.getNavbarCategoryCache<any[]>("xau", "calendar_events");
+          if (cached && cached.data && cached.data.length > 0) {
+            calendarEvents = cached.data;
+          }
+        }
       } else {
         const cached = await clientCacheDB.getNavbarCategoryCache<any[]>("xau", "calendar_events");
-        if (cached && cached.data) {
+        if (cached && cached.data && cached.data.length > 0) {
           calendarEvents = cached.data;
         }
       }
     } catch {
       const cached = await clientCacheDB.getNavbarCategoryCache<any[]>("xau", "calendar_events");
-      if (cached && cached.data) {
+      if (cached && cached.data && cached.data.length > 0) {
         calendarEvents = cached.data;
       }
     } finally {
@@ -399,14 +430,28 @@
     if (calendarLoading) return;
     calendarLoading = true;
     try {
-      let res = await fetch("/api/v1/xau/calendar?limit=300");
+      // Trigger live sync to TradingView endpoint
+      try {
+        let syncRes = await fetch(resolveApiUrl("/api/v1/xau/calendar/sync"), { method: "POST" });
+        if (!syncRes.ok) {
+          await fetch(resolveApiUrl("/api/v1/news/calendar/sync?force_live=true"), { method: "POST" });
+        }
+      } catch (err) {
+        console.warn("Live sync trigger skipped:", err);
+      }
+
+      // Fetch refreshed 300 events
+      let res = await fetch(resolveApiUrl("/api/v1/xau/calendar?limit=300&force_live=true"));
       if (!res.ok) {
-        res = await fetch("/api/v1/news/calendar?limit=300");
+        res = await fetch(resolveApiUrl("/api/v1/news/calendar?limit=300"));
       }
       if (res.ok) {
         const json = await res.json();
-        calendarEvents = json.events || json || [];
-        await clientCacheDB.saveNavbarCategoryCache("xau", "calendar_events", calendarEvents, 1800000);
+        const evList = json.events || json || [];
+        if (Array.isArray(evList) && evList.length > 0) {
+          calendarEvents = evList;
+          await clientCacheDB.saveNavbarCategoryCache("xau", "calendar_events", calendarEvents, 900000);
+        }
       }
     } catch (e) {
       console.warn("Calendar refresh error:", e);
@@ -422,13 +467,23 @@
 
   $: filteredCalendarEvents = calendarEvents
     .filter((ev) => {
+      if (calendarSearchQuery.trim()) {
+        const q = calendarSearchQuery.toLowerCase().trim();
+        const titleMatch = (ev.title || ev.event || '').toLowerCase().includes(q);
+        const countryMatch = (ev.country || '').toLowerCase().includes(q);
+        if (!titleMatch && !countryMatch) return false;
+      }
       if (onlyHighImpactXau) {
-        const titleUpper = (ev.title || ev.event || '').toUpperCase();
-        const isTier1 = titleUpper.includes("NFP") || titleUpper.includes("PAYROLL") || titleUpper.includes("CPI") || titleUpper.includes("PPI") || titleUpper.includes("FOMC") || titleUpper.includes("FED") || titleUpper.includes("RATE");
+        const isTier1 = isTier1ArbitrageEvent(ev.title || ev.event || '');
         if (!isTier1 && ev.impact !== 3) return false;
       }
       if (selectedImpactFilter && ev.impact !== selectedImpactFilter) return false;
-      if (selectedCurrencyFilter !== "ALL" && ev.country !== selectedCurrencyFilter) return false;
+      if (selectedCurrencyFilter !== "ALL") {
+        const target = selectedCurrencyFilter.toUpperCase();
+        const evCountry = (ev.country || '').toUpperCase();
+        const isMatch = evCountry === target || (target === 'USD' && evCountry === 'US') || (target === 'EUR' && evCountry === 'EU') || (target === 'GBP' && evCountry === 'GB');
+        if (!isMatch) return false;
+      }
       if (calendarTimeRange === 'today') {
         return ev.date === todayIsoDate;
       }
@@ -450,6 +505,37 @@
       const dateB = `${b.date || ''} ${b.time || ''}`;
       return dateA.localeCompare(dateB);
     });
+
+  // Group events by date for elegant Date Header Ribbons (Antislop Design)
+  $: groupedCalendarEvents = (() => {
+    const groups: { date: string; displayDate: string; isToday: boolean; isTomorrow: boolean; events: any[] }[] = [];
+    const map = new Map<string, any[]>();
+    for (const ev of filteredCalendarEvents) {
+      const d = ev.date || todayIsoDate;
+      if (!map.has(d)) map.set(d, []);
+      map.get(d)!.push(ev);
+    }
+    for (const [dateStr, evs] of map.entries()) {
+      let displayDate = dateStr;
+      try {
+        const dObj = new Date(dateStr + "T00:00:00");
+        displayDate = dObj.toLocaleDateString($language === 'en' ? 'en-US' : 'id-ID', {
+          weekday: 'long',
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric'
+        });
+      } catch {}
+      groups.push({
+        date: dateStr,
+        displayDate,
+        isToday: dateStr === todayIsoDate,
+        isTomorrow: dateStr === tomorrowIsoDate,
+        events: evs
+      });
+    }
+    return groups;
+  })();
 </script>
 
 <div class="w-full mt-8 pt-8 border-t border-slate-800/80 text-white font-inter">
@@ -989,199 +1075,290 @@
     </div>
   {/if}
 
-  <!-- Tab 2: Kalender Ekonomi 2+ Tahun -->
+  <!-- Tab 2: Kalender Ekonomi 2+ Tahun (Antislop Financial Wire Design) -->
   {#if activeTab === 'calendar'}
-    <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 md:p-6 mb-8">
-      <!-- Calendar Filters Bar (Mobile Responsive & Clean) -->
-      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-slate-800 mb-4 text-xs">
-        <div class="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-5 overflow-x-auto no-scrollbar pb-1">
-          <!-- Time Range Selector with horizontal swipe feel on mobile -->
-          <div class="flex items-center gap-1.5 shrink-0">
-            <span class="text-slate-400 font-semibold mr-1">{$language === 'en' ? "Time Range:" : "Periode:"}</span>
+    <div class="bg-gradient-to-b from-[#0B101B] via-[#0D1322] to-slate-950 border border-slate-800/90 rounded-2xl p-5 md:p-6 mb-8 shadow-xl relative overflow-hidden">
+      <!-- Header & Toolbar -->
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-800/80 mb-5">
+        <div>
+          <div class="flex items-center gap-2 mb-1">
+            <CalendarBlank size={18} class="text-amber-400" />
+            <h3 class="font-outfit font-bold text-base md:text-lg text-white tracking-tight">
+              {$language === 'en' ? "Global Economic Releases Calendar" : "Kalender Rilis Peristiwa Ekonomi Global"}
+            </h3>
+            <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              LIVE TV SYNC
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">
+            {$language === 'en'
+              ? "Schedule of institutional macroeconomic releases, inflation prints, and central bank catalysts."
+              : "Jadwal rilis resmi indikator makroekonomi, inflasi, tenaga kerja, dan suku bunga acuan bank sentral."}
+          </p>
+        </div>
+
+        <!-- Quick Search & Refresh Action -->
+        <div class="flex items-center gap-2.5 shrink-0 flex-wrap sm:flex-nowrap">
+          <div class="relative flex items-center">
+            <MagnifyingGlass size={13} class="absolute left-3 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              bind:value={calendarSearchQuery}
+              placeholder={$language === 'en' ? "Search release / country..." : "Cari nama rilis / negara..."}
+              class="pl-8 pr-3 py-1.5 rounded-xl bg-slate-950/70 border border-slate-800 focus:border-amber-500/50 focus:outline-none text-xs text-slate-200 placeholder:text-slate-500 transition-all w-48 sm:w-56"
+            />
+            {#if calendarSearchQuery}
+              <button
+                type="button"
+                on:click={() => (calendarSearchQuery = '')}
+                class="absolute right-2.5 text-xs text-slate-400 hover:text-white"
+              >
+                ✕
+              </button>
+            {/if}
+          </div>
+
+          <button
+            type="button"
+            on:click={refreshCalendarOnly}
+            disabled={calendarLoading}
+            class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/90 hover:bg-slate-700/90 text-slate-200 border border-slate-700/80 transition-all cursor-pointer shadow-sm active:scale-95 disabled:opacity-50 shrink-0"
+            title="Sinkronisasi Data Terkini dari Kalender TradingView"
+          >
+            <ArrowsClockwise size={13} class={calendarLoading ? 'animate-spin text-amber-400' : 'text-slate-400'} />
+            <span>{$language === 'en' ? "Live Sync" : "Segarkan Kalender"}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Segmented Controls Filter Bar -->
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 mb-4 text-xs border-b border-slate-800/60">
+        <div class="flex flex-wrap items-center gap-3">
+          <!-- Time Range Segmented Controller -->
+          <div class="inline-flex items-center p-1 rounded-xl bg-slate-950/80 border border-slate-800/80 text-xs">
             <button
               type="button"
               on:click={() => (calendarTimeRange = 'all')}
-              class="px-2.5 py-1 rounded-lg text-xs font-medium transition-all {calendarTimeRange === 'all' ? 'bg-[#E1242E] text-white shadow-sm' : 'bg-slate-800 text-slate-400 hover:text-white'}"
+              class="px-3 py-1 rounded-lg text-xs font-medium transition-all {calendarTimeRange === 'all' ? 'bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30' : 'text-slate-400 hover:text-white'}"
             >
-              {$language === 'en' ? "All Releases" : "Semua Rilis"}
+              {$language === 'en' ? "All Releases" : "Semua"}
             </button>
             <button
               type="button"
               on:click={() => (calendarTimeRange = 'upcoming')}
-              class="px-2.5 py-1 rounded-lg text-xs font-medium transition-all {calendarTimeRange === 'upcoming' ? 'bg-[#E1242E] text-white shadow-sm' : 'bg-slate-800 text-slate-400 hover:text-white'}"
+              class="px-3 py-1 rounded-lg text-xs font-medium transition-all {calendarTimeRange === 'upcoming' ? 'bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30' : 'text-slate-400 hover:text-white'}"
             >
               {$language === 'en' ? "Upcoming" : "Mendatang"}
             </button>
             <button
               type="button"
               on:click={() => (calendarTimeRange = 'today')}
-              class="px-2.5 py-1 rounded-lg text-xs font-medium transition-all {calendarTimeRange === 'today' ? 'bg-[#E1242E] text-white shadow-sm' : 'bg-slate-800 text-slate-400 hover:text-white'}"
+              class="px-3 py-1 rounded-lg text-xs font-medium transition-all {calendarTimeRange === 'today' ? 'bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30' : 'text-slate-400 hover:text-white'}"
             >
               {$language === 'en' ? "Today" : "Hari Ini"}
             </button>
             <button
               type="button"
               on:click={() => (calendarTimeRange = 'week')}
-              class="px-2.5 py-1 rounded-lg text-xs font-medium transition-all {calendarTimeRange === 'week' ? 'bg-[#E1242E] text-white shadow-sm' : 'bg-slate-800 text-slate-400 hover:text-white'}"
+              class="px-3 py-1 rounded-lg text-xs font-medium transition-all {calendarTimeRange === 'week' ? 'bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30' : 'text-slate-400 hover:text-white'}"
             >
               {$language === 'en' ? "This Week" : "Pekan Ini"}
             </button>
           </div>
 
-          <!-- Impact Selector -->
-          <div class="flex items-center gap-1.5 shrink-0">
-            <span class="text-slate-400 font-semibold mr-1">{$t("macro.calendar.impact")}:</span>
+          <!-- Impact Filter -->
+          <div class="inline-flex items-center p-1 rounded-xl bg-slate-950/80 border border-slate-800/80 text-xs">
             <button
               type="button"
               on:click={() => (selectedImpactFilter = null)}
-              class="px-2 py-1 rounded-lg text-xs {selectedImpactFilter === null ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40' : 'bg-slate-800 text-slate-400'}"
+              class="px-2.5 py-1 rounded-lg text-xs transition-all {selectedImpactFilter === null ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'}"
             >
               {$t("macro.calendar.all")}
             </button>
             <button
               type="button"
               on:click={() => (selectedImpactFilter = 3)}
-              class="px-2 py-1 rounded-lg text-xs {selectedImpactFilter === 3 ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40' : 'bg-slate-800 text-slate-400'}"
+              class="px-2.5 py-1 rounded-lg text-xs transition-all {selectedImpactFilter === 3 ? 'bg-rose-500/20 text-rose-300 font-bold border border-rose-500/30' : 'text-slate-400 hover:text-rose-300'}"
             >
               {$t("macro.calendar.high")}
             </button>
             <button
               type="button"
               on:click={() => (selectedImpactFilter = 2)}
-              class="px-2 py-1 rounded-lg text-xs {selectedImpactFilter === 2 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-slate-800 text-slate-400'}"
+              class="px-2.5 py-1 rounded-lg text-xs transition-all {selectedImpactFilter === 2 ? 'bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30' : 'text-slate-400 hover:text-amber-300'}"
             >
               {$t("macro.calendar.medium")}
             </button>
+          </div>
 
-            <!-- Toggle Tier-1 Only (NFP, CPI, PPI, FOMC) -->
+          <!-- Currency Filter -->
+          <div class="inline-flex items-center p-1 rounded-xl bg-slate-950/80 border border-slate-800/80 text-xs">
             <button
               type="button"
-              on:click={() => (onlyHighImpactXau = !onlyHighImpactXau)}
-              class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 {onlyHighImpactXau ? 'bg-amber-500 text-slate-950 shadow-md font-extrabold' : 'bg-slate-800 text-amber-300 border border-amber-500/30 hover:border-amber-400'}"
-              title="Filter hanya rilis penggerak utama Spot Gold: NFP, CPI, PPI, FOMC"
+              on:click={() => (selectedCurrencyFilter = 'ALL')}
+              class="px-2.5 py-1 rounded-lg text-xs transition-all {selectedCurrencyFilter === 'ALL' ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'}"
             >
-              <span>🔥</span>
-              <span>{$language === 'en' ? "Tier-1 Focus (NFP, CPI, PPI, FOMC)" : "Fokus 4 Berita (NFP, CPI, PPI, FOMC)"}</span>
+              ALL
+            </button>
+            <button
+              type="button"
+              on:click={() => (selectedCurrencyFilter = 'USD')}
+              class="px-2.5 py-1 rounded-lg text-xs transition-all {selectedCurrencyFilter === 'USD' ? 'bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30' : 'text-slate-400 hover:text-emerald-300'}"
+            >
+              🇺🇸 USD
+            </button>
+            <button
+              type="button"
+              on:click={() => (selectedCurrencyFilter = 'EUR')}
+              class="px-2.5 py-1 rounded-lg text-xs transition-all {selectedCurrencyFilter === 'EUR' ? 'bg-blue-500/20 text-blue-300 font-bold border border-blue-500/30' : 'text-slate-400 hover:text-blue-300'}"
+            >
+              🇪🇺 EUR
+            </button>
+            <button
+              type="button"
+              on:click={() => (selectedCurrencyFilter = 'GBP')}
+              class="px-2.5 py-1 rounded-lg text-xs transition-all {selectedCurrencyFilter === 'GBP' ? 'bg-indigo-500/20 text-indigo-300 font-bold border border-indigo-500/30' : 'text-slate-400 hover:text-indigo-300'}"
+            >
+              🇬🇧 GBP
             </button>
           </div>
         </div>
 
-        <!-- Refresh Calendar Button replacing old currency select -->
-        <div class="flex items-center justify-end shrink-0 pt-1 sm:pt-0">
-          <button
-            type="button"
-            on:click={refreshCalendarOnly}
-            disabled={calendarLoading}
-            class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 hover:border-slate-600 transition-all cursor-pointer shadow-sm active:scale-95 disabled:opacity-50"
-            title="Perbarui Data Kalender Rilis Ekonomi"
-          >
-            <ArrowsClockwise size={13} class={calendarLoading ? 'animate-spin text-[#E1242E]' : 'text-slate-400'} />
-            <span>{$language === 'en' ? "Refresh Calendar" : "Segarkan Kalender"}</span>
-          </button>
-        </div>
+        <!-- Tier-1 Arbitrase Focus Toggle Pill -->
+        <button
+          type="button"
+          on:click={() => (onlyHighImpactXau = !onlyHighImpactXau)}
+          class="px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 self-start md:self-auto {onlyHighImpactXau ? 'bg-amber-500/25 text-amber-300 border border-amber-500/50 shadow-md shadow-amber-500/10' : 'bg-slate-950/60 text-slate-400 border border-slate-800 hover:border-slate-700 hover:text-slate-200'}"
+          title="Saring khusus 4 Data Arbitrase Penggerak Utama XAU: PPI, CPI, NFP, FOMC"
+        >
+          <span>⭐</span>
+          <span>{$language === 'en' ? "Tier-1 Focus (PPI, CPI, NFP, FOMC)" : "Fokus 4 Data (PPI, CPI, NFP, FOMC)"}</span>
+        </button>
       </div>
 
-      <!-- Calendar Events Table or Empty State -->
+      <!-- Calendar Content / Groups or Empty State -->
       {#if calendarLoading}
-        <div class="py-12 text-center text-xs text-slate-500">
-          <ArrowsClockwise size={24} class="animate-spin text-[#E1242E] mx-auto mb-2" />
-          <span>{$language === 'en' ? "Loading economic calendar..." : "Memuat kalender rilis ekonomi..."}</span>
+        <div class="py-16 text-center text-xs text-slate-500 flex flex-col items-center justify-center space-y-2">
+          <ArrowsClockwise size={26} class="animate-spin text-amber-400 mx-auto" />
+          <span class="font-medium text-slate-400">{$language === 'en' ? "Loading economic calendar from TradingView..." : "Memuat data kalender ekonomi dari TradingView..."}</span>
         </div>
-      {:else if filteredCalendarEvents.length === 0}
-        {#if calendarTimeRange === 'today'}
-          <div class="py-12 px-6 text-center bg-slate-950/40 rounded-2xl border border-slate-800/80 my-2">
-            <div class="w-12 h-12 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center mx-auto mb-3 text-slate-400">
-              <CalendarBlank size={24} />
-            </div>
-            <h4 class="text-sm font-semibold text-white mb-1">
-              {$language === 'en' ? "No Economic Releases Scheduled For Today" : "Tidak Ada Data Rilis Peristiwa Ekonomi Pada Hari Ini"}
-            </h4>
-            <p class="text-xs text-slate-400 max-w-md mx-auto mb-4 leading-relaxed">
-              {$language === 'en'
-                ? "Global economic calendar has no major scheduled announcements for this date. You can select This Week or All Releases to inspect upcoming high-impact catalysts."
-                : "Tidak terdapat agenda rilis indikator makro atau pengumuman suku bunga berdampak pada tanggal ini. Silakan pilih Pekan Ini atau Semua Rilis untuk melihat jadwal rilis berikutnya."}
-            </p>
-            <button
-              type="button"
-              on:click={() => (calendarTimeRange = 'week')}
-              class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/30 text-purple-300 text-xs font-medium transition-all cursor-pointer"
-            >
-              <span>{$language === 'en' ? "View This Week Schedule" : "Lihat Jadwal Pekan Ini"}</span>
-              <CaretRight size={13} />
-            </button>
+      {:else if groupedCalendarEvents.length === 0}
+        <div class="py-12 px-6 text-center bg-slate-950/40 rounded-2xl border border-slate-800/80 my-4">
+          <div class="w-12 h-12 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center mx-auto mb-3 text-slate-400">
+            <CalendarBlank size={24} />
           </div>
-        {:else if calendarTimeRange === 'upcoming'}
-          <div class="py-12 px-6 text-center bg-slate-950/40 rounded-2xl border border-slate-800/80 my-2">
-            <div class="w-12 h-12 rounded-2xl bg-slate-800/80 border border-slate-700 flex items-center justify-center mx-auto mb-3 text-cyan-400">
-              <CalendarBlank size={24} />
-            </div>
-            <h4 class="text-sm font-semibold text-white mb-1">
-              {$language === 'en' ? "No Upcoming Releases Found" : "Tidak Ada Jadwal Rilis Mendatang"}
-            </h4>
-            <p class="text-xs text-slate-400 max-w-md mx-auto mb-4 leading-relaxed">
-              {$language === 'en'
-                ? "There are currently no scheduled future releases for the active filters. You can select All Releases to inspect historical records."
-                : "Saat ini tidak terdapat agenda rilis masa depan untuk filter yang dipilih. Silakan pilih Semua Rilis untuk melihat riwayat rilis."}
-            </p>
-            <button
-              type="button"
-              on:click={() => (calendarTimeRange = 'all')}
-              class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/30 text-purple-300 text-xs font-medium transition-all cursor-pointer"
-            >
-              <span>{$language === 'en' ? "View All Releases" : "Lihat Semua Rilis"}</span>
-              <CaretRight size={13} />
-            </button>
-          </div>
-        {:else}
-          <div class="py-12 text-center text-xs text-slate-500">
-            {$language === 'en' ? "No economic events match the selected filters." : "Tidak ada peristiwa ekonomi yang cocok dengan filter yang dipilih."}
-          </div>
-        {/if}
+          <h4 class="text-sm font-semibold text-white mb-1">
+            {$language === 'en' ? "No Economic Releases Matching Active Filters" : "Tidak Ada Data Rilis yang Cocok dengan Filter"}
+          </h4>
+          <p class="text-xs text-slate-400 max-w-md mx-auto mb-4 leading-relaxed">
+            {$language === 'en'
+              ? "There are currently no scheduled releases for the chosen time range or search term. Try selecting All Releases or reset active filters."
+              : "Tidak terdapat agenda rilis untuk periode waktu atau kata kunci yang dipilih. Silakan pilih Semua Rilis atau reset filter."}
+          </p>
+          <button
+            type="button"
+            on:click={() => { calendarTimeRange = 'all'; onlyHighImpactXau = false; selectedImpactFilter = null; selectedCurrencyFilter = 'ALL'; calendarSearchQuery = ''; }}
+            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-semibold transition-all cursor-pointer"
+          >
+            <ArrowsClockwise size={13} />
+            <span>{$language === 'en' ? "Reset All Filters" : "Reset Semua Filter"}</span>
+          </button>
+        </div>
       {:else}
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr class="text-[11px] text-slate-500 border-b border-slate-800 font-mono">
-                <th class="py-2.5 px-3">{$language === 'en' ? "Date & Time" : "Tanggal & Jam"}</th>
-                <th class="py-2.5 px-3">{$language === 'en' ? "Country" : "Negara"}</th>
-                <th class="py-2.5 px-3">{$language === 'en' ? "Impact" : "Dampak"}</th>
-                <th class="py-2.5 px-3">{$language === 'en' ? "Event Name" : "Nama Peristiwa"}</th>
-                <th class="py-2.5 px-3 text-right">{$t("macro.calendar.prev")}</th>
-                <th class="py-2.5 px-3 text-right">{$t("macro.calendar.forecast")}</th>
-                <th class="py-2.5 px-3 text-right">{$t("macro.calendar.actual")}</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-800/60">
-              {#each filteredCalendarEvents as ev}
-                <tr class="hover:bg-slate-800/40 transition-colors">
-                  <td class="py-3 px-3 font-mono text-slate-300">{ev.date || "-"} {ev.time || ""}</td>
-                  <td class="py-3 px-3 font-semibold text-white">{ev.country || "USD"}</td>
-                  <td class="py-3 px-3">
-                    <span class="text-[10px] font-bold px-2 py-0.5 rounded border {ev.impact === 3 ? 'bg-rose-500/15 text-rose-300 border-rose-500/30' : (ev.impact === 2 ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : 'bg-slate-800 text-slate-400 border-slate-700')}">
-                      {ev.impact === 3 ? ($language === 'en' ? 'High' : 'Tinggi') : (ev.impact === 2 ? ($language === 'en' ? 'Medium' : 'Sedang') : ($language === 'en' ? 'Low' : 'Rendah'))}
+        <div class="space-y-6">
+          {#each groupedCalendarEvents as group}
+            <div class="rounded-2xl border border-slate-800/80 bg-slate-950/30 overflow-hidden">
+              <!-- Date Ribbon Header -->
+              <div class="px-4 py-2.5 bg-slate-900/80 border-b border-slate-800/80 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2">
+                  <CalendarBlank size={14} class="text-amber-400" />
+                  <span class="font-outfit font-bold text-xs md:text-sm text-white capitalize">
+                    {group.displayDate}
+                  </span>
+                  {#if group.isToday}
+                    <span class="px-2 py-0.2 rounded-full text-[9px] font-mono font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                      {$language === 'en' ? 'TODAY' : 'HARI INI'}
                     </span>
-                  </td>
-                  <td class="py-3 px-3 font-medium text-slate-200">{ev.title}</td>
-                  <td class="py-3 px-3 text-right font-mono text-slate-400">{ev.previous || "-"}</td>
-                  <td class="py-3 px-3 text-right font-mono text-slate-300">{ev.forecast || "-"}</td>
-                  <td class="py-3 px-3 text-right font-mono font-bold {ev.actual && ev.actual !== '—' && ev.actual !== '-' ? 'text-emerald-400' : 'text-slate-500'}">
-                    {#if ev.actual && ev.actual !== '—' && ev.actual !== '-'}
-                      {ev.actual}
-                    {:else if ev.status_label === 'UPCOMING' || ev.date >= todayIsoDate}
-                      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 text-[11px] font-semibold">
-                        <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
-                        {$language === 'en' ? 'Upcoming' : 'Mendatang'}
-                      </span>
-                    {:else}
-                      {$language === 'en' ? 'Pending' : 'Menunggu'}
-                    {/if}
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      {/if}
+                  {:else if group.isTomorrow}
+                    <span class="px-2 py-0.2 rounded-full text-[9px] font-mono font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                      {$language === 'en' ? 'TOMORROW' : 'BESOK'}
+                    </span>
+                  {/if}
+                </div>
+                <span class="text-[11px] font-mono text-slate-500">
+                  {group.events.length} {$language === 'en' ? 'events' : 'peristiwa'}
+                </span>
+              </div>
+
+              <!-- Table under Date Ribbon -->
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs border-collapse">
+                   <thead>
+                     <tr class="text-[10px] text-slate-500 border-b border-slate-800/70 font-mono uppercase bg-slate-950/40">
+                       <th class="py-2 px-4 w-20">{$language === 'en' ? "Time" : "Waktu"}</th>
+                       <th class="py-2 px-3 w-20">{$language === 'en' ? "Country" : "Negara"}</th>
+                       <th class="py-2 px-3 w-20">{$language === 'en' ? "Impact" : "Dampak"}</th>
+                       <th class="py-2 px-4">{$language === 'en' ? "Event Headline" : "Nama Peristiwa"}</th>
+                       <th class="py-2 px-3 text-right w-24">{$t("macro.calendar.prev")}</th>
+                       <th class="py-2 px-3 text-right w-24">{$t("macro.calendar.forecast")}</th>
+                       <th class="py-2 px-4 text-right w-28">{$t("macro.calendar.actual")}</th>
+                     </tr>
+                   </thead>
+                   <tbody class="divide-y divide-slate-800/40 font-inter">
+                     {#each group.events as ev}
+                       {@const isTier1 = isTier1ArbitrageEvent(ev.title)}
+                       <tr class="hover:bg-slate-800/30 transition-colors {isTier1 ? 'bg-amber-500/[0.02]' : ''}">
+                         <td class="py-2.5 px-4 font-mono text-xs text-slate-400 whitespace-nowrap">
+                           {ev.time || "—"}
+                         </td>
+                         <td class="py-2.5 px-3 whitespace-nowrap">
+                           <span class="inline-flex items-center gap-1 font-semibold text-xs text-white">
+                             <span>{ev.flag || (ev.country === 'US' ? '🇺🇸' : (ev.country === 'EU' ? '🇪🇺' : (ev.country === 'GB' ? '🇬🇧' : '🌐')))}</span>
+                             <span>{ev.country || "US"}</span>
+                           </span>
+                         </td>
+                         <td class="py-2.5 px-3 whitespace-nowrap">
+                           <span class="text-[9px] font-bold px-1.5 py-0.5 rounded border {ev.impact === 3 ? 'bg-rose-500/10 text-rose-300 border-rose-500/25' : (ev.impact === 2 ? 'bg-amber-500/10 text-amber-300 border-amber-500/25' : 'bg-slate-800/60 text-slate-400 border-slate-700/50')}">
+                             {ev.impact === 3 ? ($language === 'en' ? 'High' : 'Tinggi') : (ev.impact === 2 ? ($language === 'en' ? 'Medium' : 'Sedang') : ($language === 'en' ? 'Low' : 'Rendah'))}
+                           </span>
+                         </td>
+                         <td class="py-2.5 px-4 font-medium text-slate-200">
+                           <div class="flex items-center gap-1.5 flex-wrap">
+                             <span>{ev.title}</span>
+                             {#if isTier1}
+                               <span class="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                 Tier-1
+                               </span>
+                             {/if}
+                           </div>
+                         </td>
+                         <td class="py-2.5 px-3 text-right font-mono text-xs text-slate-400 whitespace-nowrap">
+                           {ev.previous || "—"}
+                         </td>
+                         <td class="py-2.5 px-3 text-right font-mono text-xs text-slate-300 whitespace-nowrap">
+                           {ev.forecast || "—"}
+                         </td>
+                         <td class="py-2.5 px-4 text-right font-mono text-xs whitespace-nowrap">
+                           {#if ev.actual && ev.actual !== '—' && ev.actual !== '-'}
+                             <span class="font-bold text-emerald-400">{ev.actual}</span>
+                           {:else if ev.status_label === 'UPCOMING' || ev.date >= todayIsoDate}
+                             <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[10px] font-semibold">
+                               <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+                               {$language === 'en' ? 'Upcoming' : 'Mendatang'}
+                             </span>
+                           {:else}
+                             <span class="text-slate-500 font-mono">—</span>
+                           {/if}
+                         </td>
+                       </tr>
+                     {/each}
+                   </tbody>
+                 </table>
+               </div>
+             </div>
+           {/each}
+         </div>
+       {/if}
     </div>
   {/if}
 
