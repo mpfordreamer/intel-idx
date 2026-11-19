@@ -19,13 +19,26 @@
     Minus,
     CaretDown,
     CaretUp,
-    CalendarBlank
+    CalendarBlank,
+    Scales,
+    WarningCircle,
+    Lightning,
+    CheckCircle
   } from 'phosphor-svelte';
   import { clientCacheDB } from '../../models/clientCacheDB';
 
-  let activeTab: 'auto-verdict' | 'calendar' | 'council' = 'auto-verdict';
+  let activeTab: 'arbitrage' | 'auto-verdict' | 'calendar' | 'council' = 'arbitrage';
   let isRefreshing = false;
   let lastSyncTime = new Date().toLocaleTimeString();
+
+  // Arbitrase 4 News State (XAU/USD High-Impact Releases: PPI, CPI, NFP, FOMC)
+  let arbitrageCatalysts: any[] = [];
+  let selectedCatalystId: string = "PPI";
+  let activeArbitrageTemplate: any = null;
+  let editableMetrics: any[] = [];
+  let arbitrageResult: any = null;
+  let isArbitrageLoading = false;
+  let onlyHighImpactXau = false;
 
   // News items state - supports top 3 by default and expands up to max 10
   let allMacroNews: any[] = [];
@@ -154,13 +167,62 @@
     return baseList;
   })();
 
+  async function loadArbitrageTemplates() {
+    try {
+      const res = await fetch("/api/v1/xau/arbitrage-4-news/catalysts");
+      if (res.ok) {
+        arbitrageCatalysts = await res.json();
+        if (arbitrageCatalysts.length > 0) {
+          selectCatalyst(selectedCatalystId);
+        }
+      }
+    } catch (e) {
+      console.warn("Could not load arbitrage catalysts:", e);
+    }
+  }
+
+  function selectCatalyst(id: string) {
+    selectedCatalystId = id;
+    const found = arbitrageCatalysts.find((c) => c.catalyst_id === id) || arbitrageCatalysts[0];
+    if (found) {
+      activeArbitrageTemplate = found;
+      editableMetrics = found.metrics.map((m: any) => ({ ...m }));
+      evaluateArbitrage();
+    }
+  }
+
+  async function evaluateArbitrage() {
+    if (!editableMetrics || editableMetrics.length !== 4) return;
+    isArbitrageLoading = true;
+    try {
+      const res = await fetch("/api/v1/xau/arbitrage-4-news/evaluate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          catalyst_id: selectedCatalystId,
+          metrics: editableMetrics,
+        }),
+      });
+      if (res.ok) {
+        arbitrageResult = await res.json();
+      }
+    } catch (e) {
+      console.warn("Arbitrage evaluation error:", e);
+    } finally {
+      isArbitrageLoading = false;
+    }
+  }
+
   async function loadData() {
     isRefreshing = true;
     try {
+      // 0. Fetch Arbitrage 4 News Templates
+      await loadArbitrageTemplates();
+
       // 1. Fetch Latest Market News - max 10 news items
       try {
         isNewsLoading = true;
-        const nRes = await fetch("http://localhost:8045/api/v1/news/feed?market=macro&limit=10");
+        const nRes = await fetch("/api/v1/news/feed?market=macro&limit=10");
         if (nRes.ok) {
           const nJson = await nRes.json();
           const items = nJson.data || nJson || [];
@@ -180,7 +242,7 @@
 
       // 2. Fetch Automated AI Decision
       try {
-        const decRes = await fetch("http://localhost:8045/api/v1/news/ai-decision");
+        const decRes = await fetch("/api/v1/news/ai-decision");
         if (decRes.ok) {
           const dec = await decRes.json();
           if (dec.catalyst) {
@@ -260,9 +322,9 @@
 
       // 3. Fetch Economic Calendar (Up to 300 events covering past 2 days and upcoming month)
       calendarLoading = true;
-      let res = await fetch("http://localhost:8045/api/v1/news/calendar?limit=300");
+      let res = await fetch("/api/v1/xau/calendar?limit=300");
       if (!res.ok) {
-        res = await fetch("http://localhost:8045/api/v1/macro/calendar?limit=300");
+        res = await fetch("/api/v1/news/calendar?limit=300");
       }
       if (res.ok) {
         const json = await res.json();
@@ -290,9 +352,9 @@
     if (calendarLoading) return;
     calendarLoading = true;
     try {
-      let res = await fetch("http://localhost:8045/api/v1/news/calendar?limit=300");
+      let res = await fetch("/api/v1/xau/calendar?limit=300");
       if (!res.ok) {
-        res = await fetch("http://localhost:8045/api/v1/macro/calendar?limit=300");
+        res = await fetch("/api/v1/news/calendar?limit=300");
       }
       if (res.ok) {
         const json = await res.json();
@@ -313,6 +375,11 @@
 
   $: filteredCalendarEvents = calendarEvents
     .filter((ev) => {
+      if (onlyHighImpactXau) {
+        const titleUpper = (ev.title || ev.event || '').toUpperCase();
+        const isTier1 = titleUpper.includes("NFP") || titleUpper.includes("PAYROLL") || titleUpper.includes("CPI") || titleUpper.includes("PPI") || titleUpper.includes("FOMC") || titleUpper.includes("FED") || titleUpper.includes("RATE");
+        if (!isTier1 && ev.impact !== 3) return false;
+      }
       if (selectedImpactFilter && ev.impact !== selectedImpactFilter) return false;
       if (selectedCurrencyFilter !== "ALL" && ev.country !== selectedCurrencyFilter) return false;
       if (calendarTimeRange === 'today') {
@@ -516,11 +583,21 @@
   </div>
 
   <!-- Suite Tab Navigation -->
-  <div class="flex items-center gap-2 border-b border-slate-800 mb-6 pb-2 text-xs font-semibold">
+  <div class="flex items-center gap-2 border-b border-slate-800 mb-6 pb-2 text-xs font-semibold overflow-x-auto no-scrollbar">
+    <button
+      type="button"
+      on:click={() => (activeTab = 'arbitrage')}
+      class="px-4 py-2 rounded-xl transition-all cursor-pointer shrink-0 flex items-center gap-1.5 {activeTab === 'arbitrage' ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 font-bold' : 'bg-slate-900/60 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800'}"
+    >
+      <Scales size={15} />
+      <span>Arbitrase 4 Data</span>
+      <span class="text-[9px] px-1.5 py-0.2 rounded-full font-bold {activeTab === 'arbitrage' ? 'bg-slate-950 text-amber-300' : 'bg-amber-500/20 text-amber-300'}">XAU</span>
+    </button>
+
     <button
       type="button"
       on:click={() => (activeTab = 'auto-verdict')}
-      class="px-4 py-2 rounded-xl transition-all cursor-pointer {activeTab === 'auto-verdict' ? 'bg-[#E1242E] text-white shadow-lg shadow-[#E1242E]/20' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
+      class="px-4 py-2 rounded-xl transition-all cursor-pointer shrink-0 {activeTab === 'auto-verdict' ? 'bg-[#E1242E] text-white shadow-lg shadow-[#E1242E]/20' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
     >
       {$t("macro.verdict.tab")}
     </button>
@@ -528,7 +605,7 @@
     <button
       type="button"
       on:click={() => (activeTab = 'calendar')}
-      class="px-4 py-2 rounded-xl transition-all cursor-pointer {activeTab === 'calendar' ? 'bg-[#E1242E] text-white shadow-lg shadow-[#E1242E]/20' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
+      class="px-4 py-2 rounded-xl transition-all cursor-pointer shrink-0 {activeTab === 'calendar' ? 'bg-[#E1242E] text-white shadow-lg shadow-[#E1242E]/20' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
     >
       {$t("macro.calendar.tab")}
     </button>
@@ -536,11 +613,203 @@
     <button
       type="button"
       on:click={() => (activeTab = 'council')}
-      class="px-4 py-2 rounded-xl transition-all cursor-pointer {activeTab === 'council' ? 'bg-[#E1242E] text-white shadow-lg shadow-[#E1242E]/20' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
+      class="px-4 py-2 rounded-xl transition-all cursor-pointer shrink-0 {activeTab === 'council' ? 'bg-[#E1242E] text-white shadow-lg shadow-[#E1242E]/20' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
     >
       {$t("macro.council.tab")}
     </button>
   </div>
+
+  <!-- Tab 0: Mesin Arbitrase 4 Data Rilis Simultan (High-Impact PPI, CPI, NFP, FOMC) -->
+  {#if activeTab === 'arbitrage'}
+    <div class="bg-gradient-to-br from-[#0B101B] via-[#0D1322] to-slate-950 border border-amber-500/30 rounded-3xl p-6 md:p-8 shadow-2xl relative overflow-hidden mb-8">
+      <div class="absolute -top-24 -right-24 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
+
+      <!-- Header & Catalyst Selector -->
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-6 border-b border-slate-800">
+        <div>
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs font-semibold tracking-wide uppercase mb-2">
+            <Scales size={14} class="text-amber-400" />
+            <span>Mesin Arbitrase 4 Data Rilis Simultan</span>
+          </div>
+          <h2 class="text-xl md:text-3xl font-extrabold font-outfit text-white tracking-tight">
+            {activeArbitrageTemplate ? activeArbitrageTemplate.catalyst_name : "Evaluasi Arbitrase 4 Data Rilis"}
+          </h2>
+          <p class="text-xs md:text-sm text-slate-400 mt-1 max-w-2xl leading-relaxed">
+            {activeArbitrageTemplate ? activeArbitrageTemplate.dominant_rule : "Menganalisis 4 sub-data simultan (Actual vs Forecast vs Previous) untuk mendeteksi divergensi pasar dan jebakan headline."}
+          </p>
+        </div>
+
+        <!-- Catalyst Pills -->
+        <div class="flex items-center gap-2 flex-wrap">
+          {#each (arbitrageCatalysts.length > 0 ? arbitrageCatalysts : [{ catalyst_id: "PPI" }, { catalyst_id: "CPI" }, { catalyst_id: "NFP" }, { catalyst_id: "FOMC" }]) as cat}
+            <button
+              type="button"
+              on:click={() => selectCatalyst(cat.catalyst_id)}
+              class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 {selectedCatalystId === cat.catalyst_id ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/30 font-extrabold' : 'bg-slate-900 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'}"
+            >
+              <span>{cat.catalyst_id}</span>
+            </button>
+          {/each}
+        </div>
+      </div>
+
+      <!-- Schedule Context Subheader -->
+      {#if activeArbitrageTemplate}
+        <div class="flex items-center gap-2 text-xs text-slate-400 py-3 font-mono">
+          <Clock size={13} class="text-amber-400" />
+          <span>Jadwal Rilis: {activeArbitrageTemplate.schedule_context}</span>
+        </div>
+      {/if}
+
+      <!-- Grid 4 Kartu Metrik -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 my-6">
+        {#each editableMetrics as metric, idx}
+          {@const evalItem = arbitrageResult?.evaluated_metrics?.[idx]}
+          {@const bias = evalItem?.individual_bias || metric.individual_bias}
+          <div class="bg-[#0A0A0A] border border-white/10 hover:border-amber-500/40 rounded-2xl p-4 transition-all flex flex-col justify-between">
+            <div class="flex items-start justify-between gap-2 mb-3">
+              <div>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider {metric.category === 'core' ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30' : 'bg-blue-500/20 text-blue-300 border border-blue-500/30'}">
+                  {metric.category === 'core' ? 'Core Inti' : (metric.category === 'headline' ? 'Headline' : metric.category)}
+                </span>
+                <h4 class="font-outfit font-bold text-sm text-white mt-1.5">{metric.name}</h4>
+              </div>
+              <!-- Bias Badge -->
+              {#if bias === 'HAWKISH_USD'}
+                <span class="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30 whitespace-nowrap">
+                  <TrendDown size={12} />
+                  <span>Hawkish USD</span>
+                </span>
+              {:else if bias === 'DOVISH_USD'}
+                <span class="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">
+                  <TrendUp size={12} />
+                  <span>Dovish USD</span>
+                </span>
+              {:else}
+                <span class="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 border border-slate-700 whitespace-nowrap">
+                  <Minus size={12} />
+                  <span>Netral</span>
+                </span>
+              {/if}
+            </div>
+
+            <!-- Value Row -->
+            <div class="grid grid-cols-3 gap-2 py-2 px-3 rounded-xl bg-slate-900/60 border border-slate-800/80 text-xs mb-3">
+              <div>
+                <span class="text-[10px] text-slate-400 block">Sebelumnya</span>
+                <span class="font-mono font-bold text-slate-300">{metric.previous}</span>
+              </div>
+              <div>
+                <span class="text-[10px] text-slate-400 block">Konsensus</span>
+                <span class="font-mono font-bold text-slate-300">{metric.forecast}</span>
+              </div>
+              <div>
+                <span class="text-[10px] text-amber-400 block">Aktual Rilis</span>
+                <input
+                  type="text"
+                  bind:value={metric.actual}
+                  on:change={evaluateArbitrage}
+                  class="font-mono font-bold text-amber-300 bg-slate-950/80 border border-slate-700 rounded px-1.5 py-0.5 text-xs w-full focus:outline-none focus:border-amber-400 transition-colors"
+                  placeholder="Aktual"
+                />
+              </div>
+            </div>
+
+            {#if evalItem?.bias_explanation}
+              <p class="text-[11px] text-slate-400 leading-relaxed italic border-t border-white/5 pt-2">
+                {evalItem.bias_explanation}
+              </p>
+            {/if}
+          </div>
+        {/each}
+      </div>
+
+      <!-- Arbitrage Verdict Banner -->
+      {#if arbitrageResult}
+        <div class="mt-6 p-6 rounded-2xl border transition-all {arbitrageResult.headline_trap_risk === 'HIGH' ? 'bg-amber-950/20 border-amber-500/50' : (arbitrageResult.alignment_type === 'HARMONIC_ALIGNED' ? 'bg-slate-950 border-emerald-500/40' : 'bg-slate-950 border-slate-800')}">
+          <!-- Ratio & Alignment State -->
+          <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-semibold text-slate-400">Rasio Konsensus 4 Sub-Data:</span>
+              <span class="text-xs font-mono font-extrabold px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-white">
+                {arbitrageResult.composite_ratio}
+              </span>
+            </div>
+            <div>
+              {#if arbitrageResult.alignment_type === 'HARMONIC_ALIGNED'}
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                  <CheckCircle size={14} />
+                  <span>Keselarasan Harmonis (4/4 Searah)</span>
+                </span>
+              {:else if arbitrageResult.alignment_type === 'DIVERGENCE_SPLIT'}
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                  <WarningCircle size={14} />
+                  <span>Divergensi Terbelah (Split Data Arbitrase)</span>
+                </span>
+              {:else}
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700">
+                  <Minus size={14} />
+                  <span>Data Berimbang (Konflik Range)</span>
+                </span>
+              {/if}
+            </div>
+          </div>
+
+          <!-- Trap Warning Alert -->
+          {#if arbitrageResult.trap_warning_detail}
+            <div class="my-4 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-3">
+              <WarningCircle size={20} class="text-amber-400 shrink-0 mt-0.5" />
+              <div class="text-xs text-amber-200 leading-relaxed font-medium">
+                {arbitrageResult.trap_warning_detail}
+              </div>
+            </div>
+          {/if}
+
+          <!-- Recommendation Headline & Expected Pips -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
+            <div class="bg-slate-900/60 p-4 rounded-xl border border-white/5">
+              <span class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Arah Vonis Spot Emas</span>
+              <div class="text-lg md:text-xl font-extrabold text-white font-outfit mt-1">
+                {arbitrageResult.xau_verdict}
+              </div>
+            </div>
+            <div class="bg-slate-900/60 p-4 rounded-xl border border-white/5">
+              <span class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Proyeksi Amplitudo Volatilitas</span>
+              <div class="text-lg md:text-xl font-extrabold text-amber-300 font-mono mt-1">
+                {arbitrageResult.expected_pips}
+              </div>
+            </div>
+          </div>
+
+          <!-- Tactical Action -->
+          <div class="mt-4 pt-3 border-t border-white/10">
+            <span class="text-xs font-bold uppercase text-slate-400 tracking-wider flex items-center gap-1.5 mb-1.5">
+              <Lightning size={14} class="text-amber-400" />
+              <span>Instruksi Eksekusi Taktikal Institusional:</span>
+            </span>
+            <p class="text-xs md:text-sm text-slate-200 leading-relaxed">
+              {arbitrageResult.tactical_action}
+            </p>
+          </div>
+
+          <div class="flex items-center justify-between gap-3 mt-5 pt-3 border-t border-white/5 flex-wrap">
+            <span class="text-[11px] text-slate-500">
+              *Evaluasi real-time berbasis divergensi data BLS / Federal Reserve & likuiditas bursa COMEX.
+            </span>
+            <button
+              type="button"
+              on:click={evaluateArbitrage}
+              disabled={isArbitrageLoading}
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 hover:border-amber-400/50 text-xs font-semibold text-white transition-all cursor-pointer shadow-sm disabled:opacity-50"
+            >
+              <ArrowsClockwise size={13} class={isArbitrageLoading ? 'animate-spin text-amber-400' : 'text-slate-400'} />
+              <span>{isArbitrageLoading ? 'Mengevaluasi...' : 'Hitung Ulang Arbitrase'}</span>
+            </button>
+          </div>
+        </div>
+      {/if}
+    </div>
+  {/if}
 
   <!-- Tab 1: Automated AI Verdict Box -->
   {#if activeTab === 'auto-verdict'}
@@ -688,6 +957,17 @@
               class="px-2 py-1 rounded-lg text-xs {selectedImpactFilter === 2 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-slate-800 text-slate-400'}"
             >
               {$t("macro.calendar.medium")}
+            </button>
+
+            <!-- Toggle Tier-1 Only (NFP, CPI, PPI, FOMC) -->
+            <button
+              type="button"
+              on:click={() => (onlyHighImpactXau = !onlyHighImpactXau)}
+              class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 {onlyHighImpactXau ? 'bg-amber-500 text-slate-950 shadow-md font-extrabold' : 'bg-slate-800 text-amber-300 border border-amber-500/30 hover:border-amber-400'}"
+              title="Filter hanya rilis penggerak utama Spot Gold: NFP, CPI, PPI, FOMC"
+            >
+              <span>🔥</span>
+              <span>{$language === 'en' ? "Tier-1 Focus (NFP, CPI, PPI, FOMC)" : "Fokus 4 Berita (NFP, CPI, PPI, FOMC)"}</span>
             </button>
           </div>
         </div>

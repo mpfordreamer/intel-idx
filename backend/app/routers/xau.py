@@ -1,6 +1,11 @@
-from typing import Any, Optional
+from typing import Any, List, Optional
 from fastapi import APIRouter, HTTPException, Query, status
 from app.schemas.fundamental_schema import XAUUSDFundamentalData
+from app.schemas.arbitrage_schema import (
+    ArbitrageCatalystTemplate,
+    ArbitrageEvaluateRequest,
+    ArbitrageEvaluateResponse,
+)
 from app.schemas.council_schema import (
     EconomicCalendarResponse,
     CalendarSyncResponse,
@@ -61,6 +66,46 @@ async def get_gold_news():
     Returns real-time Gold, central bank bullion purchases, and precious metals news headlines.
     """
     return await xau_service.get_news()
+
+
+# =====================================================================
+# 🟡 ARBITRASE 4 NEWS ENGINE (XAU/USD HIGH-IMPACT RELEASES)
+# =====================================================================
+
+@router.get(
+    "/arbitrage-4-news/catalysts",
+    response_model=List[ArbitrageCatalystTemplate],
+    summary="[Arbitrase 4 News] Daftar template 4 sub-data untuk PPI, CPI, NFP, & FOMC",
+    status_code=status.HTTP_200_OK,
+)
+async def get_arbitrage_catalysts():
+    """
+    Mengembalikan template 4 sub-data simultan untuk rilis berita berdampak tinggi (PPI, CPI, NFP, FOMC).
+    Digunakan trader untuk menganalisis keselarasan angka dan mendeteksi divergensi jebakan pasar.
+    """
+    try:
+        return xau_service.get_arbitrage_catalyst_templates()
+    except Exception as e:
+        logger.error(f"Failed to get arbitrage catalysts: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.post(
+    "/arbitrage-4-news/evaluate",
+    response_model=ArbitrageEvaluateResponse,
+    summary="[Arbitrase 4 News] Evaluasi gabungan 4 sub-data, rasio divergensi & sinyal pips XAU",
+    status_code=status.HTTP_200_OK,
+)
+async def evaluate_arbitrage_4_news(request: ArbitrageEvaluateRequest):
+    """
+    Mengevaluasi ke-4 sub-data yang dirilis secara bersamaan (Actual vs Forecast vs Previous).
+    Menghasilkan rasio konsensus, peringatan jebakan headline (fakeout), vonis arah XAU, dan panduan pips.
+    """
+    try:
+        return xau_service.evaluate_arbitrage_4_news(request)
+    except Exception as e:
+        logger.error(f"Failed to evaluate arbitrage 4 news: {e}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 
 @router.get(

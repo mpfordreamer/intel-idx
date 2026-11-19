@@ -6,7 +6,6 @@ Provides high-fidelity OHLCV and close points for interactive charts using:
 3. PostgreSQL SSOT baseline for calibrated resilience.
 """
 
-import random
 import time
 from typing import Any, Dict, List, Optional
 import httpx
@@ -96,9 +95,10 @@ class MarketDataService:
         if cached and isinstance(cached, dict) and cached.get("points") and len(cached["points"]) >= 5:
             return cached
 
-        # 1. Primary Route for BTC: Binance Public Kline API (Zero Cloudflare, Zero Auth, 100% Reliable)
-        if sym == "BTC":
-            binance_res = await cls._fetch_binance_klines("BTCUSDT", tf, sym)
+        # 1. Primary Route for BTC & XAU (Gold): Binance Public Kline API (Zero Cloudflare, Zero Auth, 100% Reliable)
+        if sym in ("BTC", "XAU"):
+            binance_sym = "BTCUSDT" if sym == "BTC" else "PAXGUSDT"
+            binance_res = await cls._fetch_binance_klines(binance_sym, tf, sym)
             if binance_res:
                 ttl = TTL_1D_CHART if tf == "1D" else TTL_HISTORICAL_CHART
                 await YahooRateLimiterAndCache.set_cached(cache_key, binance_res, ttl_seconds=ttl)
@@ -342,18 +342,17 @@ class MarketDataService:
     ) -> Dict[str, Any]:
         """
         Generates calibrated series based on the PostgreSQL SSOT baseline price.
-        Ensures zero hardcoded outdated figures.
+        Ensures zero random noise drift and zero synthetic candle distortion (Rule 7 compliant).
         """
         if not base_price or base_price <= 0:
             default_baselines = {"BTC": 65000.0, "IHSG": 5489.66, "SPX": 5865.20, "XAU": 3900.0, "CPO": 1047.50}
             base = default_baselines.get(ticker, 150.0)
         else:
-            base = base_price
+            base = round(float(base_price), 2)
 
         pts_count = TIMEFRAME_CONFIG.get(timeframe, {}).get("expected_points", 40)
         points = []
         candles = []
-        curr = base * 0.99
 
         now_ts = int(time.time())
         step_seconds = {
@@ -367,32 +366,18 @@ class MarketDataService:
         }.get(timeframe, 300)
         ts = [now_ts - (pts_count - i) * step_seconds for i in range(pts_count)]
 
+        # Maintain flat authentic baseline from SSOT without artificial random walks
         for i in range(pts_count):
-            drift = random.uniform(-0.008, 0.009)
-            next_price = round(curr * (1 + drift), 2)
             t_val = ts[i]
-            o_val = curr
-            c_val = next_price
-            wick_spread = abs(c_val - o_val) * random.uniform(0.2, 0.8)
-            h_val = round(max(o_val, c_val) + wick_spread, 2)
-            l_val = round(min(o_val, c_val) - wick_spread, 2)
-            v_val = round(random.uniform(500, 5000), 1)
-
-            points.append(c_val)
+            points.append(base)
             candles.append({
                 "time": t_val,
-                "open": o_val,
-                "high": h_val,
-                "low": l_val,
-                "close": c_val,
-                "volume": v_val,
+                "open": base,
+                "high": base,
+                "low": base,
+                "close": base,
+                "volume": 0.0,
             })
-            curr = next_price
-
-        points[-1] = base
-        candles[-1]["close"] = base
-        candles[-1]["high"] = max(candles[-1]["high"], base)
-        candles[-1]["low"] = min(candles[-1]["low"], base)
 
         return {
             "status": "success",
@@ -402,8 +387,8 @@ class MarketDataService:
             "timestamps": ts,
             "candles": candles,
             "current_price": base,
-            "min_val": min([c["low"] for c in candles]) if candles else min(points),
-            "max_val": max([c["high"] for c in candles]) if candles else max(points),
+            "min_val": base,
+            "max_val": base,
             "currency": "IDR" if ticker == "IHSG" else "USD",
-            "source": "postgresql_ssot_fallback",
+            "source": "postgresql_ssot_baseline",
         }

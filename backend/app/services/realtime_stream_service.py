@@ -169,6 +169,14 @@ async def hydrate_live_prices_from_db():
                     }
                     logger.info(f"Hydrated {ticker} from PostgreSQL SSOT: price={q.price} ({q.change_pct}%)")
                 else:
+                    if ticker in ("BTC", "XAU"):
+                        b_sym = "BTCUSDT" if ticker == "BTC" else "PAXGUSDT"
+                        binance_q = await fetch_live_binance_ticker_24h(b_sym)
+                        if binance_q and binance_q.get("price"):
+                            LIVE_PRICES_STATE[ticker].update(binance_q)
+                            logger.info(f"Hydrated {ticker} from Binance {b_sym}: price={binance_q['price']}")
+                            continue
+
                     logger.info(f"PostgreSQL quote missing or invalid for {ticker}. Probing Yahoo/TradingView Finance...")
                     live_q = await fetch_live_yahoo_macro_quote(y_map[ticker])
                     if live_q and live_q.get("price"):
@@ -199,6 +207,22 @@ async def fetch_live_binance_btc_price() -> float | None:
                 return float(data.get("price", 0.0))
     except Exception as e:
         logger.debug(f"Binance public tick fetch exception: {e}")
+    return None
+
+
+async def fetch_live_binance_paxg_price() -> float | None:
+    """
+    Fetches live public PAXG/USDT (Gold spot physically backed 1:1) price from Binance Public REST API.
+    Provides true real-time 1s Gold spot ticks without 15-minute futures delay.
+    """
+    try:
+        async with httpx.AsyncClient(timeout=2.0) as client:
+            resp = await client.get("https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT")
+            if resp.status_code == 200:
+                data = resp.json()
+                return float(data.get("price", 0.0))
+    except Exception as e:
+        logger.debug(f"Binance PAXG public tick fetch exception: {e}")
     return None
 
 
@@ -603,9 +627,14 @@ async def start_1s_broadcaster_loop():
             start_ts = time.time()
             counter += 1
 
-            # 1. Fetch live Binance BTC tick every second (free, fast, unthrottled)
+            # 1. Fetch live Binance ticks for BTC and XAU (Pax Gold Spot) every second (free, fast, unthrottled)
             try:
-                btc_price = await fetch_live_binance_btc_price()
+                btc_price, paxg_price = await asyncio.gather(
+                    fetch_live_binance_btc_price(),
+                    fetch_live_binance_paxg_price(),
+                    return_exceptions=True,
+                )
+
                 if isinstance(btc_price, (int, float)) and btc_price > 0:
                     LIVE_PRICES_STATE["BTC"]["price"] = round(float(btc_price), 2)
                     prev_c = LIVE_PRICES_STATE["BTC"].get("previous_close")
@@ -614,8 +643,17 @@ async def start_1s_broadcaster_loop():
                         LIVE_PRICES_STATE["BTC"]["change_pct"] = round(
                             ((float(btc_price) - prev_c) / prev_c) * 100, 2
                         )
-            except Exception as btce:
-                logger.debug(f"Binance tick poll error: {btce}")
+
+                if isinstance(paxg_price, (int, float)) and paxg_price > 0:
+                    LIVE_PRICES_STATE["XAU"]["price"] = round(float(paxg_price), 2)
+                    prev_c = LIVE_PRICES_STATE["XAU"].get("previous_close")
+                    if prev_c and prev_c > 0:
+                        LIVE_PRICES_STATE["XAU"]["change_value"] = round(float(paxg_price) - prev_c, 2)
+                        LIVE_PRICES_STATE["XAU"]["change_pct"] = round(
+                            ((float(paxg_price) - prev_c) / prev_c) * 100, 2
+                        )
+            except Exception as b_err:
+                logger.debug(f"Binance 1s tick poll error: {b_err}")
 
             # 2. Ingest Macro Quotes (IHSG, SPX, XAU) on a decoupled 30-second cadence
             if counter == 1 or counter % 30 == 0:
@@ -641,12 +679,14 @@ async def start_1s_broadcaster_loop():
                             if v is not None:
                                 LIVE_PRICES_STATE["SPX"][k] = v
 
-                    # Update XAU (GC=F)
+                    # Update XAU supplementary metrics (GC=F)
                     xau_res = macro_results[2]
-                    if isinstance(xau_res, dict) and xau_res.get("price"):
-                        for k, v in xau_res.items():
-                            if v is not None:
-                                LIVE_PRICES_STATE["XAU"][k] = v
+                    if isinstance(xau_res, dict):
+                        if LIVE_PRICES_STATE["XAU"]["price"] <= 0 and xau_res.get("price"):
+                            LIVE_PRICES_STATE["XAU"]["price"] = xau_res["price"]
+                        for field in ("previous_close", "high_24h", "low_24h", "volume_24h"):
+                            if xau_res.get(field) is not None:
+                                LIVE_PRICES_STATE["XAU"][field] = xau_res[field]
                 except Exception as me:
                     logger.debug(f"Macro quotes cadence sync error: {me}")
 
