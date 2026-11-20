@@ -624,12 +624,12 @@
         : Array.from(new Set(activeNews.map((n) => n.source_name || n.source)));
 </script>
 
-<section class="w-full mt-10 pt-8 border-t border-slate-800/80 space-y-6">
+<section class="w-full mt-10 pt-8 border-t border-white/5 space-y-6">
   <!-- Vertical Top-Bottom Stack (matching MacroNewsCouncilSuite) -->
   <div class="flex flex-col gap-6">
     <!-- Top Section: Ringkasan Eksekutif AI Card -->
     <div
-      class="w-full bg-gradient-to-br from-slate-900/95 via-[#0F172A] to-slate-900/90 border border-slate-800 rounded-2xl p-5 md:p-6 shadow-xl"
+      class="w-full bg-[#0A0E17] rounded-2xl p-5 md:p-6 shadow-xl"
     >
       <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div class="flex items-center gap-2">
@@ -655,7 +655,7 @@
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
         {#each activeBriefingPoints as point, idx}
           <div
-            class="flex items-start gap-2.5 bg-slate-950/40 p-3 rounded-xl border border-slate-800/60"
+            class="flex items-start gap-2.5 bg-slate-950/60 p-3 rounded-xl"
           >
             <span
               class="flex items-center justify-center w-5 h-5 rounded-md bg-[#E1242E]/20 text-[#E1242E] font-bold text-[10px] shrink-0 mt-0.5"
@@ -669,7 +669,7 @@
 
       <!-- Tactical Market Recommendation Bar -->
       <div
-        class="mt-3 p-3 rounded-xl bg-slate-950/60 border border-slate-800/80 flex items-start sm:items-center gap-2.5 text-xs text-slate-200"
+        class="mt-3 p-3 rounded-xl bg-slate-950/70 flex items-start sm:items-center gap-2.5 text-xs text-slate-200"
       >
         <span class="text-base shrink-0 leading-none">🎯</span>
         <div class="leading-relaxed font-sans">
@@ -681,7 +681,7 @@
       </div>
 
       <div
-        class="mt-4 pt-3 border-t border-slate-800/80 text-[10px] text-slate-500 flex flex-wrap items-center justify-between gap-2 font-mono"
+        class="mt-4 pt-3 border-t border-white/5 text-[10px] text-slate-500 flex flex-wrap items-center justify-between gap-2 font-mono"
       >
         <span>{$t("news.sources_verified")} {effectiveSources.join(", ")}</span>
         <span class="text-emerald-400 font-semibold">{$t("news.verified_badge")}</span>
@@ -716,15 +716,15 @@
         <div class="grid grid-cols-1 gap-3">
           {#each Array(3) as _}
             <div
-              class="bg-slate-900/50 border border-slate-800 rounded-xl p-3.5 animate-pulse h-20"
+              class="bg-[#0A0E17] rounded-xl p-3.5 animate-pulse h-20"
             ></div>
           {/each}
         </div>
       {:else}
-        <div class="grid grid-cols-1 gap-3">
+        <div class="grid grid-cols-1 gap-2.5">
           {#each displayedNews as item}
             <div
-              class="bg-slate-900/70 hover:bg-slate-900 border border-slate-800 hover:border-purple-500/40 rounded-xl p-3.5 transition-all duration-200 group flex items-start justify-between gap-3 shadow-md"
+              class="bg-[#0A0E17] hover:bg-[#0E1422] rounded-xl p-3.5 transition-all duration-200 group flex items-start justify-between gap-3 shadow-sm border-b border-white/5 last:border-b-0"
             >
               <div class="flex-1 min-w-0">
                 <div

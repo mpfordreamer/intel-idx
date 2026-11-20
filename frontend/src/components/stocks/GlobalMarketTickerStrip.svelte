@@ -69,13 +69,13 @@
   });
 </script>
 
-<div class="w-full mb-6 relative overflow-hidden rounded-xl sm:rounded-2xl border border-slate-800/80 bg-[#0B1120]/95 backdrop-blur-md shadow-lg shadow-black/20">
+<div class="w-full mb-6 relative overflow-hidden rounded-xl sm:rounded-2xl bg-[#0A0E17] shadow-lg shadow-black/20">
   <!-- Gradient Fade Mask on Left and Right for Smooth Carousel Feel -->
-  <div class="pointer-events-none absolute inset-y-0 left-0 w-6 sm:w-16 bg-gradient-to-r from-[#0B1120] to-transparent z-10"></div>
-  <div class="pointer-events-none absolute inset-y-0 right-0 w-6 sm:w-16 bg-gradient-to-l from-[#0B1120] to-transparent z-10"></div>
+  <div class="pointer-events-none absolute inset-y-0 left-0 w-6 sm:w-16 bg-gradient-to-r from-[#0A0E17] to-transparent z-10"></div>
+  <div class="pointer-events-none absolute inset-y-0 right-0 w-6 sm:w-16 bg-gradient-to-l from-[#0A0E17] to-transparent z-10"></div>
 
   <!-- Header Banner: Meta Bar (Mobile-Friendly Responsive Flexbox) -->
-  <div class="px-3.5 sm:px-4 py-2 border-b border-slate-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4 text-[10px] sm:text-[11px] text-slate-400">
+  <div class="px-3.5 sm:px-4 py-2 border-b border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4 text-[10px] sm:text-[11px] text-slate-400">
     <div class="flex items-center gap-2 font-semibold">
       <Globe size={13} class="text-[#E1242E] animate-pulse shrink-0" />
       <span class="tracking-wider uppercase text-slate-300">Global Market Ticker</span>
@@ -100,11 +100,11 @@
     </div>
   {:else}
     <!-- TRACK 1 (TOP): SESI BURSA GLOBAL (Moves Left - Slower 75s - No Time Text) -->
-    <div class="relative py-2 sm:py-2.5 overflow-hidden border-b border-slate-800/40 select-none">
+    <div class="relative py-2 sm:py-2.5 overflow-hidden border-b border-white/5 select-none">
       <div class="animate-marquee-left flex items-center gap-4 sm:gap-6">
         <!-- Repeated items for smooth seamless infinite loop -->
         {#each [...sessions, ...sessions] as item, idx}
-          <div class="inline-flex items-center gap-2 text-[11px] sm:text-xs whitespace-nowrap px-2.5 py-1 rounded-xl bg-slate-900/60 border border-slate-800/60 hover:border-slate-700 transition-colors">
+          <div class="inline-flex items-center gap-2 text-[11px] sm:text-xs whitespace-nowrap px-2.5 py-1 rounded-xl bg-slate-900/80 hover:bg-slate-800 transition-colors">
             <span class="text-sm">{item.flag}</span>
             <span class="font-bold text-slate-200">{item.city}</span>
             <span class="text-[10px] text-slate-500 font-mono">[{item.code}]</span>
@@ -130,7 +130,7 @@
       <div class="animate-marquee-right flex items-center gap-3.5 sm:gap-5">
         <!-- Repeated items for smooth seamless infinite loop -->
         {#each [...currencies, ...currencies] as curr, idx}
-          <div class="inline-flex items-center gap-2 sm:gap-2.5 text-[11px] sm:text-xs whitespace-nowrap px-2.5 sm:px-3 py-1 rounded-xl bg-slate-900/40 border border-slate-800/50 hover:border-slate-700/80 hover:bg-slate-900/70 transition-all font-mono">
+          <div class="inline-flex items-center gap-2 sm:gap-2.5 text-[11px] sm:text-xs whitespace-nowrap px-2.5 sm:px-3 py-1 rounded-xl bg-slate-900/80 hover:bg-slate-800 transition-all font-mono">
             <span class="text-sm font-sans">{curr.flag}</span>
             <span class="font-bold text-slate-300">{curr.code}</span>
             <span class="text-white font-extrabold tracking-tight">

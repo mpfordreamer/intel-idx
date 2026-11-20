@@ -45,7 +45,7 @@
   ];
 </script>
 
-<header class="sticky top-0 z-50 backdrop-blur-md bg-[#0F172A]/90 border-b border-[#E1242E]/35 px-4 md:px-8 py-2.5">
+<header class="sticky top-0 z-50 backdrop-blur-md bg-[#090D16]/95 border-b border-white/5 px-4 md:px-8 py-2.5">
   <div class="max-w-7xl mx-auto flex items-center justify-between">
     <!-- Brand Logo Stacked -->
     <a href="/" class="flex flex-col group text-decoration-none">
@@ -96,7 +96,7 @@
       <button
         on:click={toggleLanguage}
         type="button"
-        class="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900/90 hover:bg-slate-800 text-white hover:border-[#E1242E] transition-all shadow-sm cursor-pointer"
+        class="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white transition-all shadow-sm cursor-pointer"
         title="Ganti Bahasa / Switch Language"
       >
         <Translate size={14} class="text-[#E1242E]" />

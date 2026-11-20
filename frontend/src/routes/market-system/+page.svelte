@@ -111,7 +111,7 @@
             type="button"
             on:click={() => fetchStocks()}
             title="Force Refresh Data"
-            class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-900/80 border border-slate-700 text-slate-300 hover:text-white hover:border-slate-600 hover:bg-slate-800 transition-all cursor-pointer"
+            class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-900/80 text-slate-300 hover:text-white hover:bg-slate-800 transition-all cursor-pointer shadow-sm"
           >
             <ArrowsClockwise size={14} />
             <span class="hidden sm:inline">Refresh</span>
@@ -140,16 +140,16 @@
           <button
             type="button"
             on:click={() => setMarketFilter($currentMarket === 'congress' ? 'us' : 'congress')}
-            class={`shrink-0 flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border cursor-pointer ${
+            class={`shrink-0 flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
               $currentMarket === 'congress'
-                ? "bg-[#E1242E] text-white border-[#E1242E] shadow-sm shadow-[#E1242E]/20"
-                : "bg-slate-900/60 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 hover:bg-slate-900"
+                ? "bg-[#E1242E] text-white shadow-sm shadow-[#E1242E]/20"
+                : "bg-slate-900/80 text-slate-300 hover:text-white hover:bg-slate-800"
             }`}
             title="Filter US Congress Insider Trades"
           >
             <Scales size={16} />
             <span class="hidden sm:inline">US Congress Trades</span>
-            <span class="text-[9px] px-1.5 py-0.5 rounded-full font-bold bg-black/30 border border-white/20">STOCK Act</span>
+            <span class="text-[9px] px-1.5 py-0.5 rounded-full font-bold bg-black/30">STOCK Act</span>
           </button>
         {/if}
         <div class="flex-1 w-full">

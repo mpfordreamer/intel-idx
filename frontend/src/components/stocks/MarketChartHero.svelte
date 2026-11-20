@@ -1110,18 +1110,18 @@
         </div>
       {/if}
 
-      <!-- Solo Floating TradingView Button on Bottom Corner -->
+      <!-- Solo Floating TradingView Button on Bottom-Left Corner (On Start Price) -->
       <a
         href={tvChartUrl}
         target="_blank"
         rel="noopener noreferrer"
         title={`Buka Live Chart ${activeAsset.ticker} di TradingView`}
-        class="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-950/90 hover:bg-slate-900 border border-slate-700/80 hover:border-blue-400 shadow-2xl backdrop-blur-md flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95 no-underline cursor-pointer p-1.5 select-none"
+        class="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-20 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-slate-950/90 hover:bg-slate-900 border border-slate-700/80 hover:border-blue-400 shadow-2xl backdrop-blur-md flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95 no-underline cursor-pointer p-2 select-none group"
       >
         <img
           src="/assets/logos/tradingview-logo.webp"
           alt="TradingView Chart"
-          class="w-full h-full object-contain filter drop-shadow-sm select-none pointer-events-none"
+          class="w-full h-full object-contain filter drop-shadow-sm select-none pointer-events-none group-hover:scale-105 transition-transform"
         />
       </a>
     </div>

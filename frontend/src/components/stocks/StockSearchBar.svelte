@@ -92,7 +92,7 @@
         if (suggestions.length > 0) isOpen = true;
       }}
       placeholder={$t("stocks.searchPlaceholder")}
-      class="w-full pl-10 pr-20 py-2.5 rounded-xl bg-slate-900/80 border border-slate-700/80 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-[#E1242E] focus:ring-1 focus:ring-[#E1242E] transition-all"
+      class="w-full pl-10 pr-20 py-2.5 rounded-xl bg-[#0A0E17] border border-white/10 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-[#E1242E] focus:ring-1 focus:ring-[#E1242E] transition-all shadow-sm"
     />
 
     {#if value}
@@ -110,15 +110,15 @@
     {/if}
 
     <!-- Hotkey hint -->
-    <kbd class="absolute right-3.5 hidden sm:inline-flex items-center px-2 py-0.5 text-[10px] font-mono text-slate-400 bg-slate-800 border border-slate-700 rounded">
+    <kbd class="absolute right-3.5 hidden sm:inline-flex items-center px-2 py-0.5 text-[10px] font-mono text-slate-400 bg-slate-800 rounded">
       /
     </kbd>
   </div>
 
   <!-- Autocomplete Dropdown -->
   {#if isOpen && suggestions.length > 0}
-    <div class="absolute left-0 right-0 mt-1.5 bg-slate-900/95 border border-slate-700 rounded-xl shadow-2xl backdrop-blur-xl z-30 overflow-hidden">
-      <div class="px-3 py-1.5 border-b border-slate-800 text-[10px] uppercase tracking-wider text-slate-500 flex items-center justify-between">
+    <div class="absolute left-0 right-0 mt-1.5 bg-[#0A0E17] border border-white/10 rounded-xl shadow-2xl backdrop-blur-xl z-30 overflow-hidden">
+      <div class="px-3 py-1.5 border-b border-white/5 text-[10px] uppercase tracking-wider text-slate-500 flex items-center justify-between">
         <span>Saran Pencarian Saham</span>
         <span class="flex items-center gap-1 text-[#E1242E]">
           <Sparkle size={10} /> Fast Autocomplete

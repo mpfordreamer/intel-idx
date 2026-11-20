@@ -24,23 +24,23 @@
   {#if isLoading && (!stocks || stocks.length === 0)}
     <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
       {#each Array(8) as _}
-        <div class="bg-slate-900/40 border border-slate-800 rounded-2xl p-5 animate-pulse h-80 flex flex-col justify-between">
+        <div class="bg-[#0A0E17] rounded-2xl p-5 animate-pulse h-80 flex flex-col justify-between shadow-sm">
           <div>
             <div class="flex justify-between mb-4">
-              <div class="h-6 w-16 bg-slate-800 rounded"></div>
-              <div class="h-6 w-12 bg-slate-800 rounded"></div>
+              <div class="h-6 w-16 bg-slate-850 rounded"></div>
+              <div class="h-6 w-12 bg-slate-850 rounded"></div>
             </div>
-            <div class="h-4 w-3/4 bg-slate-800 rounded mb-2"></div>
-            <div class="h-3 w-1/2 bg-slate-800 rounded mb-6"></div>
-            <div class="h-8 w-1/3 bg-slate-800 rounded mb-4"></div>
+            <div class="h-4 w-3/4 bg-slate-850 rounded mb-2"></div>
+            <div class="h-3 w-1/2 bg-slate-850 rounded mb-6"></div>
+            <div class="h-8 w-1/3 bg-slate-850 rounded mb-4"></div>
           </div>
-          <div class="h-10 w-full bg-slate-800 rounded-xl"></div>
+          <div class="h-10 w-full bg-slate-850 rounded-xl"></div>
         </div>
       {/each}
     </div>
   {:else if !isLoading && (!stocks || stocks.length === 0)}
     <!-- Empty state -->
-    <div class="w-full py-16 text-center bg-slate-900/30 border border-slate-800/80 rounded-2xl p-8">
+    <div class="w-full py-16 text-center bg-[#0A0E17] rounded-2xl p-8 shadow-sm">
       <WarningCircle size={40} class="text-slate-600 mx-auto mb-3" />
       <h3 class="text-lg font-bold text-slate-300 mb-1">
         {$t("stocks.empty")}

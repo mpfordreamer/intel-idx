@@ -50,6 +50,43 @@
             "Konsensus multi-meja analis mengonfirmasi ekspansi volatilitas terukur melintasi aset acuan utama."
           ]);
 
+  function getCategoryMeta(category?: string, source?: string): { pill: string; label: string; asset?: string } {
+    const raw = `${category || ''} ${source || ''}`.toLowerCase();
+    if (raw.includes('gold') || raw.includes('emas') || raw.includes('comex') || raw.includes('precious') || raw.includes('logam')) {
+      return {
+        pill: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
+        label: 'LOGAM MULIA',
+        asset: 'XAU/USD'
+      };
+    }
+    if (raw.includes('oil') || raw.includes('minyak') || raw.includes('energy') || raw.includes('energi') || raw.includes('brent') || raw.includes('opec') || raw.includes('crude')) {
+      return {
+        pill: 'bg-orange-500/15 text-orange-300 border border-orange-500/30',
+        label: 'MINYAK & ENERGI',
+        asset: 'BRENT / WTI'
+      };
+    }
+    if (raw.includes('sawit') || raw.includes('palm') || raw.includes('cpo') || raw.includes('commodity') || raw.includes('komoditas') || raw.includes('wheat') || raw.includes('copper')) {
+      return {
+        pill: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
+        label: 'KOMODITAS FISIK',
+        asset: 'CPO / METALS'
+      };
+    }
+    if (raw.includes('fed') || raw.includes('rate') || raw.includes('bunga') || raw.includes('valas') || raw.includes('currency') || raw.includes('dxy') || raw.includes('central bank')) {
+      return {
+        pill: 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30',
+        label: 'MAKRO & VALAS',
+        asset: 'DXY / SBN'
+      };
+    }
+    return {
+      pill: 'bg-purple-500/15 text-purple-300 border border-purple-500/30',
+      label: 'PASAR GLOBAL',
+      asset: 'GLOBAL WIRE'
+    };
+  }
+
   $: macroNewsList = allMacroNews.length > 0 ? allMacroNews : defaultTop3;
   $: hotNews = macroNewsList[0];
   $: displayNews = macroNewsList.slice(1, 4);
@@ -204,20 +241,61 @@
         </div>
       {/if}
 
-      <!-- Right Column: The Latest / Market Wire Rail (lg:col-span-4) -->
+      <!-- Right Column: The Latest / Market Wire Rail (lg:col-span-4) with Rich Non-Monotonous Variation -->
       <div class="lg:col-span-4 bg-[#0A0E17] rounded-2xl p-5 shadow-xl flex flex-col justify-between">
         <div>
-          <div class="flex items-center justify-between pb-3 mb-2 border-b border-white/5">
+          <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/5">
             <span class="text-xs font-mono font-bold tracking-wider text-slate-400 uppercase">THE LATEST • WIRE</span>
-            <span class="text-[10px] font-mono text-purple-400 font-semibold">● Real-Time</span>
+            <span class="text-[10px] font-mono text-purple-400 font-semibold flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+              Real-Time
+            </span>
           </div>
 
+          <!-- Spotlight Catalyst Callout (Item 1: Asymmetric Focus) -->
+          {#if displayNews.length > 0}
+            {@const spotlight = displayNews[0]}
+            {@const sMeta = getCategoryMeta(spotlight.category, spotlight.source)}
+            <div class="p-3.5 rounded-xl bg-slate-950/70 border-l-2 border-amber-400 mb-3 group hover:bg-slate-900/80 transition-all">
+              <div class="flex items-center justify-between gap-1 text-[10px] font-mono mb-1.5">
+                <span class={`font-bold px-2 py-0.5 rounded text-[9px] uppercase tracking-wider ${sMeta.pill}`}>
+                  ⚡ {sMeta.label}
+                </span>
+                <span class="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-300">
+                  {sMeta.asset}
+                </span>
+              </div>
+
+              {#if spotlight.url || spotlight.source_url}
+                <a
+                  href={spotlight.url || spotlight.source_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="block text-xs font-bold text-white group-hover:text-amber-300 leading-snug transition-colors line-clamp-2 mb-1"
+                >
+                  {spotlight.title}
+                </a>
+              {:else}
+                <h4 class="text-xs font-bold text-white group-hover:text-amber-300 leading-snug line-clamp-2 mb-1">
+                  {spotlight.title}
+                </h4>
+              {/if}
+
+              <div class="flex items-center justify-between text-[10px] text-slate-500 font-mono mt-1.5">
+                <span>{spotlight.source || "Market Wire"}</span>
+                <span>{spotlight.time || spotlight.date || "Baru saja"}</span>
+              </div>
+            </div>
+          {/if}
+
+          <!-- Streamlined Wire Rows (Items 2 & 3) -->
           <div class="divide-y divide-white/5">
-            {#each displayNews as item}
-              <div class="py-3.5 first:pt-1 last:pb-1 group">
-                <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400 font-mono mb-1.5">
-                  <span class="font-bold text-amber-400 uppercase tracking-wider text-[9.5px]">
-                    {item.category || item.source || "Market Wire"}
+            {#each displayNews.slice(1) as item}
+              {@const iMeta = getCategoryMeta(item.category, item.source)}
+              <div class="py-3 first:pt-1 last:pb-1 group">
+                <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400 font-mono mb-1">
+                  <span class={`font-bold px-1.5 py-0.2 rounded text-[9px] uppercase tracking-wider ${iMeta.pill}`}>
+                    {iMeta.label}
                   </span>
                   <span class="text-slate-500">{item.time || item.date || "Baru saja"}</span>
                 </div>
@@ -248,19 +326,36 @@
       </div>
     </div>
 
-    <!-- 3. Expanded News (Up to 20 News Items in 3 Columns) -->
+    <!-- 3. Expanded News (Up to 20 News Items with Non-Monotonous Grid Variation) -->
     {#if showAllNews && expandedNews.length > 0}
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 mb-4">
-        {#each expandedNews as item}
-          <div class="bg-[#0A0E17] hover:bg-[#0E1422] rounded-xl p-4 transition-all group flex flex-col justify-between shadow-sm">
+        {#each expandedNews as item, idx}
+          {@const meta = getCategoryMeta(item.category, item.source)}
+          {@const isHighlightCard = idx % 3 === 0}
+          <div class={`rounded-xl p-4 transition-all group flex flex-col justify-between shadow-sm ${
+            isHighlightCard
+              ? 'bg-[#0E1526] hover:bg-[#131D33] border-l-2 border-purple-500/70'
+              : 'bg-[#0A0E17] hover:bg-[#0E1422]'
+          }`}>
             <div>
-              <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400 font-mono mb-2">
-                <span class="font-bold text-amber-400 uppercase tracking-wider text-[9px]">
-                  {item.category || item.source || "Market Wire"}
+              <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400 font-mono mb-2 flex-wrap">
+                <span class={`font-bold px-2 py-0.5 rounded text-[9px] uppercase tracking-wider ${meta.pill}`}>
+                  {meta.label}
                 </span>
-                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded {item.impact === 'High' || item.impact === 'Tinggi' ? 'bg-rose-500/15 text-rose-300' : 'bg-slate-800 text-slate-400'}">
-                  {item.impact || "High"}
-                </span>
+                <div class="flex items-center gap-1.5">
+                  {#if meta.asset}
+                    <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 font-bold">
+                      {meta.asset}
+                    </span>
+                  {/if}
+                  <span class={`text-[9px] font-bold px-1.5 py-0.2 rounded ${
+                    item.impact === 'High' || item.impact === 'Tinggi'
+                      ? 'bg-rose-500/15 text-rose-300'
+                      : 'bg-slate-800 text-slate-400'
+                  }`}>
+                    {item.impact || "High"}
+                  </span>
+                </div>
               </div>
 
               {#if item.url || item.source_url}
@@ -280,6 +375,7 @@
             </div>
 
             <div class="text-[10px] text-slate-500 font-mono pt-2 border-t border-white/5 flex items-center justify-between">
+              <span>{item.source || "Market Wire"}</span>
               <span>{item.date || item.time || "Baru saja"}</span>
             </div>
           </div>

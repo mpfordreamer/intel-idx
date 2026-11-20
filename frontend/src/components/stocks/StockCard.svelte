@@ -126,7 +126,7 @@
   tabindex="0"
   on:click={() => onOpenDetails(stock)}
   on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && onOpenDetails(stock)}
-  class="bg-slate-900/60 hover:bg-slate-900/90 border rounded-2xl p-4 md:p-5 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-[#E1242E]/10 group backdrop-blur-sm relative shadow-md cursor-pointer {isSelected ? 'border-[#E1242E] ring-2 ring-[#E1242E] bg-slate-900/95' : 'border-slate-800 hover:border-[#E1242E]/70'}"
+  class="bg-[#0A0E17] hover:bg-[#0E1422] rounded-2xl p-4 md:p-5 flex flex-col justify-between transition-all duration-200 group relative shadow-md cursor-pointer {isSelected ? 'ring-1 ring-[#E1242E] bg-[#0E1422]' : ''}"
 >
   <!-- Top Header: Ticker, Badges & 24h Change -->
   <div>
@@ -201,7 +201,7 @@
     {/if}
 
     <!-- Real-Time Price Display -->
-    <div class="py-2 border-y border-slate-800/80 mb-3">
+    <div class="py-2 border-y border-white/5 mb-3">
       <div class="flex justify-between items-baseline mb-0.5">
         <span class="text-[10px] text-slate-500 uppercase tracking-wider">
           Harga Real-Time
@@ -221,7 +221,7 @@
 
     <!-- 52-Week Range Progress Bar -->
     {#if range52wPct !== null && stock.low_52w && stock.high_52w}
-      <div class="mb-3 bg-slate-950/40 p-2 rounded-lg border border-slate-800/60">
+      <div class="mb-3 bg-slate-950/60 p-2 rounded-lg">
         <div class="flex justify-between items-center text-[10px] text-slate-400 font-mono mb-1">
           <span>{currPrefix}{stock.low_52w.toLocaleString()}</span>
           <span class="text-[9px] text-slate-500 uppercase font-sans tracking-wide">
@@ -242,7 +242,7 @@
     {#if stock.custom_metrics && stock.custom_metrics.length > 0}
       <div class="grid grid-cols-3 gap-1.5 text-xs mb-3">
         {#each stock.custom_metrics as metric}
-          <div class="bg-slate-800/40 p-1.5 rounded-md border border-slate-800/80 text-center">
+          <div class="bg-slate-900/60 p-1.5 rounded-lg text-center">
             <div class="text-[9px] text-slate-500 uppercase font-medium truncate" title={metric.label}>
               {metric.label}
             </div>
@@ -255,7 +255,7 @@
     {:else}
       <div class="grid grid-cols-3 gap-1.5 text-xs mb-3">
         {#each fallbackMetrics as metric}
-          <div class="bg-slate-800/40 p-1.5 rounded-md border border-slate-800/80 text-center">
+          <div class="bg-slate-900/60 p-1.5 rounded-lg text-center">
             <div class="text-[9px] text-slate-500 uppercase font-medium truncate" title={metric.label}>
               {metric.label}
             </div>
@@ -277,7 +277,7 @@
   </div>
 
   <!-- Footer: Rule 4 Recommendation & Modal CTA -->
-  <div class="pt-2 border-t border-slate-800/60 mt-auto">
+  <div class="pt-2 border-t border-white/5 mt-auto">
     <div class="mb-2.5">
       <div
         class={`text-xs font-bold px-2.5 py-1.5 rounded-lg border flex items-center justify-center gap-1.5 ${recBadgeClass}`}
@@ -290,7 +290,7 @@
     <button
       type="button"
       on:click|stopPropagation={() => onOpenDetails(stock)}
-      class="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-[#E1242E] text-slate-200 hover:text-white text-xs font-semibold transition-all border border-slate-700/80 hover:border-[#E1242E] text-center cursor-pointer"
+      class="w-full py-2 px-3 rounded-xl bg-slate-800/90 hover:bg-[#E1242E] text-slate-200 hover:text-white text-xs font-semibold transition-all text-center cursor-pointer"
     >
       {$t("stocks.card.details")}
     </button>
