@@ -199,7 +199,7 @@
               </div>
               <span class="flex items-center gap-1 text-slate-400">
                 <Clock size={12} class="text-purple-400" />
-                <span>{hotNews.time || hotNews.date || "Baru saja"}</span>
+                <span>{hotNews.time || hotNews.date || ($language === 'en' ? 'Just now' : 'Baru saja')}</span>
               </span>
             </div>
 
@@ -376,7 +376,7 @@
 
             <div class="text-[10px] text-slate-500 font-mono pt-2 border-t border-white/5 flex items-center justify-between">
               <span>{item.source || "Market Wire"}</span>
-              <span>{item.date || item.time || "Baru saja"}</span>
+              <span>{item.date || item.time || ($language === 'en' ? 'Just now' : 'Baru saja')}</span>
             </div>
           </div>
         {/each}
@@ -392,10 +392,10 @@
       >
         {#if showAllNews}
           <CaretUp size={14} class="text-purple-400" />
-          <span>{$t("macro.news.collapse") || "Tampilkan Lebih Sedikit"}</span>
+          <span>{$t("macro.news.collapse") || ($language === 'en' ? 'Show Less' : 'Tampilkan Lebih Sedikit')}</span>
         {:else}
           <CaretDown size={14} class="text-purple-400" />
-          <span>{$t("macro.news.expand") || "Lihat Selengkapnya"} ({Math.min(expandedNews.length, 17)} Berita Lainnya)</span>
+          <span>{$t("macro.news.expand") || ($language === 'en' ? 'Show More' : 'Lihat Selengkapnya')} ({Math.min(expandedNews.length, 17)} {$language === 'en' ? 'More Stories' : 'Berita Lainnya'})</span>
         {/if}
       </button>
     {/if}
@@ -411,7 +411,7 @@
             {$t("macro.xau_analysis.title")}
           </h3>
           <span class="px-2.5 py-0.5 text-[10px] md:text-[11px] font-extrabold rounded-md bg-amber-500/15 text-amber-300 font-mono tracking-wider shadow-sm">
-            MESIN ARBITRASE DATA
+            {$language === 'en' ? 'DATA ARBITRAGE ENGINE' : 'MESIN ARBITRASE DATA'}
           </span>
         </div>
         <p class="text-xs text-slate-400 leading-relaxed max-w-2xl">
@@ -427,7 +427,7 @@
           href="/gold-analysis"
           class="inline-flex items-center justify-center px-5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold shadow-amber-500/20 no-underline"
         >
-          <span>Buka Gold Analysis Suite</span>
+          <span>{$language === 'en' ? 'Open Gold Analysis Suite' : 'Buka Gold Analysis Suite'}</span>
         </a>
       </div>
     </div>

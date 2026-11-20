@@ -122,7 +122,7 @@
   {#if mobileOpen}
     <div class="lg:hidden mt-3 pt-3 border-t border-slate-800 flex flex-col gap-2.5 bg-slate-950/95 p-4 rounded-xl">
       <div class="text-[10px] uppercase font-bold text-slate-500 tracking-wider">
-        Menu Pasar & Instrumen
+        {$language === 'en' ? 'Market & Instrument Menu' : 'Menu Pasar & Instrumen'}
       </div>
       <div class="grid grid-cols-2 gap-2">
         {#each navLinks as link}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { t } from '../../lib/i18n';
+  import { t, language } from '../../lib/i18n';
   import { MagnifyingGlass, X, Sparkle } from 'phosphor-svelte';
   import { stockGridService } from '../../services/stockGridService';
   import type { AutocompleteSuggestion } from '../../models/stockGrid.types';
@@ -119,7 +119,7 @@
   {#if isOpen && suggestions.length > 0}
     <div class="absolute left-0 right-0 mt-1.5 bg-[#0A0E17] border border-white/10 rounded-xl shadow-2xl backdrop-blur-xl z-30 overflow-hidden">
       <div class="px-3 py-1.5 border-b border-white/5 text-[10px] uppercase tracking-wider text-slate-500 flex items-center justify-between">
-        <span>Saran Pencarian Saham</span>
+        <span>{$language === 'en' ? 'Stock Search Suggestions' : 'Saran Pencarian Saham'}</span>
         <span class="flex items-center gap-1 text-[#E1242E]">
           <Sparkle size={10} /> Fast Autocomplete
         </span>

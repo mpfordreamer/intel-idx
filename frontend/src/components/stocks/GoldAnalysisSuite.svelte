@@ -30,6 +30,12 @@
   } from 'phosphor-svelte';
   import { clientCacheDB } from '../../models/clientCacheDB';
   import { resolveApiUrl } from '../../services/apiClient';
+  import ExpertAgentSummary from './ExpertAgentSummary.svelte';
+
+  function formatCleanSignal(sig: string | null | undefined): string {
+    if (!sig) return "—";
+    return String(sig).replace(/_/g, " ").trim();
+  }
 
   let activeTab: 'arbitrage' | 'council' | 'calendar' = 'arbitrage';
   let isRefreshing = false;
@@ -47,6 +53,7 @@
   let onlyHighImpactXau = false;
   let catalystNews: any[] = [];
   let isCatalystNewsLoading = false;
+  let showAllCatalystNews = false;
   let isSyncingCalendar = false;
 
   function toggleEditMetric(idx: number) {
@@ -83,8 +90,19 @@
 
   let expertSynthesisSummary: { id: any; en: any } | null = null;
 
-  // Economic Calendar Events
-  let calendarEvents: any[] = [];
+  // Economic Calendar Events (Instant Cache Hydration from SessionStorage)
+  let calendarEvents: any[] = (() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = sessionStorage.getItem("xau_calendar_events_v1");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (_) {}
+    }
+    return [];
+  })();
   let calendarLoading = false;
   let selectedImpactFilter: number | null = null;
   let selectedCurrencyFilter: string = "ALL";
@@ -176,7 +194,7 @@
   async function loadCatalystNews(catId: string) {
     isCatalystNewsLoading = true;
     try {
-      const res = await fetch(resolveApiUrl(`/api/v1/xau/arbitrage-data/news?catalyst_id=${catId}&limit=10`));
+      const res = await fetch(resolveApiUrl(`/api/v1/xau/arbitrage-data/news?catalyst_id=${catId}&limit=20`));
       if (res.ok) {
         catalystNews = await res.json();
       } else {
@@ -296,8 +314,8 @@
           if (dec.bullish_votes) autoVerdict.bullishCount = dec.bullish_votes;
           if (dec.bearish_votes) autoVerdict.bearishCount = dec.bearish_votes;
           if (dec.neutral_votes) autoVerdict.neutralCount = dec.neutral_votes;
-          if (dec.expert_synthesis) {
-            expertSynthesisSummary = dec.expert_synthesis;
+          if (dec.expert_synthesis || dec.expert_synthesis_summary) {
+            expertSynthesisSummary = dec.expert_synthesis_summary || dec.expert_synthesis;
           }
           autoVerdict = { ...autoVerdict };
         }
@@ -305,8 +323,10 @@
         // ignore cache read error
       }
 
-      // 2. Fetch Economic Calendar (Up to 300 events)
-      calendarLoading = true;
+      // 2. Fetch Economic Calendar (Up to 300 events - Instant Cache First)
+      if (calendarEvents.length === 0) {
+        calendarLoading = true;
+      }
       let res = await fetch(resolveApiUrl("/api/v1/xau/calendar?limit=300"));
       if (!res.ok) {
         res = await fetch(resolveApiUrl("/api/v1/news/calendar?limit=300"));
@@ -316,23 +336,28 @@
         const evList = json.events || json || [];
         if (Array.isArray(evList) && evList.length > 0) {
           calendarEvents = evList;
+          try {
+            sessionStorage.setItem("xau_calendar_events_v1", JSON.stringify(evList));
+          } catch (_) {}
           await clientCacheDB.saveNavbarCategoryCache("xau", "calendar_events", calendarEvents, 900000);
-        } else {
+        } else if (calendarEvents.length === 0) {
           const cached = await clientCacheDB.getNavbarCategoryCache<any[]>("xau", "calendar_events");
           if (cached && cached.data && cached.data.length > 0) {
             calendarEvents = cached.data;
           }
         }
-      } else {
+      } else if (calendarEvents.length === 0) {
         const cached = await clientCacheDB.getNavbarCategoryCache<any[]>("xau", "calendar_events");
         if (cached && cached.data && cached.data.length > 0) {
           calendarEvents = cached.data;
         }
       }
     } catch {
-      const cached = await clientCacheDB.getNavbarCategoryCache<any[]>("xau", "calendar_events");
-      if (cached && cached.data && cached.data.length > 0) {
-        calendarEvents = cached.data;
+      if (calendarEvents.length === 0) {
+        const cached = await clientCacheDB.getNavbarCategoryCache<any[]>("xau", "calendar_events");
+        if (cached && cached.data && cached.data.length > 0) {
+          calendarEvents = cached.data;
+        }
       }
     } finally {
       calendarLoading = false;
@@ -363,6 +388,9 @@
         const evList = json.events || json || [];
         if (Array.isArray(evList) && evList.length > 0) {
           calendarEvents = evList;
+          try {
+            sessionStorage.setItem("xau_calendar_events_v1", JSON.stringify(evList));
+          } catch (_) {}
           await clientCacheDB.saveNavbarCategoryCache("xau", "calendar_events", calendarEvents, 900000);
         }
       }
@@ -374,7 +402,15 @@
     }
   }
 
-  onMount(() => {
+  onMount(async () => {
+    if (calendarEvents.length === 0) {
+      try {
+        const cached = await clientCacheDB.getNavbarCategoryCache<any[]>("xau", "calendar_events");
+        if (cached && cached.data && cached.data.length > 0) {
+          calendarEvents = cached.data;
+        }
+      } catch (_) {}
+    }
     loadData();
   });
 
@@ -494,7 +530,7 @@
       class="px-4 py-2 rounded-xl transition-all cursor-pointer shrink-0 flex items-center gap-1.5 {activeTab === 'arbitrage' ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 font-bold' : 'bg-slate-900/60 text-slate-300 hover:text-white hover:bg-slate-800'}"
     >
       <Scales size={15} />
-      <span>Arbitrase Data</span>
+      <span>{$language === 'en' ? 'Data Arbitrage' : 'Arbitrase Data'}</span>
       <span class="text-[9px] px-1.5 py-0.2 rounded-full font-bold {activeTab === 'arbitrage' ? 'bg-slate-950 text-amber-300' : 'bg-amber-500/20 text-amber-300'}">XAU</span>
     </button>
 
@@ -528,13 +564,13 @@
         <div>
           <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 text-amber-300 text-xs font-semibold tracking-wide uppercase mb-2">
             <Scales size={14} class="text-amber-400" />
-            <span>Mesin Arbitrase Data Rilis Simultan</span>
+            <span>{$language === 'en' ? 'Simultaneous Data Arbitrage Engine' : 'Mesin Arbitrase Data Rilis Simultan'}</span>
           </div>
           <h2 class="text-xl md:text-3xl font-extrabold font-outfit text-white tracking-tight">
-            {activeArbitrageTemplate ? activeArbitrageTemplate.catalyst_name : "Evaluasi Arbitrase Data Rilis"}
+            {activeArbitrageTemplate ? activeArbitrageTemplate.catalyst_name : ($language === 'en' ? "Simultaneous Release Arbitrage Evaluation" : "Evaluasi Arbitrase Data Rilis")}
           </h2>
           <p class="text-xs md:text-sm text-slate-400 mt-1 max-w-2xl leading-relaxed">
-            {activeArbitrageTemplate ? activeArbitrageTemplate.dominant_rule : "Menganalisis sub-data simultan (Actual vs Forecast vs Previous) untuk mendeteksi divergensi pasar dan jebakan headline."}
+            {activeArbitrageTemplate ? activeArbitrageTemplate.dominant_rule : ($language === 'en' ? "Analyzing simultaneous sub-data prints (Actual vs Forecast vs Previous) to detect market divergence and headline trap risks." : "Menganalisis sub-data simultan (Actual vs Forecast vs Previous) untuk mendeteksi divergensi pasar dan jebakan headline.")}
           </p>
         </div>
 
@@ -556,11 +592,11 @@
             type="button"
             on:click={syncFromCalendar}
             disabled={isSyncingCalendar}
-            title="Tarik nilai rilis terkini langsung dari Kalender Resmi TradingView"
+            title={$language === 'en' ? "Fetch latest release values directly from Official TradingView Calendar" : "Tarik nilai rilis terkini langsung dari Kalender Resmi TradingView"}
             class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 hover:border-amber-400/60 transition-all cursor-pointer shadow-sm disabled:opacity-50"
           >
             <ArrowsClockwise size={13} class={isSyncingCalendar ? "animate-spin text-amber-400" : ""} />
-            <span>{isSyncingCalendar ? "Sinkronisasi..." : "Sync dari Kalender TV"}</span>
+            <span>{isSyncingCalendar ? ($language === 'en' ? "Syncing..." : "Sinkronisasi...") : ($language === 'en' ? "Sync from TV Calendar" : "Sync dari Kalender TV")}</span>
           </button>
         </div>
       </div>
@@ -580,11 +616,11 @@
                   {#if !isEditingThis}
                     <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
                       <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                      Data Scrap
+                      {$language === 'en' ? "Scraped Data" : "Data Scrap"}
                     </span>
                   {:else}
                     <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold">
-                      Simulasi
+                      {$language === 'en' ? "Simulation" : "Simulasi"}
                     </span>
                   {/if}
                 </div>
@@ -595,7 +631,7 @@
                     <button
                       type="button"
                       on:click={() => resetMetricToScraped(idx)}
-                      title="Reset ke nilai scraper asli"
+                      title={$language === 'en' ? "Reset to original scraper values" : "Reset ke nilai scraper asli"}
                       class="p-1 rounded-lg text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-700 transition-all cursor-pointer"
                     >
                       <ArrowCounterClockwise size={12} />
@@ -604,7 +640,7 @@
                   <button
                     type="button"
                     on:click={() => toggleEditMetric(idx)}
-                    title={isEditingThis ? "Kunci nilai simulasi" : "Edit manual untuk simulasi apa-jika"}
+                    title={isEditingThis ? ($language === 'en' ? "Lock simulation values" : "Kunci nilai simulasi") : ($language === 'en' ? "Manual edit for what-if simulation" : "Edit manual untuk simulasi apa-jika")}
                     class="p-1.5 rounded-lg transition-all cursor-pointer flex items-center justify-center {isEditingThis ? 'bg-amber-500 text-slate-950 font-extrabold shadow-sm' : 'text-slate-400 hover:text-white bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60'}"
                   >
                     {#if isEditingThis}
@@ -621,15 +657,15 @@
               <div class="space-y-2 text-xs font-mono">
                 <!-- Previous -->
                 <div class="flex items-center justify-between">
-                  <span class="text-slate-400">Previous:</span>
+                  <span class="text-slate-400">{$language === 'en' ? "Previous:" : "Sebelumnya:"}</span>
                   <span class="text-slate-300 font-semibold">{m.previous || "—"}</span>
                 </div>
 
                 <!-- Forecast (AI Forecast / Proyeksi AI) -->
                 <div class="flex items-center justify-between">
                   <div class="flex items-center gap-1">
-                    <span class="text-slate-400">Forecast:</span>
-                    <span class="text-[9px] px-1 py-0.2 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 font-bold" title="Proyeksi AI & Konsensus Kalender">AI</span>
+                    <span class="text-slate-400">{$language === 'en' ? "Forecast:" : "Proyeksi:"}</span>
+                    <span class="text-[9px] px-1 py-0.2 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 font-bold" title={$language === 'en' ? "AI Projection & Calendar Consensus" : "Proyeksi AI & Konsensus Kalender"}>AI</span>
                   </div>
                   {#if isEditingThis}
                     <input
@@ -645,7 +681,7 @@
 
                 <!-- Actual -->
                 <div class="flex items-center justify-between">
-                  <span class="text-slate-400 font-bold">Actual:</span>
+                  <span class="text-slate-400 font-bold">{$language === 'en' ? "Actual:" : "Aktual:"}</span>
                   {#if isEditingThis}
                     <input
                       type="text"
@@ -663,13 +699,13 @@
             <div class="mt-3 pt-2.5 border-t border-slate-800/80 text-[10px]">
               {#if evalM}
                 <div class="flex items-center justify-between font-mono">
-                  <span class="text-slate-500">Signal:</span>
+                  <span class="text-slate-500">{$language === 'en' ? "Signal:" : "Sinyal:"}</span>
                   <span class="font-bold {evalM.individual_bias === 'HAWKISH_USD' ? 'text-rose-400' : (evalM.individual_bias === 'DOVISH_USD' ? 'text-emerald-400' : 'text-slate-400')}">
-                    {evalM.individual_bias}
+                    {formatCleanSignal(evalM.individual_bias)}
                   </span>
                 </div>
               {:else}
-                <span class="text-slate-500 font-mono text-[9px]">Menunggu kalkulasi...</span>
+                <span class="text-slate-500 font-mono text-[9px]">{$language === 'en' ? "Awaiting calculation..." : "Menunggu kalkulasi..."}</span>
               {/if}
             </div>
           </div>
@@ -685,10 +721,10 @@
               <WarningCircle size={22} class="text-rose-400 shrink-0 mt-0.5" />
               <div>
                 <div class="text-xs font-mono font-bold text-rose-300 uppercase tracking-wider mb-1">
-                  PERINGATAN JEBAKAN LIKUIDITAS TINGGI (DIVERGENSI RILIS)
+                  {$language === 'en' ? "HIGH LIQUIDITY TRAP ALERT (RELEASE DIVERGENCE)" : "PERINGATAN JEBAKAN LIKUIDITAS TINGGI (DIVERGENSI RILIS)"}
                 </div>
                 <p class="text-xs text-rose-100/90 leading-relaxed">
-                  {arbitrageResult.trap_warning_detail || "Divergensi terdeteksi antara headline dan inflasi inti. Jangan mengejar spike awal menit ke-0!"}
+                  {arbitrageResult.trap_warning_detail || ($language === 'en' ? "Divergence detected between headline and core prints. Do not chase initial minute-0 spike!" : "Divergensi terdeteksi antara headline dan inflasi inti. Jangan mengejar spike awal menit ke-0!")}
                 </p>
               </div>
             </div>
@@ -698,7 +734,7 @@
           <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div class="bg-slate-900/80 rounded-2xl p-5 flex flex-col justify-between shadow-md">
               <div>
-                <span class="text-[10px] font-mono text-slate-500 uppercase">Composite Bias Rasio</span>
+                <span class="text-[10px] font-mono text-slate-500 uppercase">{$language === 'en' ? "Composite Bias Ratio" : "Composite Bias Rasio"}</span>
                 <div class="text-xl font-extrabold text-white font-outfit mt-1">
                   {arbitrageResult.composite_ratio}
                 </div>
@@ -707,64 +743,99 @@
                 </p>
               </div>
               <div class="mt-4 pt-3 border-t border-white/5 text-[11px] font-mono text-slate-400 flex items-center justify-between">
-                <span>Alignment:</span>
-                <span class="font-bold text-amber-300">{arbitrageResult.alignment_type}</span>
+                <span>{$language === 'en' ? "Alignment:" : "Penyelarasan:"}</span>
+                <span class="font-bold text-amber-300">{formatCleanSignal(arbitrageResult.alignment_type)}</span>
               </div>
             </div>
 
             <div class="bg-slate-900/80 rounded-2xl p-5 flex flex-col justify-between shadow-md">
               <div>
-                <span class="text-[10px] font-mono text-slate-500 uppercase">Vonis Rekomendasi XAU</span>
+                <span class="text-[10px] font-mono text-slate-500 uppercase">{$language === 'en' ? "XAU Recommendation Verdict" : "Vonis Rekomendasi XAU"}</span>
                 <div class="text-xl font-extrabold font-outfit mt-1 {arbitrageResult.xau_verdict.includes('BUY') ? 'text-emerald-400' : (arbitrageResult.xau_verdict.includes('SELL') ? 'text-rose-400' : 'text-amber-400')}">
-                  {arbitrageResult.xau_verdict}
+                  {formatCleanSignal(arbitrageResult.xau_verdict)}
                 </div>
                 <div class="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-mono font-bold">
                   <span>⚡ Target: {arbitrageResult.expected_pips}</span>
                 </div>
               </div>
               <div class="mt-4 pt-3 border-t border-white/5 text-[11px] font-mono text-slate-400 flex items-center justify-between">
-                <span>Trap Risk:</span>
-                <span class="font-bold {arbitrageResult.headline_trap_risk === 'HIGH' ? 'text-rose-400' : 'text-emerald-400'}">{arbitrageResult.headline_trap_risk}</span>
+                <span>{$language === 'en' ? "Trap Risk:" : "Risiko Jebakan:"}</span>
+                <span class="font-bold {arbitrageResult.headline_trap_risk === 'HIGH' ? 'text-rose-400' : 'text-emerald-400'}">{formatCleanSignal(arbitrageResult.headline_trap_risk)}</span>
               </div>
             </div>
 
             <div class="bg-slate-900/80 rounded-2xl p-5 flex flex-col justify-between shadow-md">
               <div>
-                <span class="text-[10px] font-mono text-slate-500 uppercase">Panduan Taktis Eksekusi</span>
+                <span class="text-[10px] font-mono text-slate-500 uppercase">{$language === 'en' ? "Tactical Execution Guidance" : "Panduan Taktis Eksekusi"}</span>
                 <p class="text-xs text-slate-200 mt-1.5 leading-relaxed font-medium">
                   {arbitrageResult.tactical_action}
                 </p>
               </div>
               <div class="mt-4 pt-3 border-t border-white/5 text-[11px] font-mono text-slate-500 flex items-center justify-between">
-                <span>Eksekusi: Disiplin M15 FVG</span>
-                <span class="text-amber-400 font-bold">100% Non-Rekayasa</span>
+                <span>{$language === 'en' ? "Execution: Disciplined M15 FVG" : "Eksekusi: Disiplin M15 FVG"}</span>
+                <span class="text-amber-400 font-bold">{$language === 'en' ? "100% Non-Synthetic" : "100% Non-Rekayasa"}</span>
               </div>
             </div>
           </div>
 
-          <!-- Live Catalyst News Feed -->
+          <!-- Live Catalyst News Feed (1-Grid Bloomberg Wire Stack + Show More Max 20) -->
           {#if catalystNews && catalystNews.length > 0}
             <div class="mt-4 pt-4 border-t border-slate-800/80">
-              <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
                 <span class="text-xs font-bold text-slate-300 font-mono uppercase tracking-wider flex items-center gap-1.5">
                   <Lightning size={14} class="text-amber-400" />
-                  Kawat Berita Terkait Katalis {selectedCatalystId}
+                  {$language === 'en' ? `Catalyst Wire News: ${selectedCatalystId}` : `Kawat Berita Terkait Katalis ${selectedCatalystId}`}
                 </span>
-                <span class="text-[10px] text-slate-500 font-mono">{catalystNews.length} Berita Terverifikasi</span>
+                <span class="text-[10px] text-slate-500 font-mono">
+                  {catalystNews.length} {$language === 'en' ? 'Verified News' : 'Berita Terverifikasi'}
+                </span>
               </div>
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {#each catalystNews.slice(0, 4) as cn}
+
+              <!-- Single Grid (1 Column) Bloomberg Wire Stack -->
+              <div class="grid grid-cols-1 gap-2">
+                {#each catalystNews.slice(0, showAllCatalystNews ? 20 : 4) as cn}
                   <a
                     href={cn.url || cn.source_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 hover:border-amber-500/40 text-xs text-slate-300 hover:text-white transition-all flex items-start justify-between gap-2"
+                    class="p-3 rounded-xl bg-slate-950/60 border border-white/5 hover:border-amber-500/30 text-xs text-slate-300 hover:text-white transition-all flex items-start justify-between gap-3 group"
                   >
-                    <span class="line-clamp-2 leading-snug">{cn.title}</span>
-                    <ArrowUpRight size={13} class="text-slate-500 shrink-0 mt-0.5" />
+                    <div class="flex items-start gap-2.5 min-w-0">
+                      <span class="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0 mt-1.5"></span>
+                      <div class="min-w-0">
+                        <span class="line-clamp-2 leading-snug group-hover:text-amber-200 transition-colors font-medium">{cn.title}</span>
+                        {#if cn.source || cn.source_name || cn.published_at || cn.time_ago || cn.time}
+                          <div class="flex items-center gap-2 mt-1 text-[10px] font-mono text-slate-500">
+                            {#if cn.source_name || cn.source}<span>{cn.source_name || cn.source}</span>{/if}
+                            {#if (cn.source_name || cn.source) && (cn.published_at || cn.time_ago || cn.time)}<span>•</span>{/if}
+                            {#if cn.published_at || cn.time_ago || cn.time}<span>{cn.time_ago || cn.published_at || cn.time}</span>{/if}
+                          </div>
+                        {/if}
+                      </div>
+                    </div>
+                    <ArrowUpRight size={13} class="text-slate-500 group-hover:text-amber-400 shrink-0 mt-0.5 transition-colors" />
                   </a>
                 {/each}
               </div>
+
+              {#if catalystNews.length > 4}
+                <div class="mt-3 flex justify-center">
+                  <button
+                    type="button"
+                    on:click={() => (showAllCatalystNews = !showAllCatalystNews)}
+                    class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-semibold bg-slate-900/80 hover:bg-slate-800 text-amber-300 hover:text-amber-200 border border-white/5 transition-all cursor-pointer shadow-sm"
+                  >
+                    <span>
+                      {#if showAllCatalystNews}
+                        {$language === 'en' ? 'Show Less' : 'Tampilkan Lebih Sedikit'}
+                      {:else}
+                        {$language === 'en' ? `Show More (${Math.min(catalystNews.length, 20)} News)` : `Lihat Selengkapnya (${Math.min(catalystNews.length, 20)} Berita)`}
+                      {/if}
+                    </span>
+                    <CaretDown size={12} class="transition-transform duration-200 {showAllCatalystNews ? 'rotate-180' : ''}" />
+                  </button>
+                </div>
+              {/if}
             </div>
           {/if}
         </div>
@@ -978,15 +1049,15 @@
                         <td class="py-3 px-3 whitespace-nowrap">
                           {#if ev.impact === 3}
                             <span class="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[9px] font-bold">
-                              TINGGI
+                              {$language === 'en' ? 'HIGH' : 'TINGGI'}
                             </span>
                           {:else if ev.impact === 2}
                             <span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[9px] font-bold">
-                              SEDANG
+                              {$language === 'en' ? 'MED' : 'SEDANG'}
                             </span>
                           {:else}
                             <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[9px] font-bold">
-                              RENDAH
+                              {$language === 'en' ? 'LOW' : 'RENDAH'}
                             </span>
                           {/if}
                         </td>
@@ -995,7 +1066,7 @@
                             <span class="font-medium {isTier1 ? 'text-amber-200 font-semibold' : ''}">{ev.title || ev.event}</span>
                             {#if isTier1}
                               <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold shrink-0">
-                                ARBITRASE DATA
+                                {$language === 'en' ? 'DATA ARBITRAGE' : 'ARBITRASE DATA'}
                               </span>
                             {/if}
                           </div>
@@ -1040,7 +1111,7 @@
                 </span>
               {:else}
                 <span class="text-[10px] font-bold px-2 py-0.5 rounded border {desk.bias === 'BULLISH' ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' : (desk.bias === 'BEARISH' ? 'bg-rose-500/15 text-rose-400 border-rose-500/30' : 'bg-amber-500/15 text-amber-400 border-amber-500/30')}">
-                  {desk.bias}
+                  {formatCleanSignal(desk.bias)}
                 </span>
               {/if}
             </div>
@@ -1075,88 +1146,13 @@
       {/each}
     </div>
 
-    <!-- AI Expert Specialists Consensus & Synthesis Summary Card -->
-    <div class="p-6 md:p-8 rounded-3xl bg-gradient-to-br from-slate-900/90 via-[#0B101B] to-slate-950 space-y-6 shadow-2xl">
-      <div class="flex items-center justify-between gap-4 pb-4 border-b border-white/5 flex-wrap">
-        <div class="flex items-center gap-2">
-          <Sparkle size={18} class="text-amber-400" />
-          <h3 class="font-outfit font-bold text-base md:text-lg text-white">
-            {$language === 'en' ? "Multi-Desk Synthesis & Market Intelligence Consensus" : "Konsensus & Sintesis Intelijen Multi-Meja Spesialis"}
-          </h3>
-        </div>
-        <div class="flex items-center gap-2 text-xs font-mono">
-          <span class="text-slate-500">{$language === 'en' ? "Active Quorum:" : "Kuorum Aktif:"}</span>
-          <span class="text-amber-400 font-bold">15 {$language === 'en' ? "Institutional Desks" : "Meja Spesialis"}</span>
-        </div>
-      </div>
-
-      <!-- Core Catalyst Lead Thesis -->
-      <div class="p-4 rounded-2xl bg-slate-900/50 border border-white/5 space-y-1.5">
-        <div class="text-[10px] font-mono font-bold uppercase tracking-wider text-purple-400">
-          {$language === 'en' ? "Core Catalyst Thesis" : "Tesis Katalis Utama"}
-        </div>
-        <p class="text-xs md:text-sm text-slate-200 leading-relaxed font-medium">
-          {expertSynthesisSummary?.[$language]?.lead_thesis || ($language === 'en'
-            ? `Multi-desk analytical consensus anchors on ${autoVerdict.headline} with a decisive ${autoVerdict.bullishCount} Bullish vs ${autoVerdict.bearishCount} Bearish votes.`
-            : `Konsensus multi-meja analis berlabuh pada katalis ${autoVerdict.headline} dengan dominasi ${autoVerdict.bullishCount} suara Bullish berbanding ${autoVerdict.bearishCount} Bearish.`)}
-        </p>
-      </div>
-
-      <!-- 3 Key Analytical Pillars -->
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {#each (expertSynthesisSummary?.[$language]?.core_pillars || ($language === 'en'
-          ? [
-              "Liquidity Cycle & Macro: Sovereign yield transmission and aggregate money supply velocity direct capital into tangible assets.",
-              "Central Bank Reserves & Geopolitics: Unabated official gold purchases and supply fragmentation maintain a durable structural floor.",
-              "Market Structure & Risk Management: Institutional order blocks confirmed valid with upside liquidity targets avoiding crowded retail traps."
-            ]
-          : [
-              "Siklus Likuiditas & Makro: Transmisi imbal hasil obligasi dan pasokan uang global memandu aliran modal ke aset riil.",
-              "Cadangan Bank Sentral & Geopolitik: Pembelian struktural emas batangan dan fragmentasi rantai pasok menjaga lantai harga kuat.",
-              "Struktur Pasar & Manajemen Risiko: Blok order institusional terkonfirmasi valid dengan target likuiditas terarah tanpa risiko jebakan ritel."
-            ])) as pillar, pIdx}
-          <div class="p-4 rounded-xl bg-slate-900/60 border border-white/5 space-y-2">
-            <div class="flex items-center gap-2">
-              <span class="flex items-center justify-center w-5 h-5 rounded-md bg-purple-500/20 text-purple-300 font-bold text-[10px]">
-                {pIdx + 1}
-              </span>
-              <span class="text-xs font-bold text-slate-200">
-                {pillar.split(":")[0]}
-              </span>
-            </div>
-            <p class="text-[11px] text-slate-400 leading-relaxed">
-              {pillar.split(":")[1] || pillar}
-            </p>
-          </div>
-        {/each}
-      </div>
-
-      <!-- Actionable Trading News Action Banner - Stockbit Borderless -->
-      <div class="p-5 rounded-2xl bg-gradient-to-r from-purple-950/30 via-slate-900 to-slate-950 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-lg">
-        <div class="space-y-1.5">
-          <div class="flex items-center gap-2">
-            <span class="text-amber-400 text-sm">⚡</span>
-            <span class="text-xs font-bold font-mono text-purple-300 uppercase tracking-wider">
-              {$language === 'en' ? "Trading News Action Playbook" : "Panduan Aksi Berita Trading"}
-            </span>
-            <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono">
-              {autoVerdict.tradingAction || "MOMENTUM BREAKOUT BUY"}
-            </span>
-          </div>
-          <p class="text-xs text-slate-300 leading-relaxed max-w-2xl">
-            {autoVerdict.tradingActionDesc || ($language === 'en'
-              ? "Execute immediate breakout buy or scale in quickly as price retests key order block liquidity post news release."
-              : "Eksekusi beli instan pada breakout level kunci atau akumulasi cepat saat harga menguji batas order block likuiditas pasca rilis berita.")}
-          </p>
-        </div>
-
-        <div class="shrink-0 flex items-center gap-3">
-          <div class="text-right font-mono text-[11px]">
-            <div class="text-slate-500">{$t("macro.verdict.volatility")}</div>
-            <div class="text-amber-400 font-bold">{autoVerdict.pipsEstimate}</div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <!-- AI Expert Specialists Consensus & Synthesis Summary Component -->
+    <ExpertAgentSummary
+      {specialistDesks}
+      {expertSynthesisSummary}
+      {autoVerdict}
+      {selectedCatalystId}
+      {arbitrageResult}
+    />
   {/if}
 </div>

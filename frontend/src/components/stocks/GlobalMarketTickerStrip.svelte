@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
+  import { language } from "../../lib/i18n";
   import {
     macroService,
     type MarketSessionItem,
@@ -82,9 +83,9 @@
       <span class="text-[9px] px-1.5 py-0.2 rounded font-mono font-bold bg-[#E1242E]/20 text-[#E1242E] border border-[#E1242E]/30 shrink-0">WITA UTC+8</span>
     </div>
     <div class="flex items-center gap-2.5 text-[10px] font-mono text-slate-500">
-      <span class="inline">Kurs: Auto 5m</span>
+      <span class="inline">{$language === 'en' ? 'Rates: Auto 5m' : 'Kurs: Auto 5m'}</span>
       <span>•</span>
-      <span class="inline">Sesi: Auto 1h</span>
+      <span class="inline">{$language === 'en' ? 'Sessions: Auto 1h' : 'Sesi: Auto 1h'}</span>
       {#if updatedAtWita}
         <span>•</span>
         <span class="text-slate-400 font-sans truncate">{updatedAtWita}</span>
@@ -96,7 +97,7 @@
     <!-- Clean Shimmer Skeleton Placeholder While Initializing Pure Live Feed -->
     <div class="py-6 px-4 flex items-center justify-center gap-2 text-xs text-slate-500 animate-pulse select-none">
       <Sparkle size={15} class="text-[#E1242E] animate-spin" />
-      <span>Menghubungkan live feed bursa & kurs global...</span>
+      <span>{$language === 'en' ? 'Connecting to live global exchange & currency feed...' : 'Menghubungkan live feed bursa & kurs global...'}</span>
     </div>
   {:else}
     <!-- TRACK 1 (TOP): SESI BURSA GLOBAL (Moves Left - Slower 75s - No Time Text) -->

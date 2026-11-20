@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from '../../lib/i18n';
+  import { t, language } from '../../lib/i18n';
   import type { MarketBarometerItem, CandleDataPoint } from '../../models/stockGrid.types';
   import { isConnected, marketTicks } from '../../controllers/marketStreamController';
   import { stockGridService } from '../../services/stockGridService';
@@ -481,11 +481,11 @@
 
   // Horizontal price reference levels (Y-axis)
   $: yLevels = [
-    { ratio: 1.0, val: maxVal, label: "Tinggi" },
+    { ratio: 1.0, val: maxVal, label: $language === 'en' ? "High" : "Tinggi" },
     { ratio: 0.75, val: minVal + range * 0.75, label: "75%" },
-    { ratio: 0.50, val: minVal + range * 0.50, label: "Tengah" },
+    { ratio: 0.50, val: minVal + range * 0.50, label: $language === 'en' ? "Mid" : "Tengah" },
     { ratio: 0.25, val: minVal + range * 0.25, label: "25%" },
-    { ratio: 0.0, val: minVal, label: "Rendah" },
+    { ratio: 0.0, val: minVal, label: $language === 'en' ? "Low" : "Rendah" },
   ];
 
   // Dynamic live X-axis ticks (Live client clock & timestamps, zero hardcoded dates)
@@ -1080,7 +1080,7 @@
 
           <!-- Interaction Hint -->
           <div class="text-[9px] text-slate-500 mt-1.5 flex items-center gap-1">
-            <span>{isPinned ? "📌 Batang Terkunci [Klik untuk lepas]" : "Geser kursor atau klik batang"}</span>
+            <span>{isPinned ? ($language === 'en' ? "📌 Candle Locked [Click to release]" : "📌 Batang Terkunci [Klik untuk lepas]") : ($language === 'en' ? "Hover or click candle" : "Geser kursor atau klik batang")}</span>
           </div>
         </div>
       {:else if chartType === 'line' && currentHoverPoint}
@@ -1105,7 +1105,7 @@
 
           <!-- Interaction Hint -->
           <div class="text-[9px] text-slate-500 mt-1 flex items-center gap-1">
-            <span>{isPinned ? "📌 Titik Terkunci [Klik untuk lepas]" : "Geser kursor atau klik titik"}</span>
+            <span>{isPinned ? ($language === 'en' ? "📌 Point Locked [Click to release]" : "📌 Titik Terkunci [Klik untuk lepas]") : ($language === 'en' ? "Hover or click point" : "Geser kursor atau klik titik")}</span>
           </div>
         </div>
       {/if}
@@ -1115,7 +1115,7 @@
         href={tvChartUrl}
         target="_blank"
         rel="noopener noreferrer"
-        title={`Buka Live Chart ${activeAsset.ticker} di TradingView`}
+        title={$language === 'en' ? `Open Live ${activeAsset.ticker} Chart on TradingView` : `Buka Live Chart ${activeAsset.ticker} di TradingView`}
         class="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-20 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-slate-950/90 hover:bg-slate-900 border border-slate-700/80 hover:border-blue-400 shadow-2xl backdrop-blur-md flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95 no-underline cursor-pointer p-2 select-none group"
       >
         <img
@@ -1129,7 +1129,7 @@
     <!-- Authoritative Data Source Attribution Footer (Clickable Text Link) -->
     <div class="mt-3 pt-2.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 font-mono select-none">
       <div class="flex items-center gap-1.5">
-        <span class="text-slate-400 font-medium">Source:</span>
+        <span class="text-slate-400 font-medium">{$language === 'en' ? 'Source:' : 'Sumber:'}</span>
         {#if !srcMeta.hideLink && srcMeta.url}
           <a
             href={srcMeta.url}
@@ -1146,7 +1146,7 @@
         {/if}
       </div>
       <div class="flex items-center gap-2">
-        <span class="text-emerald-400/90 font-bold">● Streaming Aktif</span>
+        <span class="text-emerald-400/90 font-bold">● {$language === 'en' ? 'Active Streaming' : 'Streaming Aktif'}</span>
       </div>
     </div>
 

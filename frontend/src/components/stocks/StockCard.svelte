@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from '../../lib/i18n';
+  import { t, language } from '../../lib/i18n';
   import type { StockCardItem } from '../../models/stockGrid.types';
   import { TrendUp, TrendDown, ShieldCheck, Scales, Sparkle, ChartLineUp, Coin } from 'phosphor-svelte';
 
@@ -174,7 +174,7 @@
     {#if stock.congress_trades_count > 0}
       <div class="mb-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-purple-500/15 border border-purple-500/30 text-[10px] text-purple-300 font-medium">
         <Scales size={12} />
-        <span>{stock.congress_trades_count} Transaksi Kongres AS</span>
+        <span>{stock.congress_trades_count} {$language === 'en' ? 'US Congress Trades' : 'Transaksi Kongres AS'}</span>
       </div>
     {/if}
 
@@ -194,7 +194,7 @@
         {#if stock.is_jumbo_dividend}
           <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-yellow-500/15 border border-yellow-500/30 text-[10px] text-yellow-300 font-bold">
             <Coin size={12} class="shrink-0" />
-            <span>Jumbo Dividen</span>
+            <span>{$language === 'en' ? 'Jumbo Dividend' : 'Jumbo Dividen'}</span>
           </div>
         {/if}
       </div>
@@ -204,7 +204,7 @@
     <div class="py-2 border-y border-white/5 mb-3">
       <div class="flex justify-between items-baseline mb-0.5">
         <span class="text-[10px] text-slate-500 uppercase tracking-wider">
-          Harga Real-Time
+          {$language === 'en' ? 'Real-Time Price' : 'Harga Real-Time'}
         </span>
         <span class="text-[10px] text-slate-400 font-mono">
           MC: {stock.market_cap || "-"}
@@ -283,7 +283,7 @@
         class={`text-xs font-bold px-2.5 py-1.5 rounded-lg border flex items-center justify-center gap-1.5 ${recBadgeClass}`}
       >
         <Sparkle size={13} class="shrink-0" />
-        <span class="truncate">🎯 Rekomendasi : {cleanRec}</span>
+        <span class="truncate">🎯 {$language === 'en' ? 'Recommendation:' : 'Rekomendasi :'} {cleanRec}</span>
       </div>
     </div>
 
