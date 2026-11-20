@@ -60,8 +60,8 @@
 
     <!-- Article Content (Anti-Slop Human Writing) -->
     <article class="space-y-8 text-slate-300 text-base sm:text-lg leading-relaxed">
-      <!-- Quote Callout -->
-      <div class="bg-black/50 border-l-4 border-[#E1242E] p-6 rounded-r-xl">
+      <!-- Quote Callout (Clean Symmetric Container, Anti-AI Slop) -->
+      <div class="bg-[#0A0E17] border border-white/5 p-6 rounded-2xl">
         <p class="text-lg sm:text-xl font-medium text-white italic">
           "Follow the footprint of smart money before the narrative hits the public media."
         </p>

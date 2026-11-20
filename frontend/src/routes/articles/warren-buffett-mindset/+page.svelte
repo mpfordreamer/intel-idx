@@ -61,8 +61,8 @@
 
     <!-- Article Content (Anti-Slop Human Writing) -->
     <article class="space-y-8 text-slate-300 text-base sm:text-lg leading-relaxed">
-      <!-- Quote Callout -->
-      <div class="bg-black/50 border-l-4 border-emerald-400 p-6 rounded-r-xl">
+      <!-- Quote Callout (Clean Symmetric Container, Anti-AI Slop) -->
+      <div class="bg-[#0A0E17] border border-white/5 p-6 rounded-2xl">
         <p class="text-lg sm:text-xl font-medium text-white italic">
           "{$t("quote.warren.quote_pre")} {$t("quote.warren.quote_highlight")}"
         </p>

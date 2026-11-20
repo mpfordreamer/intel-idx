@@ -4,6 +4,23 @@
 </script>
 
 <section class="relative pt-16 md:pt-24 pb-16 px-4 md:px-8 text-center max-w-5xl mx-auto overflow-hidden">
+  <!-- Atmospheric Hero Backdrop (TradeWithSuli & WealthClub Reference Style) -->
+  <div class="pointer-events-none absolute inset-0 -z-10 overflow-hidden select-none">
+    <img
+      src="/assets/landingpage-hero.webp"
+      alt="IDX-Intel AI Market Intelligence"
+      class="w-full h-full object-cover object-center opacity-30 scale-105 filter blur-[0.2px]"
+      loading="eager"
+      decoding="async"
+    />
+    <!-- Vertical Gradient Mask blending into #090D16 -->
+    <div class="absolute inset-0 bg-gradient-to-b from-[#090D16]/85 via-[#090D16]/55 to-[#090D16]"></div>
+    <!-- Radial Center Spotlight Mask -->
+    <div class="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_transparent_20%,_#090D16_80%)]"></div>
+    <!-- Ambient Halo Breath behind Title -->
+    <div class="absolute top-1/2 left-1/2 w-[520px] h-[320px] bg-gradient-to-r from-[#E1242E]/15 via-purple-600/10 to-amber-500/15 rounded-full blur-3xl animate-pulse-slow pointer-events-none"></div>
+  </div>
+
   <!-- Patriot Ribbon -->
   <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-[#E1242E]/40 bg-[#E1242E]/10 text-xs md:text-sm font-semibold text-white mb-6 backdrop-blur-sm animate-fly-in-up delay-100">
     <Sparkle size={16} class="text-[#E1242E] animate-pulse" />

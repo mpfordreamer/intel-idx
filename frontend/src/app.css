@@ -56,7 +56,7 @@ body {
 }
 
 .btn-patriot:hover {
-  transform: translateY(-2px);
+  transform: translateY(-2px) scale(1.02);
   box-shadow: 0 6px 25px rgba(225, 36, 46, 0.55);
 }
 
@@ -74,8 +74,10 @@ body {
 }
 
 .btn-secondary:hover {
+  transform: translateY(-2px) scale(1.02);
   background: rgba(255, 255, 255, 0.1);
   border-color: rgba(255, 255, 255, 0.4);
+  box-shadow: 0 6px 20px rgba(255, 255, 255, 0.06);
 }
 
 /* =========================================================================
@@ -487,5 +489,24 @@ body {
 .reveal-visible {
   animation: pptFlyInUp 1.4s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+/* =====================================================================
+   Fintech Hero Ambient Breathe (TradeWithSuli & WealthClub Reference)
+   ===================================================================== */
+@keyframes ambientGlowPulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  50% {
+    opacity: 0.65;
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+}
+
+.animate-pulse-slow {
+  animation: ambientGlowPulse 8s ease-in-out infinite;
+}
+
 
 

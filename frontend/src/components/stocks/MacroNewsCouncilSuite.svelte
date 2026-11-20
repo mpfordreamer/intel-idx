@@ -256,7 +256,7 @@
           {#if displayNews.length > 0}
             {@const spotlight = displayNews[0]}
             {@const sMeta = getCategoryMeta(spotlight.category, spotlight.source)}
-            <div class="p-3.5 rounded-xl bg-slate-950/70 border-l-2 border-amber-400 mb-3 group hover:bg-slate-900/80 transition-all">
+            <div class="p-3.5 rounded-xl bg-slate-950/70 border border-white/5 mb-3 group hover:bg-slate-900/80 transition-all">
               <div class="flex items-center justify-between gap-1 text-[10px] font-mono mb-1.5">
                 <span class={`font-bold px-2 py-0.5 rounded text-[9px] uppercase tracking-wider ${sMeta.pill}`}>
                   ⚡ {sMeta.label}
@@ -325,84 +325,10 @@
         </div>
       </div>
     </div>
-
-    <!-- 3. Expanded News (Up to 20 News Items with Non-Monotonous Grid Variation) -->
-    {#if showAllNews && expandedNews.length > 0}
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 mb-4">
-        {#each expandedNews as item, idx}
-          {@const meta = getCategoryMeta(item.category, item.source)}
-          {@const isHighlightCard = idx % 3 === 0}
-          <div class={`rounded-xl p-4 transition-all group flex flex-col justify-between shadow-sm ${
-            isHighlightCard
-              ? 'bg-[#0E1526] hover:bg-[#131D33] border-l-2 border-purple-500/70'
-              : 'bg-[#0A0E17] hover:bg-[#0E1422]'
-          }`}>
-            <div>
-              <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400 font-mono mb-2 flex-wrap">
-                <span class={`font-bold px-2 py-0.5 rounded text-[9px] uppercase tracking-wider ${meta.pill}`}>
-                  {meta.label}
-                </span>
-                <div class="flex items-center gap-1.5">
-                  {#if meta.asset}
-                    <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 font-bold">
-                      {meta.asset}
-                    </span>
-                  {/if}
-                  <span class={`text-[9px] font-bold px-1.5 py-0.2 rounded ${
-                    item.impact === 'High' || item.impact === 'Tinggi'
-                      ? 'bg-rose-500/15 text-rose-300'
-                      : 'bg-slate-800 text-slate-400'
-                  }`}>
-                    {item.impact || "High"}
-                  </span>
-                </div>
-              </div>
-
-              {#if item.url || item.source_url}
-                <a
-                  href={item.url || item.source_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="block text-xs font-semibold text-slate-200 group-hover:text-amber-300 leading-snug transition-colors line-clamp-2 mb-2"
-                >
-                  {item.title}
-                </a>
-              {:else}
-                <h4 class="text-xs font-semibold text-slate-200 group-hover:text-white leading-snug line-clamp-2 mb-2">
-                  {item.title}
-                </h4>
-              {/if}
-            </div>
-
-            <div class="text-[10px] text-slate-500 font-mono pt-2 border-t border-white/5 flex items-center justify-between">
-              <span>{item.source || "Market Wire"}</span>
-              <span>{item.date || item.time || ($language === 'en' ? 'Just now' : 'Baru saja')}</span>
-            </div>
-          </div>
-        {/each}
-      </div>
-    {/if}
-
-    <!-- Toggle Expander Button -->
-    {#if macroNewsList.length > 4}
-      <button
-        type="button"
-        on:click={() => (showAllNews = !showAllNews)}
-        class="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-slate-900/60 hover:bg-slate-800 text-xs font-semibold text-slate-300 hover:text-white transition-all cursor-pointer border border-white/5"
-      >
-        {#if showAllNews}
-          <CaretUp size={14} class="text-purple-400" />
-          <span>{$t("macro.news.collapse") || ($language === 'en' ? 'Show Less' : 'Tampilkan Lebih Sedikit')}</span>
-        {:else}
-          <CaretDown size={14} class="text-purple-400" />
-          <span>{$t("macro.news.expand") || ($language === 'en' ? 'Show More' : 'Lihat Selengkapnya')} ({Math.min(expandedNews.length, 17)} {$language === 'en' ? 'More Stories' : 'Berita Lainnya'})</span>
-        {/if}
-      </button>
-    {/if}
   </div>
 
   <!-- Section 2: Gold Analysis Single Executive Card / Menu (Clean Borderless & No "4") -->
-  <div class="mt-8 mb-6">
+  <div class="mt-8 mb-4">
     <div class="bg-[#0A0E17] rounded-2xl p-5 md:p-6 transition-all shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-5">
       <div class="flex-1">
         <div class="flex items-center gap-2.5 mb-2 flex-wrap">
@@ -432,4 +358,80 @@
       </div>
     </div>
   </div>
+
+  <!-- Section 3: Toggle Expander Button (Directly Below Gold Analysis Card) & Expanded News -->
+  {#if macroNewsList.length > 4}
+    <div class="mb-6">
+      <button
+        type="button"
+        on:click={() => (showAllNews = !showAllNews)}
+        class="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-slate-900/60 hover:bg-slate-800 text-xs font-semibold text-slate-300 hover:text-white transition-all cursor-pointer border border-white/5"
+      >
+        {#if showAllNews}
+          <CaretUp size={14} class="text-purple-400" />
+          <span>{$t("macro.news.collapse") || ($language === 'en' ? 'Show Less' : 'Tampilkan Lebih Sedikit')}</span>
+        {:else}
+          <CaretDown size={14} class="text-purple-400" />
+          <span>{$t("macro.news.expand") || ($language === 'en' ? 'Show More' : 'Lihat Selengkapnya')}</span>
+        {/if}
+      </button>
+
+      <!-- Expanded News Grid (Max 20 Items, Clean Symmetric Stockbit/Bloomberg Cards) -->
+      {#if showAllNews && expandedNews.length > 0}
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 mt-4">
+          {#each expandedNews as item, idx}
+            {@const meta = getCategoryMeta(item.category, item.source)}
+            {@const isHighlightCard = idx % 3 === 0}
+            <div class={`rounded-xl p-4 transition-all group flex flex-col justify-between shadow-sm border border-white/5 ${
+              isHighlightCard
+                ? 'bg-[#0E1526] hover:bg-[#131D33]'
+                : 'bg-[#0A0E17] hover:bg-[#0E1422]'
+            }`}>
+              <div>
+                <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400 font-mono mb-2 flex-wrap">
+                  <span class={`font-bold px-2 py-0.5 rounded text-[9px] uppercase tracking-wider ${meta.pill}`}>
+                    {meta.label}
+                  </span>
+                  <div class="flex items-center gap-1.5">
+                    {#if meta.asset}
+                      <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 font-bold">
+                        {meta.asset}
+                      </span>
+                    {/if}
+                    <span class={`text-[9px] font-bold px-1.5 py-0.2 rounded ${
+                      item.impact === 'High' || item.impact === 'Tinggi'
+                        ? 'bg-rose-500/15 text-rose-300'
+                        : 'bg-slate-800 text-slate-400'
+                    }`}>
+                      {item.impact || "High"}
+                    </span>
+                  </div>
+                </div>
+
+                {#if item.url || item.source_url}
+                  <a
+                    href={item.url || item.source_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="block text-xs font-semibold text-slate-200 group-hover:text-amber-300 leading-snug transition-colors line-clamp-2 mb-2"
+                  >
+                    {item.title}
+                  </a>
+                {:else}
+                  <h4 class="text-xs font-semibold text-slate-200 group-hover:text-white leading-snug line-clamp-2 mb-2">
+                    {item.title}
+                  </h4>
+                {/if}
+              </div>
+
+              <div class="text-[10px] text-slate-500 font-mono pt-2 border-t border-white/5 flex items-center justify-between">
+                <span>{item.source || "Market Wire"}</span>
+                <span>{item.date || item.time || ($language === 'en' ? 'Just now' : 'Baru saja')}</span>
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
 </div>

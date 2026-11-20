@@ -91,3 +91,13 @@ Setiap endpoint instrumen wajib menghasilkan:
 5. 🟡 **Gold:** `/api/v1/xau`, `/api/v1/xau/news`
 6. 🤖 **AI:** `/api/v1/ai/chat`, `/api/v1/ai/personas`
 7. ⚙️ **Ops & WAHA:** `/api/v1/waha/{session_id}/qr`, `/api/v1/waha/{session_id}/status`, `/webhook/waha`, `/api/v1/ops/trigger`, `/health`, `/metrics`
+
+---
+
+## 7. Standar Desain Kartu & Kontainer Finansial (Anti-Slop Card Hygiene)
+
+Seluruh komponen kartu visual di frontend IDX-Intel AI wajib mematuhi standar desain anti-slop:
+1. ❌ **DILARANG KERAS Garis Samping Asimetris (`border-l-*`):** Dilarang membubuhkan garis vertikal highlight di satu sisi (misal: `border-l-2 border-amber-400`, `border-l-4 border-emerald-400`, atau `rounded-r-xl` asimetris) yang mencerminkan pola template "AI-generated slop".
+2. ✅ **Simetri 4 Sudut Proporsional:** Seluruh kartu penampung metrik, berita, dan modul finansial wajib simetris dengan radius seragam (`rounded-xl` atau `rounded-2xl`).
+3. ✅ **Kontras Tonal Alami Stockbit/Bloomberg:** Menggunakan kanvas gelap bertingkat `#090D16` dan permukaan modul `#0A0E17` dengan subtle hairline dividers `border border-white/5` tanpa border luar kotak tebal yang tidak perlu.
+

@@ -46,4 +46,9 @@ Format headline output rekomendasi: `🎯 Rekomendasi : <NAMA_KELAS_BERSIH>` (no
 - **Pure Last Scraper SSOT:** Seluruh data pasar dinamis WAJIB bersumber murni dari scraper aktual (Yahoo Finance dengan session crumb, Stooq, Binance, Trading Economics) atau catatan terakhir yang berhasil disimpan di basis data PostgreSQL (`realtime_market_quotes`).
 - **No Synthetic Drift / Noise Simulation:** DILARANG KERAS menggunakan generator angka acak (`random.uniform()`, noise drift) untuk mensimulasikan pergerakan indeks bursa atau kurva chart. Jika scraper sedang dalam jeda atau tidak ada data baru, sistem WAJIB mempertahankan harga scraper valid terakhir dari basis data tanpa modifikasi, atau menyajikan state loading/skeleton pada antarmuka pengguna.
 
+## 8. Anti-Slop Card & UI Hygiene Invariant
+- **No Unilateral Left Border Highlight Stripes:** DILARANG KERAS menambahkan garis highlight vertikal di sisi samping kiri kartu (`border-l-2`, `border-l-4`, garis lengkung kuning/neon/ungu, atau `rounded-r-xl`) yang mencirikan template AI generik (AI slop).
+- **Symmetrical Tonal Obsidian Standards:** Seluruh modul kartu wajib memiliki simetri 4 sudut (`rounded-xl` atau `rounded-2xl`), kontras tonal alami (#0A0E17), atau hairline borders merata (`border border-white/5`), mengadopsi standar visual antarmuka Stockbit dan Bloomberg Asia.
+
+
 

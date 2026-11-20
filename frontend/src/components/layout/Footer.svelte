@@ -13,6 +13,9 @@
         <span class="font-outfit font-bold text-sm text-slate-400">
           US-Intel AI
         </span>
+        <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-white/10 text-slate-300 border border-white/10 tracking-wider ml-1">
+          v1.1
+        </span>
       </div>
       <p class="text-xs text-slate-400 mt-1 max-w-md">
         {$t("footer.tagline")}
