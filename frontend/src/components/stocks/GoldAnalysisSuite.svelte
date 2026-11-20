@@ -23,7 +23,10 @@
     WarningCircle,
     Lightning,
     CheckCircle,
-    MagnifyingGlass
+    MagnifyingGlass,
+    PencilSimple,
+    Check,
+    ArrowCounterClockwise
   } from 'phosphor-svelte';
   import { clientCacheDB } from '../../models/clientCacheDB';
   import { resolveApiUrl } from '../../services/apiClient';
@@ -37,12 +40,30 @@
   let selectedCatalystId: string = "PPI";
   let activeArbitrageTemplate: any = null;
   let editableMetrics: any[] = [];
+  let originalScrapedMetrics: any[] = [];
+  let editingIndices: Record<number, boolean> = {};
   let arbitrageResult: any = null;
   let isArbitrageLoading = false;
   let onlyHighImpactXau = false;
   let catalystNews: any[] = [];
   let isCatalystNewsLoading = false;
   let isSyncingCalendar = false;
+
+  function toggleEditMetric(idx: number) {
+    editingIndices[idx] = !editingIndices[idx];
+    editingIndices = { ...editingIndices };
+    if (!editingIndices[idx]) {
+      evaluateArbitrage();
+    }
+  }
+
+  function resetMetricToScraped(idx: number) {
+    if (originalScrapedMetrics[idx]) {
+      editableMetrics[idx] = { ...originalScrapedMetrics[idx] };
+      editableMetrics = [...editableMetrics];
+      evaluateArbitrage();
+    }
+  }
 
   // Automated Scraped News and AI Decision State
   let autoVerdict = {
@@ -177,6 +198,8 @@
         const syncedTemplate = await res.json();
         if (syncedTemplate && Array.isArray(syncedTemplate.metrics)) {
           editableMetrics = syncedTemplate.metrics.map((m: any) => ({ ...m }));
+          originalScrapedMetrics = syncedTemplate.metrics.map((m: any) => ({ ...m }));
+          editingIndices = {};
           await evaluateArbitrage();
         }
       }
@@ -189,7 +212,7 @@
 
   async function loadArbitrageTemplates() {
     try {
-      const res = await fetch(resolveApiUrl("/api/v1/xau/arbitrage-4-news/catalysts"));
+      const res = await fetch(resolveApiUrl("/api/v1/xau/arbitrage-4-news/catalysts?auto_sync=true"));
       if (res.ok) {
         arbitrageCatalysts = await res.json();
         if (arbitrageCatalysts.length > 0) {
@@ -207,6 +230,8 @@
     if (found) {
       activeArbitrageTemplate = found;
       editableMetrics = found.metrics.map((m: any) => ({ ...m }));
+      originalScrapedMetrics = found.metrics.map((m: any) => ({ ...m }));
+      editingIndices = {};
       evaluateArbitrage();
       loadCatalystNews(id);
     }
@@ -540,48 +565,103 @@
         </div>
       </div>
 
-      <!-- 4 Composite Metrics Grid -->
+      <!-- 4 Composite Metrics Grid (Scraped-First by Default, Pencil Logo for Manual Simulation) -->
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 py-6 border-b border-slate-800/80">
         {#each editableMetrics as m, idx}
-          <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between hover:border-amber-500/40 transition-all">
+          {@const isEditingThis = !!editingIndices[idx]}
+          {@const evalM = arbitrageResult && arbitrageResult.evaluated_metrics && arbitrageResult.evaluated_metrics[idx]}
+          <div class="bg-slate-900/70 border {isEditingThis ? 'border-amber-500/70 shadow-lg shadow-amber-500/10' : 'border-slate-800'} rounded-2xl p-4 flex flex-col justify-between hover:border-amber-500/40 transition-all relative group">
             <div>
               <div class="flex items-center justify-between gap-2 mb-2">
-                <span class="text-xs font-bold font-mono text-amber-300 uppercase">{m.code}</span>
-                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400">
-                  {m.category}
-                </span>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-[10px] font-mono px-2 py-0.5 rounded font-bold uppercase tracking-wider {m.category === 'core' ? 'bg-purple-500/15 text-purple-300 border border-purple-500/30' : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'}">
+                    {m.category || 'headline'}
+                  </span>
+                  {#if !isEditingThis}
+                    <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
+                      <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                      Data Scrap
+                    </span>
+                  {:else}
+                    <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold">
+                      Simulasi
+                    </span>
+                  {/if}
+                </div>
+
+                <!-- Pencil Logo Button at Top Corner -->
+                <div class="flex items-center gap-1">
+                  {#if isEditingThis}
+                    <button
+                      type="button"
+                      on:click={() => resetMetricToScraped(idx)}
+                      title="Reset ke nilai scraper asli"
+                      class="p-1 rounded-lg text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-700 transition-all cursor-pointer"
+                    >
+                      <ArrowCounterClockwise size={12} />
+                    </button>
+                  {/if}
+                  <button
+                    type="button"
+                    on:click={() => toggleEditMetric(idx)}
+                    title={isEditingThis ? "Kunci nilai simulasi" : "Edit manual untuk simulasi apa-jika"}
+                    class="p-1.5 rounded-lg transition-all cursor-pointer flex items-center justify-center {isEditingThis ? 'bg-amber-500 text-slate-950 font-extrabold shadow-sm' : 'text-slate-400 hover:text-white bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60'}"
+                  >
+                    {#if isEditingThis}
+                      <Check size={13} weight="bold" />
+                    {:else}
+                      <PencilSimple size={13} weight="bold" />
+                    {/if}
+                  </button>
+                </div>
               </div>
+
               <h4 class="text-xs font-bold text-white mb-3 line-clamp-1" title={m.name}>{m.name}</h4>
 
               <div class="space-y-2 text-xs font-mono">
+                <!-- Previous -->
                 <div class="flex items-center justify-between">
                   <span class="text-slate-400">Previous:</span>
                   <span class="text-slate-300 font-semibold">{m.previous || "—"}</span>
                 </div>
+
+                <!-- Forecast (AI Forecast / Proyeksi AI) -->
                 <div class="flex items-center justify-between">
-                  <span class="text-slate-400">Forecast:</span>
-                  <input
-                    type="text"
-                    bind:value={m.forecast}
-                    on:change={evaluateArbitrage}
-                    class="w-20 text-right px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-300 font-bold focus:border-amber-400 focus:outline-none"
-                  />
+                  <div class="flex items-center gap-1">
+                    <span class="text-slate-400">Forecast:</span>
+                    <span class="text-[9px] px-1 py-0.2 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 font-bold" title="Proyeksi AI & Konsensus Kalender">AI</span>
+                  </div>
+                  {#if isEditingThis}
+                    <input
+                      type="text"
+                      bind:value={m.forecast}
+                      on:change={evaluateArbitrage}
+                      class="w-20 text-right px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-300 font-bold focus:border-amber-400 focus:outline-none"
+                    />
+                  {:else}
+                    <span class="text-amber-300 font-bold">{m.forecast || "—"}</span>
+                  {/if}
                 </div>
+
+                <!-- Actual -->
                 <div class="flex items-center justify-between">
                   <span class="text-slate-400 font-bold">Actual:</span>
-                  <input
-                    type="text"
-                    bind:value={m.actual}
-                    on:change={evaluateArbitrage}
-                    class="w-20 text-right px-2 py-0.5 rounded bg-slate-950 border border-amber-500/60 text-white font-extrabold focus:border-amber-400 focus:outline-none"
-                  />
+                  {#if isEditingThis}
+                    <input
+                      type="text"
+                      bind:value={m.actual}
+                      on:change={evaluateArbitrage}
+                      class="w-20 text-right px-2 py-0.5 rounded bg-slate-950 border border-amber-500/60 text-white font-extrabold focus:border-amber-400 focus:outline-none"
+                    />
+                  {:else}
+                    <span class="text-white font-extrabold px-1.5 py-0.5 rounded bg-slate-950/80 border border-slate-800">{m.actual || "—"}</span>
+                  {/if}
                 </div>
               </div>
             </div>
 
             <div class="mt-3 pt-2.5 border-t border-slate-800/80 text-[10px]">
-              {#if arbitrageResult && arbitrageResult.evaluated_metrics && arbitrageResult.evaluated_metrics[idx]}
-                {@const evalM = arbitrageResult.evaluated_metrics[idx]}
+              {#if evalM}
                 <div class="flex items-center justify-between font-mono">
                   <span class="text-slate-500">Signal:</span>
                   <span class="font-bold {evalM.individual_bias === 'HAWKISH_USD' ? 'text-rose-400' : (evalM.individual_bias === 'DOVISH_USD' ? 'text-emerald-400' : 'text-slate-400')}">

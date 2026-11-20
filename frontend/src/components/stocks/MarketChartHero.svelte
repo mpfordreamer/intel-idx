@@ -4,7 +4,7 @@
   import { isConnected, marketTicks } from '../../controllers/marketStreamController';
   import { stockGridService } from '../../services/stockGridService';
   import WorldCommoditiesChartGrid from './WorldCommoditiesChartGrid.svelte';
-  import { TrendUp, TrendDown, ChartLineUp, ChartBar, Clock, Calendar, CaretRight, ArrowClockwise } from 'phosphor-svelte';
+  import { TrendUp, TrendDown, ChartLineUp, ChartBar, Clock, Calendar, CaretRight, ArrowClockwise, ArrowUpRight } from 'phosphor-svelte';
 
   export let barometerItems: MarketBarometerItem[] = [];
   export let selectedTicker: string = 'IHSG';
@@ -61,6 +61,138 @@
     WHEAT: { name: "Gandum US CBOT", currency: "USD", defaultPrice: 580.00 },
   };
 
+  function getSourceMeta(ticker: string, market?: string): { name: string; portal: string; url: string } {
+    const sym = (ticker || 'IHSG').toUpperCase().trim();
+
+    // 1. Indonesian Benchmark (IHSG)
+    if (sym === 'IHSG' || sym === '^JKSE') {
+      return {
+        name: 'Bursa Efek Indonesia (BEI / IDX) via Yahoo Finance v8',
+        portal: 'IDX & Yahoo Finance',
+        url: 'https://finance.yahoo.com/quote/%5EJKSE'
+      };
+    }
+    // 2. US Benchmarks (S&P 500, NASDAQ)
+    if (sym === 'SPX' || sym === '^GSPC') {
+      return {
+        name: 'S&P Dow Jones Indices via Yahoo Finance v8',
+        portal: 'S&P 500 & Yahoo',
+        url: 'https://finance.yahoo.com/quote/%5EGSPC'
+      };
+    }
+    if (sym === 'IXIC' || sym === '^IXIC') {
+      return {
+        name: 'NASDAQ Composite Index via Yahoo Finance v8',
+        portal: 'NASDAQ & Yahoo',
+        url: 'https://finance.yahoo.com/quote/%5EIXIC'
+      };
+    }
+    // 3. Cryptocurrencies
+    if (sym === 'BTC' || sym === 'BTC-USD' || sym === 'BTCUSDT') {
+      return {
+        name: 'Binance Spot Orderbook & CoinGecko Public API',
+        portal: 'Binance & Yahoo',
+        url: 'https://finance.yahoo.com/quote/BTC-USD'
+      };
+    }
+    // 4. Precious Metals
+    if (sym === 'XAU' || sym === 'GOLD' || sym === 'GC=F') {
+      return {
+        name: 'CME COMEX Gold Futures & Markets Insider',
+        portal: 'CME COMEX & Insider',
+        url: 'https://www.cmegroup.com/markets/metals/precious/gold.html'
+      };
+    }
+    if (sym === 'SILVER' || sym === 'SI=F') {
+      return {
+        name: 'CME COMEX Silver Futures',
+        portal: 'CME COMEX',
+        url: 'https://www.cmegroup.com/markets/metals/precious/silver.html'
+      };
+    }
+    // 5. Energy & Industrial Commodities
+    if (sym === 'CPO') {
+      return {
+        name: 'Bursa Malaysia Derivatives (FCPO Benchmark)',
+        portal: 'Bursa Malaysia',
+        url: 'https://markets.businessinsider.com/commodities/palm-oil-price'
+      };
+    }
+    if (sym === 'BRENT' || sym === 'BZ=F') {
+      return {
+        name: 'ICE Europe Brent Crude Futures',
+        portal: 'ICE & Yahoo',
+        url: 'https://finance.yahoo.com/quote/BZ=F'
+      };
+    }
+    if (sym === 'WTI' || sym === 'CL=F') {
+      return {
+        name: 'NYMEX Light Sweet Crude Oil Futures',
+        portal: 'NYMEX & Yahoo',
+        url: 'https://finance.yahoo.com/quote/CL=F'
+      };
+    }
+    if (sym === 'COAL') {
+      return {
+        name: 'ICE Newcastle Coal Futures',
+        portal: 'ICE Newcastle',
+        url: 'https://markets.businessinsider.com/commodities/coal-price'
+      };
+    }
+    if (sym === 'NICKEL') {
+      return {
+        name: 'London Metal Exchange (LME Nickel)',
+        portal: 'LME London',
+        url: 'https://markets.businessinsider.com/commodities/nickel-price'
+      };
+    }
+    if (sym === 'COPPER') {
+      return {
+        name: 'COMEX / LME Grade A Copper',
+        portal: 'COMEX Copper',
+        url: 'https://markets.businessinsider.com/commodities/copper-price'
+      };
+    }
+    if (sym === 'TIN') {
+      return {
+        name: 'Indonesia Commodity & Derivatives Exchange (ICDX) / LME Tin',
+        portal: 'ICDX & LME',
+        url: 'https://markets.businessinsider.com/commodities/tin-price'
+      };
+    }
+    if (sym === 'NGAS') {
+      return {
+        name: 'Henry Hub Natural Gas NYMEX',
+        portal: 'NYMEX Gas',
+        url: 'https://finance.yahoo.com/quote/NG=F'
+      };
+    }
+    if (sym === 'WHEAT') {
+      return {
+        name: 'Chicago Board of Trade (CBOT) Wheat',
+        portal: 'CBOT Wheat',
+        url: 'https://finance.yahoo.com/quote/ZW=F'
+      };
+    }
+
+    // 6. US Tech Stocks
+    const usStocks = ['NVDA', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'TSLA', 'META', 'AMD', 'NFLX', 'INTC', 'BRK.B', 'JPM', 'V'];
+    if (usStocks.includes(sym) || market === 'US' || market === 'us') {
+      return {
+        name: `US Equities NASDAQ/NYSE via Yahoo Finance v8`,
+        portal: `NASDAQ: ${sym}`,
+        url: `https://finance.yahoo.com/quote/${sym}`
+      };
+    }
+
+    // 7. Default: Indonesian Equities (IDX)
+    return {
+      name: `Bursa Efek Indonesia (IDX: ${sym}) via Yahoo Finance v8`,
+      portal: `IDX: ${sym}`,
+      url: `https://finance.yahoo.com/quote/${sym}.JK`
+    };
+  }
+
   $: activeAsset = (() => {
     const found = barometerItems.find((item) => item.ticker.toUpperCase() === selectedTicker?.toUpperCase());
     if (found) return found;
@@ -107,6 +239,8 @@
       sparkline: [],
     };
   })();
+
+  $: srcMeta = getSourceMeta(activeAsset.ticker, activeAsset.market);
 
   // Fetch timeframe chart series when active asset or timeframe changes
   $: if (activeAsset.ticker && timeframe) {
@@ -945,21 +1079,32 @@
           </div>
         </div>
       {/if}
+
+      <!-- Stockbit-Style Floating Source Ball / Pill on Bottom Corner -->
+      <a
+        href={srcMeta.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={`Buka portal data resmi (${srcMeta.name}) di tab baru`}
+        class="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-20 group inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-950/90 hover:bg-slate-900 border border-slate-700/80 hover:border-amber-500/70 shadow-2xl backdrop-blur-md text-[11px] font-mono text-slate-300 hover:text-white transition-all cursor-pointer no-underline select-none"
+      >
+        <span class="relative flex h-2 w-2">
+          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+          <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+        </span>
+        <span class="font-semibold text-slate-300 group-hover:text-amber-300 transition-colors">Sumber: {srcMeta.portal}</span>
+        <ArrowUpRight size={13} class="text-slate-400 group-hover:text-amber-400 transition-colors" />
+      </a>
     </div>
 
     <!-- Authoritative Data Source Attribution Footer -->
     <div class="mt-3 pt-2.5 border-t border-slate-800/60 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 font-mono select-none">
       <div class="flex items-center gap-1.5">
         <span class="text-slate-400 font-medium">Source:</span>
-        <span>
-          {activeAsset.ticker === 'IHSG'
-            ? 'Bursa Efek Indonesia (IDX) via Yahoo Finance v8'
-            : activeAsset.ticker === 'SPX'
-            ? 'S&P Dow Jones Indices via Yahoo Finance v8'
-            : activeAsset.ticker === 'BTC'
-            ? 'Binance Public REST & CoinGecko v3'
-            : 'CME COMEX Gold Futures & Markets Insider'}
-        </span>
+        <span class="text-slate-300 font-semibold">{srcMeta.name}</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="text-emerald-400/90 font-bold">● Streaming Aktif</span>
       </div>
     </div>
 

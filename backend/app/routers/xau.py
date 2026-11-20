@@ -79,7 +79,7 @@ async def get_gold_news():
     status_code=status.HTTP_200_OK,
 )
 async def get_arbitrage_catalysts(
-    auto_sync: bool = Query(default=False, description="Sinkronkan nilai aktual dari kalender resmi secara otomatis"),
+    auto_sync: bool = Query(default=True, description="Sinkronkan nilai aktual dari kalender resmi secara otomatis"),
 ):
     """
     Mengembalikan template 4 sub-data simultan untuk rilis berita berdampak tinggi (PPI, CPI, NFP, FOMC).
