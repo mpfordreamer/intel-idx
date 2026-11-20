@@ -78,7 +78,7 @@
     tradingAction: "MOMENTUM REVERSAL BUY",
     tradingActionDesc: "Tunggu konfirmasi candle 15 menit pasca rilis berita. Hindari mengejar spike pembukaan di zona premium.",
     tacticalPlaybook: "Divergensi data menghasilkan sapuan likuiditas sell-side di discount FVG sebelum akumulasi institusional membalikkan tren ke atas.",
-    latestNewsTitle: "Evaluasi Arbitrase 4 Data Rilis Simultan Spot Gold"
+    latestNewsTitle: "Evaluasi Arbitrase Data Rilis Simultan Spot Gold"
   };
 
   let expertSynthesisSummary: { id: any; en: any } | null = null;
@@ -176,7 +176,7 @@
   async function loadCatalystNews(catId: string) {
     isCatalystNewsLoading = true;
     try {
-      const res = await fetch(resolveApiUrl(`/api/v1/xau/arbitrage-4-news/news?catalyst_id=${catId}&limit=10`));
+      const res = await fetch(resolveApiUrl(`/api/v1/xau/arbitrage-data/news?catalyst_id=${catId}&limit=10`));
       if (res.ok) {
         catalystNews = await res.json();
       } else {
@@ -193,7 +193,7 @@
   async function syncFromCalendar() {
     isSyncingCalendar = true;
     try {
-      const res = await fetch(resolveApiUrl(`/api/v1/xau/arbitrage-4-news/sync?catalyst_id=${selectedCatalystId}`));
+      const res = await fetch(resolveApiUrl(`/api/v1/xau/arbitrage-data/sync?catalyst_id=${selectedCatalystId}`));
       if (res.ok) {
         const syncedTemplate = await res.json();
         if (syncedTemplate && Array.isArray(syncedTemplate.metrics)) {
@@ -212,7 +212,7 @@
 
   async function loadArbitrageTemplates() {
     try {
-      const res = await fetch(resolveApiUrl("/api/v1/xau/arbitrage-4-news/catalysts?auto_sync=true"));
+      const res = await fetch(resolveApiUrl("/api/v1/xau/arbitrage-data/catalysts?auto_sync=true"));
       if (res.ok) {
         arbitrageCatalysts = await res.json();
         if (arbitrageCatalysts.length > 0) {
@@ -241,7 +241,7 @@
     if (!editableMetrics || editableMetrics.length !== 4) return;
     isArbitrageLoading = true;
     try {
-      const res = await fetch(resolveApiUrl("/api/v1/xau/arbitrage-4-news/evaluate"), {
+      const res = await fetch(resolveApiUrl("/api/v1/xau/arbitrage-data/evaluate"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -460,14 +460,14 @@
           <h2 class="text-xl md:text-2xl font-bold font-outfit text-white tracking-tight">
             {$t("macro.xau_analysis.title")}
           </h2>
-          <span class="px-2.5 py-0.5 text-[10px] md:text-[11px] font-extrabold rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono tracking-wider shadow-sm">
-            MESIN ARBITRASE 4 DATA
+          <span class="px-2.5 py-0.5 text-[10px] md:text-[11px] font-extrabold rounded-md bg-amber-500/15 text-amber-300 font-mono tracking-wider shadow-sm">
+            MESIN ARBITRASE DATA
           </span>
         </div>
         <p class="text-xs text-slate-400 mt-1">
           {$language === 'en'
-            ? 'Unified Spot Gold (XAU/USD) quantitative intelligence: 4-data divergence evaluation, Expert AI Agent consensus, and official economic calendar.'
-            : 'Pusat analisis terpadu Spot Gold (XAU/USD): evaluasi divergensi 4 rilis data simultan, konsensus Expert AI Agent, dan kalender ekonomi resmi.'}
+            ? 'Unified Spot Gold (XAU/USD) quantitative intelligence: data divergence evaluation, Expert AI Agent consensus, and official economic calendar.'
+            : 'Pusat analisis terpadu Spot Gold (XAU/USD): evaluasi divergensi data rilis simultan, konsensus Expert AI Agent, dan kalender ekonomi resmi.'}
         </p>
       </div>
     </div>
@@ -478,7 +478,7 @@
         type="button"
         on:click={loadData}
         disabled={isRefreshing}
-        class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold border border-slate-700/80 transition-all cursor-pointer shadow-sm disabled:opacity-50"
+        class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold border border-white/5 transition-all cursor-pointer shadow-sm disabled:opacity-50"
       >
         <ArrowsClockwise size={13} class={isRefreshing ? "animate-spin text-amber-400" : "text-slate-400"} />
         <span>{isRefreshing ? $t("macro.verdict.refreshing") : $t("macro.verdict.refreshBtn")}</span>
@@ -486,15 +486,15 @@
     </div>
   </div>
 
-  <!-- Suite Tab Navigation (Simple & Harmonious) -->
-  <div class="flex items-center gap-2 border-b border-slate-800 mb-6 pb-2 text-xs font-semibold overflow-x-auto no-scrollbar">
+  <!-- Suite Tab Navigation (Simple & Harmonious - Borderless) -->
+  <div class="flex items-center gap-2 border-b border-white/5 mb-6 pb-2 text-xs font-semibold overflow-x-auto no-scrollbar">
     <button
       type="button"
       on:click={() => (activeTab = 'arbitrage')}
-      class="px-4 py-2 rounded-xl transition-all cursor-pointer shrink-0 flex items-center gap-1.5 {activeTab === 'arbitrage' ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 font-bold' : 'bg-slate-900/60 text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-800'}"
+      class="px-4 py-2 rounded-xl transition-all cursor-pointer shrink-0 flex items-center gap-1.5 {activeTab === 'arbitrage' ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 font-bold' : 'bg-slate-900/60 text-slate-300 hover:text-white hover:bg-slate-800'}"
     >
       <Scales size={15} />
-      <span>Arbitrase 4 Data</span>
+      <span>Arbitrase Data</span>
       <span class="text-[9px] px-1.5 py-0.2 rounded-full font-bold {activeTab === 'arbitrage' ? 'bg-slate-950 text-amber-300' : 'bg-amber-500/20 text-amber-300'}">XAU</span>
     </button>
 
@@ -518,29 +518,29 @@
     </button>
   </div>
 
-  <!-- Tab 0: Mesin Arbitrase 4 Data Rilis Simultan (High-Impact PPI, CPI, NFP, FOMC) -->
+  <!-- Tab 0: Mesin Arbitrase Data Rilis Simultan (High-Impact PPI, CPI, NFP, FOMC) -->
   {#if activeTab === 'arbitrage'}
-    <div class="bg-gradient-to-br from-[#0B101B] via-[#0D1322] to-slate-950 border border-amber-500/30 rounded-3xl p-6 md:p-8 shadow-2xl relative overflow-hidden mb-8">
+    <div class="bg-gradient-to-br from-[#0B101B] via-[#0D1322] to-slate-950 rounded-3xl p-6 md:p-8 shadow-2xl relative overflow-hidden mb-8">
       <div class="absolute -top-24 -right-24 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
 
       <!-- Header & Catalyst Selector -->
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-6 border-b border-slate-800">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-6 border-b border-white/5">
         <div>
-          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs font-semibold tracking-wide uppercase mb-2">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 text-amber-300 text-xs font-semibold tracking-wide uppercase mb-2">
             <Scales size={14} class="text-amber-400" />
-            <span>Mesin Arbitrase 4 Data Rilis Simultan</span>
+            <span>Mesin Arbitrase Data Rilis Simultan</span>
           </div>
           <h2 class="text-xl md:text-3xl font-extrabold font-outfit text-white tracking-tight">
-            {activeArbitrageTemplate ? activeArbitrageTemplate.catalyst_name : "Evaluasi Arbitrase 4 Data Rilis"}
+            {activeArbitrageTemplate ? activeArbitrageTemplate.catalyst_name : "Evaluasi Arbitrase Data Rilis"}
           </h2>
           <p class="text-xs md:text-sm text-slate-400 mt-1 max-w-2xl leading-relaxed">
-            {activeArbitrageTemplate ? activeArbitrageTemplate.dominant_rule : "Menganalisis 4 sub-data simultan (Actual vs Forecast vs Previous) untuk mendeteksi divergensi pasar dan jebakan headline."}
+            {activeArbitrageTemplate ? activeArbitrageTemplate.dominant_rule : "Menganalisis sub-data simultan (Actual vs Forecast vs Previous) untuk mendeteksi divergensi pasar dan jebakan headline."}
           </p>
         </div>
 
         <!-- Catalyst Pills & Quick Sync Button -->
         <div class="flex items-center gap-2.5 flex-wrap">
-          <div class="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-950/80 border border-slate-800">
+          <div class="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-950/80 border border-white/5">
             {#each (arbitrageCatalysts.length > 0 ? arbitrageCatalysts : [{ catalyst_id: "PPI" }, { catalyst_id: "CPI" }, { catalyst_id: "NFP" }, { catalyst_id: "FOMC" }]) as cat}
               <button
                 type="button"
@@ -565,12 +565,12 @@
         </div>
       </div>
 
-      <!-- 4 Composite Metrics Grid (Scraped-First by Default, Pencil Logo for Manual Simulation) -->
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 py-6 border-b border-slate-800/80">
+      <!-- Composite Metrics Grid (Scraped-First by Default, Pencil Logo for Manual Simulation) -->
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 py-6 border-b border-white/5">
         {#each editableMetrics as m, idx}
           {@const isEditingThis = !!editingIndices[idx]}
           {@const evalM = arbitrageResult && arbitrageResult.evaluated_metrics && arbitrageResult.evaluated_metrics[idx]}
-          <div class="bg-slate-900/70 border {isEditingThis ? 'border-amber-500/70 shadow-lg shadow-amber-500/10' : 'border-slate-800'} rounded-2xl p-4 flex flex-col justify-between hover:border-amber-500/40 transition-all relative group">
+          <div class="bg-slate-900/70 border {isEditingThis ? 'border-amber-500/70 shadow-lg shadow-amber-500/10' : 'border-transparent'} rounded-2xl p-4 flex flex-col justify-between hover:border-amber-500/40 transition-all relative group">
             <div>
               <div class="flex items-center justify-between gap-2 mb-2">
                 <div class="flex items-center gap-1.5 flex-wrap">
@@ -694,9 +694,9 @@
             </div>
           {/if}
 
-          <!-- Verdict Cards Grid -->
+          <!-- Verdict Cards Grid - Stockbit Sharp Borderless Style -->
           <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between">
+            <div class="bg-slate-900/80 rounded-2xl p-5 flex flex-col justify-between shadow-md">
               <div>
                 <span class="text-[10px] font-mono text-slate-500 uppercase">Composite Bias Rasio</span>
                 <div class="text-xl font-extrabold text-white font-outfit mt-1">
@@ -706,13 +706,13 @@
                   {arbitrageResult.institutional_summary}
                 </p>
               </div>
-              <div class="mt-4 pt-3 border-t border-slate-800 text-[11px] font-mono text-slate-400 flex items-center justify-between">
+              <div class="mt-4 pt-3 border-t border-white/5 text-[11px] font-mono text-slate-400 flex items-center justify-between">
                 <span>Alignment:</span>
                 <span class="font-bold text-amber-300">{arbitrageResult.alignment_type}</span>
               </div>
             </div>
 
-            <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between">
+            <div class="bg-slate-900/80 rounded-2xl p-5 flex flex-col justify-between shadow-md">
               <div>
                 <span class="text-[10px] font-mono text-slate-500 uppercase">Vonis Rekomendasi XAU</span>
                 <div class="text-xl font-extrabold font-outfit mt-1 {arbitrageResult.xau_verdict.includes('BUY') ? 'text-emerald-400' : (arbitrageResult.xau_verdict.includes('SELL') ? 'text-rose-400' : 'text-amber-400')}">
@@ -722,20 +722,20 @@
                   <span>⚡ Target: {arbitrageResult.expected_pips}</span>
                 </div>
               </div>
-              <div class="mt-4 pt-3 border-t border-slate-800 text-[11px] font-mono text-slate-400 flex items-center justify-between">
+              <div class="mt-4 pt-3 border-t border-white/5 text-[11px] font-mono text-slate-400 flex items-center justify-between">
                 <span>Trap Risk:</span>
                 <span class="font-bold {arbitrageResult.headline_trap_risk === 'HIGH' ? 'text-rose-400' : 'text-emerald-400'}">{arbitrageResult.headline_trap_risk}</span>
               </div>
             </div>
 
-            <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between">
+            <div class="bg-slate-900/80 rounded-2xl p-5 flex flex-col justify-between shadow-md">
               <div>
                 <span class="text-[10px] font-mono text-slate-500 uppercase">Panduan Taktis Eksekusi</span>
                 <p class="text-xs text-slate-200 mt-1.5 leading-relaxed font-medium">
                   {arbitrageResult.tactical_action}
                 </p>
               </div>
-              <div class="mt-4 pt-3 border-t border-slate-800 text-[11px] font-mono text-slate-500 flex items-center justify-between">
+              <div class="mt-4 pt-3 border-t border-white/5 text-[11px] font-mono text-slate-500 flex items-center justify-between">
                 <span>Eksekusi: Disiplin M15 FVG</span>
                 <span class="text-amber-400 font-bold">100% Non-Rekayasa</span>
               </div>
@@ -772,11 +772,11 @@
     </div>
   {/if}
 
-  <!-- Tab 2: Kalender Ekonomi 2+ Tahun (Antislop Financial Wire Design) -->
+  <!-- Tab 2: Kalender Ekonomi 2+ Tahun (Antislop Financial Wire Design - Borderless) -->
   {#if activeTab === 'calendar'}
-    <div class="bg-gradient-to-b from-[#0B101B] via-[#0D1322] to-slate-950 border border-slate-800/90 rounded-2xl p-5 md:p-6 mb-8 shadow-xl relative overflow-hidden">
+    <div class="bg-gradient-to-b from-[#0B101B] via-[#0D1322] to-slate-950 rounded-2xl p-5 md:p-6 mb-8 shadow-xl relative overflow-hidden">
       <!-- Header & Toolbar -->
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-800/80 mb-5">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-white/5 mb-5">
         <div>
           <div class="flex items-center gap-2 mb-1">
             <CalendarBlank size={18} class="text-amber-400" />
@@ -798,16 +798,16 @@
           <button
             type="button"
             on:click={() => (onlyHighImpactXau = !onlyHighImpactXau)}
-            class="px-3 py-1.5 rounded-xl text-xs font-semibold transition-all border flex items-center gap-1.5 cursor-pointer {onlyHighImpactXau ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold shadow-md shadow-amber-500/20' : 'bg-slate-900/80 border-slate-700 text-slate-300 hover:text-white'}"
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold transition-all border flex items-center gap-1.5 cursor-pointer {onlyHighImpactXau ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold shadow-md shadow-amber-500/20' : 'bg-slate-900/80 border-white/5 text-slate-300 hover:text-white'}"
           >
-            <span>⭐ {$language === 'en' ? "High-Impact & Arbitrage 4 Data" : "Dampak Tinggi & Arbitrase 4 Data"}</span>
+            <span>⭐ {$language === 'en' ? "High-Impact & Arbitrage Data" : "Dampak Tinggi & Arbitrase Data"}</span>
           </button>
 
           <button
             type="button"
             on:click={refreshCalendarOnly}
             disabled={calendarLoading}
-            class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold border border-slate-700 transition-all cursor-pointer shadow-sm disabled:opacity-50"
+            class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold border border-white/5 transition-all cursor-pointer shadow-sm disabled:opacity-50"
           >
             <ArrowsClockwise size={13} class={calendarLoading ? 'animate-spin text-amber-400' : 'text-slate-400'} />
             <span>{calendarLoading ? "Menyinkronkan..." : "Sinkronkan Kalender TV"}</span>
@@ -995,7 +995,7 @@
                             <span class="font-medium {isTier1 ? 'text-amber-200 font-semibold' : ''}">{ev.title || ev.event}</span>
                             {#if isTier1}
                               <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold shrink-0">
-                                ARBITRASE 4 DATA
+                                ARBITRASE DATA
                               </span>
                             {/if}
                           </div>
@@ -1025,11 +1025,11 @@
     </div>
   {/if}
 
-  <!-- Tab 3: Expert AI Agent Council Desks -->
+  <!-- Tab 3: Expert AI Agent Council Desks (Stockbit Sharp Borderless) -->
   {#if activeTab === 'council'}
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
       {#each specialistDesks as desk}
-        <div class="bg-slate-900/60 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 flex flex-col justify-between transition-all">
+        <div class="bg-slate-900/60 rounded-2xl p-5 flex flex-col justify-between transition-all shadow-md">
           <div>
             <div class="flex items-center justify-between gap-2 mb-2">
               <span class="font-outfit font-bold text-sm text-white">{desk.name}</span>
@@ -1046,7 +1046,7 @@
             </div>
             <div class="text-[11px] text-purple-400 font-medium mb-3">{desk.title}</div>
             {#if !desk.thesis || desk.bias === 'PROCESSING'}
-              <div class="py-5 px-3 flex flex-col items-center justify-center text-center space-y-1.5 rounded-xl bg-slate-950/40 border border-slate-800/40 my-2">
+              <div class="py-5 px-3 flex flex-col items-center justify-center text-center space-y-1.5 rounded-xl bg-slate-950/40 border border-white/5 my-2">
                 <div class="flex items-center gap-1.5 text-amber-400 text-xs font-mono font-medium">
                   <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
                   <span>{$language === 'en' ? 'Evaluating Catalyst Data...' : 'Sedang Memproses Analisis...'}</span>
@@ -1061,12 +1061,12 @@
           </div>
 
           {#if !desk.thesis || desk.bias === 'PROCESSING'}
-            <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] font-mono text-slate-500">
+            <div class="pt-3 border-t border-white/5 flex items-center justify-between text-[11px] font-mono text-slate-500">
               <span>{$t("macro.council.conviction")}: <span class="text-slate-400">—</span></span>
               <span>{$t("macro.council.impactPips")}: <span class="text-slate-400">—</span></span>
             </div>
           {:else}
-            <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <div class="pt-3 border-t border-white/5 flex items-center justify-between text-[11px] font-mono text-slate-400">
               <span>{$t("macro.council.conviction")}: <strong class="text-white">{desk.conviction}%</strong></span>
               <span>{$t("macro.council.impactPips")}: <strong class="{desk.pips && desk.pips.startsWith('-') ? 'text-rose-400' : 'text-emerald-400'}">{desk.pips}</strong></span>
             </div>
@@ -1076,8 +1076,8 @@
     </div>
 
     <!-- AI Expert Specialists Consensus & Synthesis Summary Card -->
-    <div class="p-6 md:p-8 rounded-3xl bg-gradient-to-br from-slate-900/90 via-[#0B101B] to-slate-950 border border-purple-500/30 space-y-6">
-      <div class="flex items-center justify-between gap-4 pb-4 border-b border-slate-800 flex-wrap">
+    <div class="p-6 md:p-8 rounded-3xl bg-gradient-to-br from-slate-900/90 via-[#0B101B] to-slate-950 space-y-6 shadow-2xl">
+      <div class="flex items-center justify-between gap-4 pb-4 border-b border-white/5 flex-wrap">
         <div class="flex items-center gap-2">
           <Sparkle size={18} class="text-amber-400" />
           <h3 class="font-outfit font-bold text-base md:text-lg text-white">
@@ -1091,7 +1091,7 @@
       </div>
 
       <!-- Core Catalyst Lead Thesis -->
-      <div class="p-4 rounded-2xl bg-slate-900/50 border border-slate-800 space-y-1.5">
+      <div class="p-4 rounded-2xl bg-slate-900/50 border border-white/5 space-y-1.5">
         <div class="text-[10px] font-mono font-bold uppercase tracking-wider text-purple-400">
           {$language === 'en' ? "Core Catalyst Thesis" : "Tesis Katalis Utama"}
         </div>
@@ -1115,7 +1115,7 @@
               "Cadangan Bank Sentral & Geopolitik: Pembelian struktural emas batangan dan fragmentasi rantai pasok menjaga lantai harga kuat.",
               "Struktur Pasar & Manajemen Risiko: Blok order institusional terkonfirmasi valid dengan target likuiditas terarah tanpa risiko jebakan ritel."
             ])) as pillar, pIdx}
-          <div class="p-4 rounded-xl bg-slate-900/60 border border-slate-800/70 space-y-2">
+          <div class="p-4 rounded-xl bg-slate-900/60 border border-white/5 space-y-2">
             <div class="flex items-center gap-2">
               <span class="flex items-center justify-center w-5 h-5 rounded-md bg-purple-500/20 text-purple-300 font-bold text-[10px]">
                 {pIdx + 1}
@@ -1131,8 +1131,8 @@
         {/each}
       </div>
 
-      <!-- Actionable Trading News Action Banner -->
-      <div class="p-5 rounded-2xl bg-gradient-to-r from-purple-950/30 via-slate-900 to-slate-900 border border-purple-500/40 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <!-- Actionable Trading News Action Banner - Stockbit Borderless -->
+      <div class="p-5 rounded-2xl bg-gradient-to-r from-purple-950/30 via-slate-900 to-slate-950 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-lg">
         <div class="space-y-1.5">
           <div class="flex items-center gap-2">
             <span class="text-amber-400 text-sm">⚡</span>

@@ -69,20 +69,26 @@ async def get_gold_news():
 
 
 # =====================================================================
-# 🟡 ARBITRASE 4 NEWS ENGINE (XAU/USD HIGH-IMPACT RELEASES)
+# 🟡 ARBITRASE DATA ENGINE (XAU/USD HIGH-IMPACT RELEASES)
 # =====================================================================
 
 @router.get(
-    "/arbitrage-4-news/catalysts",
+    "/arbitrage-data/catalysts",
     response_model=List[ArbitrageCatalystTemplate],
-    summary="[Arbitrase 4 News] Daftar template 4 sub-data untuk PPI, CPI, NFP, & FOMC",
+    summary="[Arbitrase Data] Daftar template sub-data untuk PPI, CPI, NFP, & FOMC",
+    status_code=status.HTTP_200_OK,
+)
+@router.get(
+    "/arbitrage-4-news/catalysts",
+    include_in_schema=False,
+    response_model=List[ArbitrageCatalystTemplate],
     status_code=status.HTTP_200_OK,
 )
 async def get_arbitrage_catalysts(
     auto_sync: bool = Query(default=True, description="Sinkronkan nilai aktual dari kalender resmi secara otomatis"),
 ):
     """
-    Mengembalikan template 4 sub-data simultan untuk rilis berita berdampak tinggi (PPI, CPI, NFP, FOMC).
+    Mengembalikan template sub-data simultan untuk rilis berita berdampak tinggi (PPI, CPI, NFP, FOMC).
     Jika auto_sync=true, otomatis memetakan angka rilis terkini dari TradingView Economic Calendar.
     """
     try:
@@ -100,9 +106,15 @@ async def get_arbitrage_catalysts(
 
 
 @router.get(
-    "/arbitrage-4-news/sync",
+    "/arbitrage-data/sync",
     response_model=ArbitrageCatalystTemplate,
-    summary="[Arbitrase 4 News] Sinkronisasi nilai rilis aktual dari kalender TradingView untuk 1 katalis",
+    summary="[Arbitrase Data] Sinkronisasi nilai rilis aktual dari kalender TradingView untuk 1 katalis",
+    status_code=status.HTTP_200_OK,
+)
+@router.get(
+    "/arbitrage-4-news/sync",
+    include_in_schema=False,
+    response_model=ArbitrageCatalystTemplate,
     status_code=status.HTTP_200_OK,
 )
 async def sync_arbitrage_catalyst(
@@ -124,8 +136,13 @@ async def sync_arbitrage_catalyst(
 
 
 @router.get(
+    "/arbitrage-data/news",
+    summary="[Arbitrase Data] Live news stream terverifikasi untuk katalis PPI, CPI, NFP, atau FOMC",
+    status_code=status.HTTP_200_OK,
+)
+@router.get(
     "/arbitrage-4-news/news",
-    summary="[Arbitrase 4 News] Live news stream terverifikasi untuk katalis PPI, CPI, NFP, atau FOMC",
+    include_in_schema=False,
     status_code=status.HTTP_200_OK,
 )
 async def get_arbitrage_catalyst_news(
@@ -144,20 +161,26 @@ async def get_arbitrage_catalyst_news(
 
 
 @router.post(
-    "/arbitrage-4-news/evaluate",
+    "/arbitrage-data/evaluate",
     response_model=ArbitrageEvaluateResponse,
-    summary="[Arbitrase 4 News] Evaluasi gabungan 4 sub-data, rasio divergensi & sinyal pips XAU",
+    summary="[Arbitrase Data] Evaluasi gabungan sub-data, rasio divergensi & sinyal pips XAU",
+    status_code=status.HTTP_200_OK,
+)
+@router.post(
+    "/arbitrage-4-news/evaluate",
+    include_in_schema=False,
+    response_model=ArbitrageEvaluateResponse,
     status_code=status.HTTP_200_OK,
 )
 async def evaluate_arbitrage_4_news(request: ArbitrageEvaluateRequest):
     """
-    Mengevaluasi ke-4 sub-data yang dirilis secara bersamaan (Actual vs Forecast vs Previous).
+    Mengevaluasi sub-data yang dirilis secara bersamaan (Actual vs Forecast vs Previous).
     Menghasilkan rasio konsensus, peringatan jebakan headline (fakeout), vonis arah XAU, dan panduan pips.
     """
     try:
         return xau_service.evaluate_arbitrage_4_news(request)
     except Exception as e:
-        logger.error(f"Failed to evaluate arbitrage 4 news: {e}")
+        logger.error(f"Failed to evaluate arbitrage data: {e}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 

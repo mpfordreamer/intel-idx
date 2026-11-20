@@ -61,10 +61,20 @@
     WHEAT: { name: "Gandum US CBOT", currency: "USD", defaultPrice: 580.00 },
   };
 
-  function getSourceMeta(ticker: string, market?: string): { name: string; portal: string; url: string } {
+  function getSourceMeta(ticker: string, market?: string): { name: string; portal: string; url: string; hideLink?: boolean } {
     const sym = (ticker || 'IHSG').toUpperCase().trim();
 
-    // 1. Indonesian Benchmark (IHSG)
+    // 1. CPO: Sesuai arahan pengguna, bursa Malaysia TIDAK ditampilkan sebagai link sumber
+    if (sym === 'CPO') {
+      return {
+        name: 'Bursa Malaysia Derivatives (FCPO Benchmark)',
+        portal: 'Bursa Malaysia',
+        url: '',
+        hideLink: true
+      };
+    }
+
+    // 2. Indonesian Benchmark (IHSG)
     if (sym === 'IHSG' || sym === '^JKSE') {
       return {
         name: 'Bursa Efek Indonesia (BEI / IDX) via Yahoo Finance v8',
@@ -72,7 +82,7 @@
         url: 'https://finance.yahoo.com/quote/%5EJKSE'
       };
     }
-    // 2. US Benchmarks (S&P 500, NASDAQ)
+    // 3. US Benchmarks (S&P 500, NASDAQ)
     if (sym === 'SPX' || sym === '^GSPC') {
       return {
         name: 'S&P Dow Jones Indices via Yahoo Finance v8',
@@ -87,7 +97,7 @@
         url: 'https://finance.yahoo.com/quote/%5EIXIC'
       };
     }
-    // 3. Cryptocurrencies
+    // 4. Cryptocurrencies
     if (sym === 'BTC' || sym === 'BTC-USD' || sym === 'BTCUSDT') {
       return {
         name: 'Binance Spot Orderbook & CoinGecko Public API',
@@ -95,7 +105,7 @@
         url: 'https://finance.yahoo.com/quote/BTC-USD'
       };
     }
-    // 4. Precious Metals
+    // 5. Precious Metals
     if (sym === 'XAU' || sym === 'GOLD' || sym === 'GC=F') {
       return {
         name: 'CME COMEX Gold Futures & Markets Insider',
@@ -110,14 +120,7 @@
         url: 'https://www.cmegroup.com/markets/metals/precious/silver.html'
       };
     }
-    // 5. Energy & Industrial Commodities
-    if (sym === 'CPO') {
-      return {
-        name: 'Bursa Malaysia Derivatives (FCPO Benchmark)',
-        portal: 'Bursa Malaysia',
-        url: 'https://markets.businessinsider.com/commodities/palm-oil-price'
-      };
-    }
+    // 6. Energy & Industrial Commodities
     if (sym === 'BRENT' || sym === 'BZ=F') {
       return {
         name: 'ICE Europe Brent Crude Futures',
@@ -175,7 +178,7 @@
       };
     }
 
-    // 6. US Tech Stocks
+    // 7. US Tech Stocks
     const usStocks = ['NVDA', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'TSLA', 'META', 'AMD', 'NFLX', 'INTC', 'BRK.B', 'JPM', 'V'];
     if (usStocks.includes(sym) || market === 'US' || market === 'us') {
       return {
@@ -185,12 +188,38 @@
       };
     }
 
-    // 7. Default: Indonesian Equities (IDX)
+    // 8. Default: Indonesian Equities (IDX)
     return {
       name: `Bursa Efek Indonesia (IDX: ${sym}) via Yahoo Finance v8`,
       portal: `IDX: ${sym}`,
       url: `https://finance.yahoo.com/quote/${sym}.JK`
     };
+  }
+
+  function getTradingViewChartUrl(ticker: string, market?: string): string {
+    const sym = (ticker || 'IHSG').toUpperCase().trim();
+    if (sym === 'IHSG' || sym === '^JKSE') return 'https://www.tradingview.com/chart/?symbol=IDX%3ACOMPOSITE';
+    if (sym === 'SPX' || sym === '^GSPC') return 'https://www.tradingview.com/chart/?symbol=SP%3ASPX';
+    if (sym === 'IXIC' || sym === '^IXIC') return 'https://www.tradingview.com/chart/?symbol=NASDAQ%3AIXIC';
+    if (sym === 'BTC' || sym === 'BTC-USD' || sym === 'BTCUSDT') return 'https://www.tradingview.com/chart/?symbol=BINANCE%3ABTCUSDT';
+    if (sym === 'XAU' || sym === 'GOLD' || sym === 'GC=F') return 'https://www.tradingview.com/chart/?symbol=OANDA%3AXAUUSD';
+    if (sym === 'CPO') return 'https://www.tradingview.com/chart/?symbol=MYX%3AFCPO1!';
+    if (sym === 'BRENT' || sym === 'BZ=F') return 'https://www.tradingview.com/chart/?symbol=TVC%3ABRENT';
+    if (sym === 'WTI' || sym === 'CL=F') return 'https://www.tradingview.com/chart/?symbol=TVC%3AUSOIL';
+    if (sym === 'COAL') return 'https://www.tradingview.com/chart/?symbol=ICE%3ANCF1!';
+    if (sym === 'NICKEL') return 'https://www.tradingview.com/chart/?symbol=LME%3ANI1!';
+    if (sym === 'COPPER') return 'https://www.tradingview.com/chart/?symbol=COMEX%3AHG1!';
+    if (sym === 'TIN') return 'https://www.tradingview.com/chart/?symbol=LME%3ASN1!';
+    if (sym === 'SILVER' || sym === 'SI=F') return 'https://www.tradingview.com/chart/?symbol=OANDA%3AXAGUSD';
+    if (sym === 'NGAS' || sym === 'NG=F') return 'https://www.tradingview.com/chart/?symbol=NYMEX%3ANG1!';
+    if (sym === 'WHEAT' || sym === 'ZW=F') return 'https://www.tradingview.com/chart/?symbol=CBOT%3AZW1!';
+
+    const usStocks = ['NVDA', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'TSLA', 'META', 'AMD', 'NFLX', 'INTC', 'BRK.B', 'JPM', 'V'];
+    if (usStocks.includes(sym) || market === 'US' || market === 'us') {
+      return `https://www.tradingview.com/chart/?symbol=NASDAQ%3A${sym}`;
+    }
+
+    return `https://www.tradingview.com/chart/?symbol=IDX%3A${sym}`;
   }
 
   $: activeAsset = (() => {
@@ -241,6 +270,7 @@
   })();
 
   $: srcMeta = getSourceMeta(activeAsset.ticker, activeAsset.market);
+  $: tvChartUrl = getTradingViewChartUrl(activeAsset.ticker, activeAsset.market);
 
   // Fetch timeframe chart series when active asset or timeframe changes
   $: if (activeAsset.ticker && timeframe) {
@@ -611,11 +641,11 @@
 </script>
 
 <div id="marketHeroChartSection" class="w-full mb-8">
-  <!-- Interactive Hero Chart Container (Directly at the Top) -->
-  <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 md:p-6 backdrop-blur-md relative overflow-hidden shadow-2xl">
+  <!-- Interactive Hero Chart Container (Directly at the Top) - Stockbit Sharp Borderless Style -->
+  <div class="bg-[#0A0E17] rounded-2xl p-4 md:p-6 backdrop-blur-md relative overflow-hidden shadow-2xl">
     
     <!-- Unified Top Bar: Asset Icon, Live Price & Dynamic Return (Left) + Timeframe Selector & Refresh (Right) -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-800/80">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-white/5">
       <div class="flex items-center gap-3">
         <span class="text-2xl sm:text-3xl select-none">
           {activeAsset.ticker === 'IHSG' ? '🇮🇩' : activeAsset.ticker === 'SPX' ? '🇺🇸' : activeAsset.ticker === 'BTC' ? '₿' : '🪙'}
@@ -645,7 +675,7 @@
       <!-- Timeframe Selector + Chart Type Switcher + Force Refresh Action -->
       <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
         <!-- Dual-Mode Switcher: Ikon Murni -->
-        <div class="flex items-center bg-slate-950/80 p-1 rounded-xl border border-slate-800/80">
+        <div class="flex items-center bg-slate-950/80 p-1 rounded-xl border border-white/5">
           <button
             type="button"
             title="Grafik Batang Lilin Candlestick"
@@ -676,13 +706,13 @@
 
         {#if chartType === 'candlestick'}
           <!-- Badge Durasi 1 Batang Lilin Sesuai Timeframe -->
-          <div class="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-slate-800/80 text-[11px] font-mono text-slate-300 select-none">
+          <div class="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-white/5 text-[11px] font-mono text-slate-300 select-none">
             <span class="text-slate-500 font-semibold">1L:</span>
             <span class="text-amber-400 font-bold">{getCandlePeriodShort(timeframe)}</span>
           </div>
         {/if}
 
-        <div class="flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-slate-800/80 overflow-x-auto max-w-full">
+        <div class="flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-white/5 overflow-x-auto max-w-full">
           {#each timeframes as tf}
             <button
               type="button"
@@ -703,7 +733,7 @@
           title="Segarkan data grafik"
           aria-label="Segarkan data grafik"
           on:click={forceRefreshChart}
-          class="p-2 bg-slate-950/80 hover:bg-slate-800 text-slate-400 hover:text-white rounded-xl border border-slate-800/80 transition-all cursor-pointer flex items-center justify-center"
+          class="p-2 bg-slate-950/80 hover:bg-slate-800 text-slate-400 hover:text-white rounded-xl border border-white/5 transition-all cursor-pointer flex items-center justify-center"
         >
           <ArrowClockwise size={15} weight="bold" class={isRefreshing ? "animate-spin text-red-400" : ""} />
         </button>
@@ -1080,28 +1110,40 @@
         </div>
       {/if}
 
-      <!-- Stockbit-Style Floating Source Ball / Pill on Bottom Corner -->
+      <!-- Solo Floating TradingView Button on Bottom Corner -->
       <a
-        href={srcMeta.url}
+        href={tvChartUrl}
         target="_blank"
         rel="noopener noreferrer"
-        title={`Buka portal data resmi (${srcMeta.name}) di tab baru`}
-        class="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-20 group inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-950/90 hover:bg-slate-900 border border-slate-700/80 hover:border-amber-500/70 shadow-2xl backdrop-blur-md text-[11px] font-mono text-slate-300 hover:text-white transition-all cursor-pointer no-underline select-none"
+        title={`Buka Live Chart ${activeAsset.ticker} di TradingView`}
+        class="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-950/90 hover:bg-slate-900 border border-slate-700/80 hover:border-blue-400 shadow-2xl backdrop-blur-md flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95 no-underline cursor-pointer p-1.5 select-none"
       >
-        <span class="relative flex h-2 w-2">
-          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-          <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-        </span>
-        <span class="font-semibold text-slate-300 group-hover:text-amber-300 transition-colors">Sumber: {srcMeta.portal}</span>
-        <ArrowUpRight size={13} class="text-slate-400 group-hover:text-amber-400 transition-colors" />
+        <img
+          src="/assets/logos/tradingview-logo.webp"
+          alt="TradingView Chart"
+          class="w-full h-full object-contain filter drop-shadow-sm select-none pointer-events-none"
+        />
       </a>
     </div>
 
-    <!-- Authoritative Data Source Attribution Footer -->
-    <div class="mt-3 pt-2.5 border-t border-slate-800/60 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 font-mono select-none">
+    <!-- Authoritative Data Source Attribution Footer (Clickable Text Link) -->
+    <div class="mt-3 pt-2.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 font-mono select-none">
       <div class="flex items-center gap-1.5">
         <span class="text-slate-400 font-medium">Source:</span>
-        <span class="text-slate-300 font-semibold">{srcMeta.name}</span>
+        {#if !srcMeta.hideLink && srcMeta.url}
+          <a
+            href={srcMeta.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-slate-300 hover:text-amber-400 font-semibold transition-colors inline-flex items-center gap-1 hover:underline"
+            title={`Buka portal resmi ${srcMeta.portal}`}
+          >
+            <span>{srcMeta.name}</span>
+            <ArrowUpRight size={11} class="text-slate-400" />
+          </a>
+        {:else}
+          <span class="text-slate-300 font-semibold">{srcMeta.name}</span>
+        {/if}
       </div>
       <div class="flex items-center gap-2">
         <span class="text-emerald-400/90 font-bold">● Streaming Aktif</span>

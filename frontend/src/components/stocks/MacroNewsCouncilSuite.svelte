@@ -114,10 +114,10 @@
   });
 </script>
 
-<div class="w-full mt-8 pt-8 border-t border-slate-800/80 text-white font-inter">
-  <!-- Section 1: Kawat Berita Makro Global & Komoditas (Editorial Split Layout Antislop) -->
+<div class="w-full mt-8 pt-8 border-t border-white/5 text-white font-inter">
+  <!-- Section 1: Kawat Berita Makro Global & Komoditas (Bloomberg Asia Editorial Split Layout & Stockbit Sharpness) -->
   <div class="mb-10">
-    <div class="flex items-center justify-between gap-3 mb-4 flex-wrap">
+    <div class="flex items-center justify-between gap-3 mb-5 flex-wrap">
       <div class="flex items-center gap-2.5">
         <div class="w-2.5 h-5 bg-gradient-to-b from-purple-500 to-indigo-600 rounded-full shadow-[0_0_8px_rgba(168,85,247,0.3)]"></div>
         <h3 class="font-outfit font-extrabold text-sm md:text-base text-white tracking-tight flex items-center gap-2">
@@ -135,7 +135,7 @@
           type="button"
           on:click={loadData}
           disabled={isRefreshing}
-          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold border border-slate-700/80 transition-all cursor-pointer shadow-sm disabled:opacity-50"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold border border-white/5 transition-all cursor-pointer shadow-sm disabled:opacity-50"
         >
           <ArrowsClockwise size={13} class={isRefreshing ? "animate-spin text-purple-400" : "text-slate-400"} />
           <span>{isRefreshing ? $t("macro.verdict.refreshing") : $t("macro.verdict.refreshBtn")}</span>
@@ -143,112 +143,122 @@
       </div>
     </div>
 
-    <!-- 1. Hot News Highlight (Featured Lead Story on Top) -->
-    {#if hotNews}
-      <div class="bg-[#0A0E17] border border-white/10 hover:border-purple-500/40 rounded-2xl p-5 md:p-6 transition-all group shadow-lg mb-4">
-        <div class="flex items-center justify-between gap-2 mb-3 flex-wrap text-[11px] font-mono">
-          <div class="flex items-center gap-2">
-            <span class="px-2.5 py-0.5 rounded-md bg-[#E1242E]/15 text-[#E1242E] border border-[#E1242E]/30 font-bold uppercase tracking-wider flex items-center gap-1">
-              <Lightning size={12} class="animate-pulse" />
-              HOT NEWS
-            </span>
-            <span class="px-2.5 py-0.5 rounded-md bg-purple-500/15 text-purple-300 border border-purple-500/30 font-bold uppercase tracking-wider">
-              {hotNews.source || "Global Macro News"}
-            </span>
-          </div>
-          <span class="flex items-center gap-1 text-slate-400">
-            <Clock size={12} class="text-purple-400" />
-            <span>{hotNews.time || hotNews.date || "Baru saja"}</span>
-          </span>
-        </div>
-
-        {#if hotNews.url || hotNews.source_url}
-          <a
-            href={hotNews.url || hotNews.source_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-block font-outfit font-extrabold text-base md:text-xl text-white group-hover:text-purple-300 leading-snug transition-colors cursor-pointer mb-2.5"
-          >
-            <span>{hotNews.title}</span>
-            <ArrowUpRight size={16} class="inline ml-1 text-slate-500 group-hover:text-purple-400" />
-          </a>
-        {:else}
-          <h4 class="font-outfit font-extrabold text-base md:text-xl text-white group-hover:text-purple-300 leading-snug mb-2.5">
-            {hotNews.title}
-          </h4>
-        {/if}
-
-        <p class="text-xs text-slate-400 leading-relaxed max-w-3xl mb-4">
-          {$language === 'en'
-            ? 'Key global macroeconomic catalyst guiding real-time headline liquidity transmission into cross-asset price action and institutional capital flows.'
-            : 'Katalis makro global utama saat ini memandu transmisi likuiditas rilis berita resmi bursa ke pergerakan harga lintas aset dan arus modal institusional.'}
-        </p>
-
-        <!-- 3 Executive Takeaways -->
-        <div class="pt-3 border-t border-white/5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
-          {#each summaryPoints.slice(0, 3) as point, pIdx}
-            <div class="p-2.5 rounded-lg bg-slate-950/60 border border-slate-800/80 text-slate-300 flex items-start gap-2">
-              <span class="w-4 h-4 rounded bg-[#E1242E]/20 text-[#E1242E] font-bold text-[9px] flex items-center justify-center shrink-0 mt-0.5">
-                {pIdx + 1}
-              </span>
-              <span class="line-clamp-2 text-[10px] leading-tight">{point}</span>
-            </div>
-          {/each}
-        </div>
-      </div>
-    {/if}
-
-    <!-- 2. 3 Display News (Under Hot News) -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
-      {#each displayNews as item}
-        <div class="bg-[#0A0E17] hover:bg-[#0E1422] border border-white/10 hover:border-purple-500/30 rounded-xl p-4 transition-all group flex flex-col justify-between shadow-sm">
+    <!-- Bloomberg Asia Split Grid (65% Hero Lead on Left + 35% The Latest Rail on Right) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-5">
+      <!-- Left Column: Hero Lead Story (lg:col-span-8) -->
+      {#if hotNews}
+        <div class="lg:col-span-8 bg-[#0A0E17] rounded-2xl p-6 transition-all group shadow-xl flex flex-col justify-between">
           <div>
-            <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400 font-mono mb-2">
-              <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-semibold uppercase tracking-wider text-[9px]">
-                {item.source || "Market Wire"}
-              </span>
-              <span class="text-[9px] font-bold px-1.5 py-0.2 rounded border {item.impact === 'High' || item.impact === 'Tinggi' ? 'bg-rose-500/15 text-rose-300 border-rose-500/30' : 'bg-slate-800 text-slate-400 border-slate-700'}">
-                {item.impact || "High"}
+            <!-- Kicker & Source Metadata -->
+            <div class="flex items-center justify-between gap-2 mb-3.5 flex-wrap text-[11px] font-mono">
+              <div class="flex items-center gap-2">
+                <span class="px-2.5 py-0.5 rounded-md bg-[#E1242E]/15 text-[#E1242E] border border-[#E1242E]/30 font-bold uppercase tracking-wider flex items-center gap-1">
+                  <span class="w-1.5 h-1.5 rounded-full bg-[#E1242E] animate-pulse"></span>
+                  TOP ASIA • MACRO WIRE
+                </span>
+                <span class="px-2.5 py-0.5 rounded-md bg-purple-500/15 text-purple-300 font-bold uppercase tracking-wider">
+                  {hotNews.source || "Global Macro"}
+                </span>
+              </div>
+              <span class="flex items-center gap-1 text-slate-400">
+                <Clock size={12} class="text-purple-400" />
+                <span>{hotNews.time || hotNews.date || "Baru saja"}</span>
               </span>
             </div>
 
-            {#if item.url || item.source_url}
+            <!-- Big Bold Editorial Headline -->
+            {#if hotNews.url || hotNews.source_url}
               <a
-                href={item.url || item.source_url}
+                href={hotNews.url || hotNews.source_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="block text-xs md:text-sm font-semibold text-slate-200 group-hover:text-purple-300 leading-snug transition-colors line-clamp-2 mb-2"
+                class="inline-block font-outfit font-extrabold text-xl md:text-2xl text-white group-hover:text-amber-300 leading-snug transition-colors cursor-pointer mb-3"
               >
-                {item.title}
+                <span>{hotNews.title}</span>
+                <ArrowUpRight size={18} class="inline ml-1 text-slate-500 group-hover:text-amber-400" />
               </a>
             {:else}
-              <h4 class="text-xs md:text-sm font-semibold text-slate-200 group-hover:text-white leading-snug line-clamp-2 mb-2">
-                {item.title}
+              <h4 class="font-outfit font-extrabold text-xl md:text-2xl text-white group-hover:text-amber-300 leading-snug mb-3">
+                {hotNews.title}
               </h4>
             {/if}
+
+            <p class="text-xs md:text-sm text-slate-400 leading-relaxed max-w-3xl mb-5">
+              {$language === 'en'
+                ? 'Primary global macroeconomic catalyst guiding real-time headline liquidity transmission into cross-asset price action and institutional capital flows.'
+                : 'Katalis makro global utama saat ini memandu transmisi likuiditas rilis berita resmi bursa ke pergerakan harga lintas aset dan arus modal institusional.'}
+            </p>
           </div>
 
-          <div class="text-[10px] text-slate-500 font-mono pt-2 border-t border-white/5 flex items-center justify-between">
-            <span>{item.date || item.time || "Baru saja"}</span>
-            {#if item.category}
-              <span class="text-slate-400 text-[9px]">{item.category}</span>
-            {/if}
+          <!-- 3 Editorial Key Takeaways (Numbered bullets) -->
+          <div class="pt-4 border-t border-white/5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
+            {#each summaryPoints.slice(0, 3) as point, pIdx}
+              <div class="p-3 rounded-xl bg-slate-950/70 text-slate-300 flex items-start gap-2.5">
+                <span class="w-4 h-4 rounded bg-[#E1242E]/20 text-[#E1242E] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
+                  {pIdx + 1}
+                </span>
+                <span class="line-clamp-2 text-[10.5px] leading-snug text-slate-300">{point}</span>
+              </div>
+            {/each}
           </div>
         </div>
-      {/each}
+      {/if}
+
+      <!-- Right Column: The Latest / Market Wire Rail (lg:col-span-4) -->
+      <div class="lg:col-span-4 bg-[#0A0E17] rounded-2xl p-5 shadow-xl flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between pb-3 mb-2 border-b border-white/5">
+            <span class="text-xs font-mono font-bold tracking-wider text-slate-400 uppercase">THE LATEST • WIRE</span>
+            <span class="text-[10px] font-mono text-purple-400 font-semibold">● Real-Time</span>
+          </div>
+
+          <div class="divide-y divide-white/5">
+            {#each displayNews as item}
+              <div class="py-3.5 first:pt-1 last:pb-1 group">
+                <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400 font-mono mb-1.5">
+                  <span class="font-bold text-amber-400 uppercase tracking-wider text-[9.5px]">
+                    {item.category || item.source || "Market Wire"}
+                  </span>
+                  <span class="text-slate-500">{item.time || item.date || "Baru saja"}</span>
+                </div>
+
+                {#if item.url || item.source_url}
+                  <a
+                    href={item.url || item.source_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="block text-xs md:text-[13px] font-semibold text-slate-200 group-hover:text-amber-300 leading-snug transition-colors line-clamp-2"
+                  >
+                    {item.title}
+                  </a>
+                {:else}
+                  <h4 class="text-xs md:text-[13px] font-semibold text-slate-200 group-hover:text-white leading-snug line-clamp-2">
+                    {item.title}
+                  </h4>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-white/5 text-[10px] text-slate-500 font-mono flex items-center justify-between">
+          <span>Official Wire Feed</span>
+          <span class="text-emerald-400">● 100% Verified</span>
+        </div>
+      </div>
     </div>
 
-    <!-- 3. Expanded News (Up to 20 News Items) -->
+    <!-- 3. Expanded News (Up to 20 News Items in 3 Columns) -->
     {#if showAllNews && expandedNews.length > 0}
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mb-3">
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 mb-4">
         {#each expandedNews as item}
-          <div class="bg-[#0A0E17]/90 hover:bg-[#0E1422] border border-white/10 hover:border-purple-500/30 rounded-xl p-3.5 transition-all group flex flex-col justify-between shadow-sm">
+          <div class="bg-[#0A0E17] hover:bg-[#0E1422] rounded-xl p-4 transition-all group flex flex-col justify-between shadow-sm">
             <div>
-              <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400 font-mono mb-1.5">
-                <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-semibold uppercase tracking-wider text-[9px]">
-                  {item.source || "Market Wire"}
+              <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400 font-mono mb-2">
+                <span class="font-bold text-amber-400 uppercase tracking-wider text-[9px]">
+                  {item.category || item.source || "Market Wire"}
                 </span>
-                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded border {item.impact === 'High' || item.impact === 'Tinggi' ? 'bg-rose-500/15 text-rose-300 border-rose-500/30' : 'bg-slate-800 text-slate-400 border-slate-700'}">
+                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded {item.impact === 'High' || item.impact === 'Tinggi' ? 'bg-rose-500/15 text-rose-300' : 'bg-slate-800 text-slate-400'}">
                   {item.impact || "High"}
                 </span>
               </div>
@@ -258,12 +268,12 @@
                   href={item.url || item.source_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  class="block text-xs font-semibold text-slate-200 group-hover:text-purple-300 leading-snug transition-colors line-clamp-2 mb-1.5"
+                  class="block text-xs font-semibold text-slate-200 group-hover:text-amber-300 leading-snug transition-colors line-clamp-2 mb-2"
                 >
                   {item.title}
                 </a>
               {:else}
-                <h4 class="text-xs font-semibold text-slate-200 group-hover:text-white leading-snug line-clamp-2 mb-1.5">
+                <h4 class="text-xs font-semibold text-slate-200 group-hover:text-white leading-snug line-clamp-2 mb-2">
                   {item.title}
                 </h4>
               {/if}
@@ -282,7 +292,7 @@
       <button
         type="button"
         on:click={() => (showAllNews = !showAllNews)}
-        class="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-slate-900/60 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-300 hover:text-white transition-all cursor-pointer"
+        class="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-slate-900/60 hover:bg-slate-800 text-xs font-semibold text-slate-300 hover:text-white transition-all cursor-pointer border border-white/5"
       >
         {#if showAllNews}
           <CaretUp size={14} class="text-purple-400" />
@@ -295,23 +305,23 @@
     {/if}
   </div>
 
-  <!-- Section 2: Gold Analysis Single Executive Card / Menu -->
+  <!-- Section 2: Gold Analysis Single Executive Card / Menu (Clean Borderless & No "4") -->
   <div class="mt-8 mb-6">
-    <div class="bg-[#0A0E17] border border-amber-500/30 hover:border-amber-500/50 rounded-2xl p-5 md:p-6 transition-all shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-5">
+    <div class="bg-[#0A0E17] rounded-2xl p-5 md:p-6 transition-all shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-5">
       <div class="flex-1">
         <div class="flex items-center gap-2.5 mb-2 flex-wrap">
           <div class="w-2.5 h-6 bg-gradient-to-b from-amber-400 to-amber-600 rounded-full shadow-[0_0_8px_rgba(251,191,36,0.4)]"></div>
           <h3 class="text-lg md:text-xl font-bold font-outfit text-white tracking-tight">
             {$t("macro.xau_analysis.title")}
           </h3>
-          <span class="px-2.5 py-0.5 text-[10px] md:text-[11px] font-extrabold rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono tracking-wider shadow-sm">
-            MESIN ARBITRASE 4 DATA
+          <span class="px-2.5 py-0.5 text-[10px] md:text-[11px] font-extrabold rounded-md bg-amber-500/15 text-amber-300 font-mono tracking-wider shadow-sm">
+            MESIN ARBITRASE DATA
           </span>
         </div>
         <p class="text-xs text-slate-400 leading-relaxed max-w-2xl">
           {$language === 'en'
-            ? 'Unified Spot Gold (XAU/USD) quantitative intelligence: 4-data divergence evaluation, Expert AI Agent consensus, and official economic calendar.'
-            : 'Pusat analisis terpadu Spot Gold (XAU/USD): evaluasi divergensi 4 rilis data simultan, konsensus Expert AI Agent, dan kalender ekonomi resmi.'}
+            ? 'Unified Spot Gold (XAU/USD) quantitative intelligence: data divergence evaluation, Expert AI Agent consensus, and official economic calendar.'
+            : 'Pusat analisis terpadu Spot Gold (XAU/USD): evaluasi divergensi data rilis simultan, konsensus Expert AI Agent, dan kalender ekonomi resmi.'}
         </p>
       </div>
 
