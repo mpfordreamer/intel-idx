@@ -51,38 +51,39 @@
           ]);
 
   function getCategoryMeta(category?: string, source?: string): { pill: string; label: string; asset?: string } {
+    const isEn = $language === 'en';
     const raw = `${category || ''} ${source || ''}`.toLowerCase();
     if (raw.includes('gold') || raw.includes('emas') || raw.includes('comex') || raw.includes('precious') || raw.includes('logam')) {
       return {
         pill: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
-        label: 'LOGAM MULIA',
+        label: isEn ? 'PRECIOUS METALS' : 'LOGAM MULIA',
         asset: 'XAU/USD'
       };
     }
     if (raw.includes('oil') || raw.includes('minyak') || raw.includes('energy') || raw.includes('energi') || raw.includes('brent') || raw.includes('opec') || raw.includes('crude')) {
       return {
         pill: 'bg-orange-500/15 text-orange-300 border border-orange-500/30',
-        label: 'MINYAK & ENERGI',
+        label: isEn ? 'OIL & ENERGY' : 'MINYAK & ENERGI',
         asset: 'BRENT / WTI'
       };
     }
     if (raw.includes('sawit') || raw.includes('palm') || raw.includes('cpo') || raw.includes('commodity') || raw.includes('komoditas') || raw.includes('wheat') || raw.includes('copper')) {
       return {
         pill: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
-        label: 'KOMODITAS FISIK',
+        label: isEn ? 'COMMODITIES' : 'KOMODITAS FISIK',
         asset: 'CPO / METALS'
       };
     }
     if (raw.includes('fed') || raw.includes('rate') || raw.includes('bunga') || raw.includes('valas') || raw.includes('currency') || raw.includes('dxy') || raw.includes('central bank')) {
       return {
         pill: 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30',
-        label: 'MAKRO & VALAS',
+        label: isEn ? 'MACRO & FX' : 'MAKRO & VALAS',
         asset: 'DXY / SBN'
       };
     }
     return {
       pill: 'bg-purple-500/15 text-purple-300 border border-purple-500/30',
-      label: 'PASAR GLOBAL',
+      label: isEn ? 'GLOBAL MARKETS' : 'PASAR GLOBAL',
       asset: 'GLOBAL WIRE'
     };
   }
@@ -245,59 +246,32 @@
       <div class="lg:col-span-4 bg-[#0A0E17] rounded-2xl p-5 shadow-xl flex flex-col justify-between">
         <div>
           <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/5">
-            <span class="text-xs font-mono font-bold tracking-wider text-slate-400 uppercase">THE LATEST • WIRE</span>
+            <span class="text-xs font-mono font-bold tracking-wider text-slate-400 uppercase">
+              {$language === 'en' ? 'THE LATEST • WIRE' : 'KAWAT BERITA TERBARU'}
+            </span>
             <span class="text-[10px] font-mono text-purple-400 font-semibold flex items-center gap-1">
               <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-              Real-Time
+              {$language === 'en' ? 'Real-Time' : 'Waktu Nyata'}
             </span>
           </div>
 
-          <!-- Spotlight Catalyst Callout (Item 1: Asymmetric Focus) -->
-          {#if displayNews.length > 0}
-            {@const spotlight = displayNews[0]}
-            {@const sMeta = getCategoryMeta(spotlight.category, spotlight.source)}
-            <div class="p-3.5 rounded-xl bg-slate-950/70 border border-white/5 mb-3 group hover:bg-slate-900/80 transition-all">
-              <div class="flex items-center justify-between gap-1 text-[10px] font-mono mb-1.5">
-                <span class={`font-bold px-2 py-0.5 rounded text-[9px] uppercase tracking-wider ${sMeta.pill}`}>
-                  ⚡ {sMeta.label}
-                </span>
-                <span class="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-300">
-                  {sMeta.asset}
-                </span>
-              </div>
-
-              {#if spotlight.url || spotlight.source_url}
-                <a
-                  href={spotlight.url || spotlight.source_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="block text-xs font-bold text-white group-hover:text-amber-300 leading-snug transition-colors line-clamp-2 mb-1"
-                >
-                  {spotlight.title}
-                </a>
-              {:else}
-                <h4 class="text-xs font-bold text-white group-hover:text-amber-300 leading-snug line-clamp-2 mb-1">
-                  {spotlight.title}
-                </h4>
-              {/if}
-
-              <div class="flex items-center justify-between text-[10px] text-slate-500 font-mono mt-1.5">
-                <span>{spotlight.source || "Market Wire"}</span>
-                <span>{spotlight.time || spotlight.date || "Baru saja"}</span>
-              </div>
-            </div>
-          {/if}
-
-          <!-- Streamlined Wire Rows (Items 2 & 3) -->
+          <!-- Streamlined Wire Rows (All Items in Unified Clean Wire Format) -->
           <div class="divide-y divide-white/5">
-            {#each displayNews.slice(1) as item}
+            {#each displayNews as item}
               {@const iMeta = getCategoryMeta(item.category, item.source)}
-              <div class="py-3 first:pt-1 last:pb-1 group">
+              <div class="py-3 first:pt-0 last:pb-1 group">
                 <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400 font-mono mb-1">
-                  <span class={`font-bold px-1.5 py-0.2 rounded text-[9px] uppercase tracking-wider ${iMeta.pill}`}>
-                    {iMeta.label}
-                  </span>
-                  <span class="text-slate-500">{item.time || item.date || "Baru saja"}</span>
+                  <div class="flex items-center gap-1.5">
+                    <span class={`font-bold px-1.5 py-0.2 rounded text-[9px] uppercase tracking-wider ${iMeta.pill}`}>
+                      {iMeta.label}
+                    </span>
+                    {#if iMeta.asset}
+                      <span class="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-300">
+                        {iMeta.asset}
+                      </span>
+                    {/if}
+                  </div>
+                  <span class="text-slate-500">{item.time || item.date || ($language === 'en' ? 'Just now' : 'Baru saja')}</span>
                 </div>
 
                 {#if item.url || item.source_url}
@@ -314,14 +288,18 @@
                     {item.title}
                   </h4>
                 {/if}
+
+                <div class="flex items-center justify-between text-[10px] text-slate-500 font-mono mt-1">
+                  <span>{item.source || "Market Wire"}</span>
+                </div>
               </div>
             {/each}
           </div>
         </div>
 
         <div class="pt-3 border-t border-white/5 text-[10px] text-slate-500 font-mono flex items-center justify-between">
-          <span>Official Wire Feed</span>
-          <span class="text-emerald-400">● 100% Verified</span>
+          <span>{$language === 'en' ? 'Official Wire Feed' : 'Kawat Berita Resmi'}</span>
+          <span class="text-emerald-400">● {$language === 'en' ? '100% Verified' : '100% Terverifikasi'}</span>
         </div>
       </div>
     </div>

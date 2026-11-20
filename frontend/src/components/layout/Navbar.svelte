@@ -5,7 +5,7 @@
   let mobileOpen = false;
 </script>
 
-<header class="sticky top-0 z-50 backdrop-blur-md bg-[#0F172A]/85 border-b border-[#E1242E]/35 px-4 md:px-8 py-3 animate-fly-in-down">
+<header class="sticky top-0 z-50 backdrop-blur-md bg-[#090D16]/60 border-b border-white/5 px-4 md:px-8 py-3 animate-fly-in-down transition-colors">
   <div class="max-w-7xl mx-auto flex items-center justify-between">
     <!-- Brand Logo Stacked -->
     <a href="/" class="flex flex-col group text-decoration-none">
