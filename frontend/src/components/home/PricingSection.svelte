@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from '../../lib/i18n';
+  import { t, language } from '../../lib/i18n';
   import { CheckCircle } from 'phosphor-svelte';
   import { reveal } from '../../lib/actions/reveal';
 </script>
@@ -21,16 +21,17 @@
     >
       <div class="absolute -top-24 -right-24 w-48 h-48 bg-emerald-500/5 rounded-full blur-2xl pointer-events-none"></div>
 
-      <div class="inline-block px-3.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-bold font-mono tracking-wider mb-6">
-        {$t("price.badge")}
-      </div>
+      <!-- Centered Free Badge & Clean Price Display -->
+      <div class="flex flex-col items-center text-center mb-8">
+        <div class="inline-block px-3.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-bold font-mono tracking-wider mb-4">
+          {$t("price.badge")}
+        </div>
 
-      <div class="flex items-baseline gap-3 mb-8">
-        <span class="text-xl sm:text-2xl text-slate-500 line-through">{$t("price.normal")}</span>
-        <span class="text-4xl sm:text-5xl font-black text-white font-outfit">{$t("price.free")}</span>
-        <span class="px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-300 text-xs font-bold uppercase tracking-wide">
-          {$t("price.free.tag")}
-        </span>
+        <div class="flex items-center justify-center">
+          <span class="text-4xl sm:text-6xl font-black text-emerald-400 font-outfit tracking-tight drop-shadow-[0_0_30px_rgba(16,185,129,0.35)]">
+            {$language === 'id' ? 'GRATIS' : 'FREE'}
+          </span>
+        </div>
       </div>
 
       <ul class="space-y-4 mb-8">

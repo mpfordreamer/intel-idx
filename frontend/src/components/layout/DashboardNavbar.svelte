@@ -42,6 +42,13 @@
       isHome: false,
       colorDot: "bg-emerald-400",
     },
+    {
+      key: "docs",
+      label: "Docs",
+      href: "/docs",
+      isHome: false,
+      colorDot: "bg-purple-400",
+    },
   ];
 </script>
 

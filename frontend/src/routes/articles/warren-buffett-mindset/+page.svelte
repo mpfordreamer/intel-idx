@@ -24,7 +24,7 @@
 <div class="min-h-screen flex flex-col bg-[#090D16] text-white font-inter">
   <Navbar />
 
-  <main class="flex-1 max-w-4xl w-full mx-auto px-4 py-8 md:py-14">
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-8 md:py-14">
     <!-- Breadcrumb -->
     <div class="w-full flex items-center justify-between mb-8">
       <a

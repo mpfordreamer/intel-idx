@@ -53,6 +53,12 @@
       >
         {$t("nav.faq")}
       </a>
+      <a
+        href="/docs"
+        class="text-sm font-semibold text-slate-300 hover:text-white transition-colors"
+      >
+        {$t("nav.docs") || "Docs"}
+      </a>
 
       <!-- Bilingual Toggle Button -->
       <button
@@ -123,6 +129,13 @@
         class="text-sm font-semibold text-slate-200 py-1"
       >
         {$t("nav.faq")}
+      </a>
+      <a
+        href="/docs"
+        on:click={() => (mobileOpen = false)}
+        class="text-sm font-semibold text-slate-200 py-1"
+      >
+        {$t("nav.docs") || "Docs"}
       </a>
       <a
         href="/connect"

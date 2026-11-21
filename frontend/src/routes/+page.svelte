@@ -2,6 +2,7 @@
   import Navbar from "../components/layout/Navbar.svelte";
   import Footer from "../components/layout/Footer.svelte";
   import HeroSection from "../components/home/HeroSection.svelte";
+  import AnalyzedMarketsMarquee from "../components/home/AnalyzedMarketsMarquee.svelte";
   import ProblemTimeline from "../components/home/ProblemTimeline.svelte";
   import FilterSection from "../components/home/FilterSection.svelte";
   import DeliverablesSection from "../components/home/DeliverablesSection.svelte";
@@ -16,6 +17,9 @@
 
   <!-- Hero Section -->
   <HeroSection />
+
+  <!-- Infinite Marquee: What Index Intelligence Analyzes -->
+  <AnalyzedMarketsMarquee />
 
   <!-- Problem Timeline Section -->
   <ProblemTimeline />

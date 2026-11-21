@@ -15,7 +15,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "nav.xau": "XAU",
     "nav.macro": "Makro & Komoditas",
     "nav.stocks": "Grid Saham",
-    "nav.demoSystem": "Sistem Demo",
+    "nav.demoSystem": "Index Intelligence",
+    "nav.docs": "Docs",
     "nav.why": "Kenapa",
     "nav.features": "Fitur",
     "nav.pricing": "Harga",
@@ -25,8 +26,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "nav.getStarted": "Gabung Sekarang",
 
     // Stocks Grid Dashboard
-    "stocks.title": "Market Intelligence Grid",
-    "stocks.subtitle": "Pemantauan Multi-Aset Real-Time BEI, Wall Street S&P 500, Kongres AS, Bitcoin & Emas",
+    "stocks.title": "Index Intelligence Terminal",
+    "stocks.subtitle": "Pemantauan Index Real-Time BEI, Wall Street S&P 500, Kongres AS, Bitcoin & Komoditas",
     "stocks.searchPlaceholder": "Cari ticker, nama emiten, sektor, atau konglomerat... Tekan '/' untuk fokus",
     "stocks.barometer.title": "Barometer Pasar Global",
     "stocks.barometer.subtitle": "Pilih salah satu instrumen di bawah untuk memuat live chart real-time",
@@ -73,7 +74,7 @@ export const translations: Record<Language, Record<string, string>> = {
       "Bangun Sistem yang Mengubah Informasi Pasar Menjadi Keputusan Investasi yang Tepat.",
     "hero.subtitle":
       "IDX-Intel AI & US-Intel AI memantau pergerakan pasar saham BEI, Wall Street (S&P 500 & NASDAQ), serta komoditas global 24/7 dan mengirimkan ringkasan penting langsung ke WhatsApp Anda.",
-    "hero.btn.primary": "Sistem Demo",
+    "hero.btn.primary": "Index Intelligence Terminal",
     "hero.btn.secondary": "Gabung Komunitas",
 
     // Problem Section
@@ -151,16 +152,16 @@ export const translations: Record<Language, Record<string, string>> = {
     "articles.cta.notif_title": "Mulai Terima Notifikasi Intelijen Sekarang",
     "articles.cta.notif_desc": "Akses gratis ke notifikasi keterbukaan informasi BEI dan pergerakan Smart Money langsung di ponsel Anda.",
     "articles.cta.notif_btn": "Daftar WhatsApp Gratis",
-    
+
     // 3 Articles
     "articles.1.badge": "Investor Mindset",
     "articles.1.title": "Warren Buffett Mindset",
     "articles.1.desc": "Mengenal batas kemampuan (Circle of Competence), analogi kartu 20 pukulan, dan mengapa kesabaran investor jangka panjang mengalahkan spekulasi impulsif.",
-    
+
     "articles.2.badge": "Stock Fundamental",
     "articles.2.title": "Stock Fundamental",
     "articles.2.desc": "Cara membedakan laba akuntansi semu vs Free Cash Flow riil, menguji rasio utang sehat (DER), dan mengenali Economic Moat pada bisnis hebat.",
-    
+
     "articles.3.badge": "IDX-Intel AI",
     "articles.3.title": "Apa Itu IDX-Intel AI & Manfaatnya",
     "articles.3.desc": "Tujuan sistem, automasi pemindaian keterbukaan bursa 24/7, pelacakan crossing negosiasi jumbo & konglomerat, serta ringkasan instan ke WhatsApp.",
@@ -197,7 +198,7 @@ export const translations: Record<Language, Record<string, string>> = {
 
     // Footer
     "footer.tagline":
-      "IDX-Intel AI & US-Intel AI · Platform Intelijen Pasar Modal Indonesia & Global",
+      "Index Intelligence · Platform Intelijen Pasar Modal Multi-Aset Indonesia & Global",
     "footer.copy": "© 2026 Ternak Automation. All rights reserved.",
 
     // Connect / Gabung Komunitas
@@ -451,7 +452,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "nav.xau": "XAU",
     "nav.macro": "Macro & Commodities",
     "nav.stocks": "Stocks Grid",
-    "nav.demoSystem": "Demo System",
+    "nav.demoSystem": "Index Intelligence",
+    "nav.docs": "Docs",
     "nav.why": "Why Us",
     "nav.features": "Features",
     "nav.pricing": "Pricing",
@@ -461,8 +463,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "nav.getStarted": "Join Now",
 
     // Stocks Grid Dashboard
-    "stocks.title": "Market Intelligence Grid",
-    "stocks.subtitle": "Real-Time Multi-Asset Intelligence for IDX, Wall Street S&P 500, US Congress, Bitcoin & Gold",
+    "stocks.title": "Index Intelligence Terminal",
+    "stocks.subtitle": "Real-Time Index Intelligence for IDX, Wall Street S&P 500, US Congress, Bitcoin & Commodities",
     "stocks.searchPlaceholder": "Search ticker, company name, sector, or conglomerate... Press '/' to focus",
     "stocks.barometer.title": "Global Market Barometer",
     "stocks.barometer.subtitle": "Select an instrument below to load its real-time interactive live chart",
@@ -509,7 +511,7 @@ export const translations: Record<Language, Record<string, string>> = {
       "Build a System That Turns Market Information Into Smarter Investment Decisions.",
     "hero.subtitle":
       "IDX-Intel AI & US-Intel AI monitor IDX disclosures, Wall Street (S&P 500 & NASDAQ), and global commodities 24/7, sending intelligent summaries directly to your WhatsApp.",
-    "hero.btn.primary": "Demo System",
+    "hero.btn.primary": "Index Intelligence Terminal",
     "hero.btn.secondary": "Join Community",
 
     // Problem Section
@@ -587,16 +589,16 @@ export const translations: Record<Language, Record<string, string>> = {
     "articles.cta.notif_title": "Start Receiving Intelligence Alerts Today",
     "articles.cta.notif_desc": "Free access to IDX disclosure notifications and Smart Money movements delivered straight to your phone.",
     "articles.cta.notif_btn": "Get Free WhatsApp Alerts",
-    
+
     // 3 Articles
     "articles.1.badge": "Investor Mindset",
     "articles.1.title": "Warren Buffett Mindset",
     "articles.1.desc": "Understanding your Circle of Competence, the 20-slot punch card framework, and why long-term patience consistently beats impulsive speculation.",
-    
+
     "articles.2.badge": "Stock Fundamental",
     "articles.2.title": "Stock Fundamental",
     "articles.2.desc": "How to separate accounting profits from real Free Cash Flow, evaluate debt leverage (DER), and screen durable Economic Moats in quality businesses.",
-    
+
     "articles.3.badge": "IDX-Intel AI",
     "articles.3.title": "What IDX-Intel AI Is For & Its Benefits",
     "articles.3.desc": "System purpose, 24/7 disclosure automation, tracking jumbo negotiated crossing trades and conglomerate accumulation directly to WhatsApp.",
@@ -633,7 +635,7 @@ export const translations: Record<Language, Record<string, string>> = {
 
     // Footer
     "footer.tagline":
-      "IDX-Intel AI & US-Intel AI · Platform for Indonesian & Global Market Intelligence",
+      "Index Intelligence · Multi-Asset Capital Market Intelligence Platform",
     "footer.copy": "© 2026 Ternak Automation. All rights reserved.",
 
     // Connect / Join Community
