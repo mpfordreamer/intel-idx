@@ -102,18 +102,6 @@ services:
       timeout: 3s
       retries: 5
 
-  nginx:
-    image: nginx:alpine
-    container_name: idx_intel_nginx
-    restart: unless-stopped
-    ports:
-      - "80:80"
-    volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./frontend/out:/usr/share/nginx/html:ro
-    depends_on:
-      - backend
-
 volumes:
   postgres_data:
   redis_data:
