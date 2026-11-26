@@ -143,3 +143,50 @@ def test_update_live_asset_price_derives_deltas():
     finally:
         LIVE_PRICES_STATE["BTC"].clear()
         LIVE_PRICES_STATE["BTC"].update(original)
+
+
+def test_create_app_serves_static_frontend_and_api_fallback(tmp_path: Path):
+    from app.main import create_app
+
+    # Case 1: unbuilt frontend directory falls back cleanly to JSON API root
+    empty_fe = tmp_path / "empty_fe"
+    empty_fe.mkdir()
+    app_no_build = create_app(frontend_dir=empty_fe)
+    client_no_build = TestClient(app_no_build)
+    res_json = client_no_build.get("/")
+    assert res_json.status_code == 200
+    assert res_json.json()["docs_url"] == "/docs"
+    assert client_no_build.get("/gold-analysis").status_code == 404
+
+    # Case 2: built SvelteKit out/ directory serves HTML pages and static assets on port 8045
+    built_fe = tmp_path / "built_fe"
+    out_dir = built_fe / "out"
+    (out_dir / "articles").mkdir(parents=True)
+    (out_dir / "_app" / "immutable").mkdir(parents=True)
+    (out_dir / "assets").mkdir(parents=True)
+
+    (out_dir / "index.html").write_text("<html><body>Home Page</body></html>", encoding="utf-8")
+    (out_dir / "gold-analysis.html").write_text("<html><body>Gold Analysis</body></html>", encoding="utf-8")
+    (out_dir / "articles" / "idx-intel-ai.html").write_text("<html><body>Article Page</body></html>", encoding="utf-8")
+    (out_dir / "_app" / "immutable" / "app.js").write_text("console.log('ok');", encoding="utf-8")
+    (out_dir / "assets" / "logo.webp").write_bytes(b"RIFFmockwebp")
+
+    app_built = create_app(frontend_dir=built_fe)
+    client_built = TestClient(app_built)
+
+    home_res = client_built.get("/")
+    assert home_res.status_code == 200
+    assert "Home Page" in home_res.text
+
+    gold_res = client_built.get("/gold-analysis")
+    assert gold_res.status_code == 200
+    assert "Gold Analysis" in gold_res.text
+
+    article_res = client_built.get("/articles/idx-intel-ai")
+    assert article_res.status_code == 200
+    assert "Article Page" in article_res.text
+
+    assert client_built.get("/articles/bad_slug!").status_code == 404
+    assert client_built.get("/_app/immutable/app.js").status_code == 200
+    assert client_built.get("/assets/logo.webp").status_code == 200
+    assert client_built.get("/docs").status_code == 200

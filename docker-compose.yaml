@@ -88,6 +88,7 @@ services:
         condition: service_healthy
     volumes:
       - ./backend:/app
+      - ./frontend:/frontend:ro
     stop_grace_period: 3s
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8002/api/v1/health || exit 1"]

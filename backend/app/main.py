@@ -1,9 +1,11 @@
 import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
+import re
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from app.config import get_settings
 from app.routers import (
     health_router,
@@ -188,7 +190,73 @@ OPENAPI_TAGS = [
 ]
 
 
-def create_app() -> FastAPI:
+NO_CACHE_HEADERS = {
+    "Cache-Control": "no-cache, no-store, must-revalidate",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
+
+FRONTEND_PAGE_ROUTES: dict[str, tuple[str, ...]] = {
+    "/chat": ("chat",),
+    "/demo": ("demo",),
+    "/stocks": ("stocks", "market-system"),
+    "/connect": ("connect",),
+    "/market-system": ("market-system",),
+    "/gold-analysis": ("gold-analysis",),
+    "/news": ("news",),
+    "/api-docs": ("docs",),
+}
+
+_ARTICLE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+
+def _resolve_frontend_dir(override: Path | None = None) -> Path:
+    if override is not None:
+        return override
+    container_dir = Path("/frontend")
+    if container_dir.exists():
+        return container_dir
+    return Path(__file__).resolve().parent.parent.parent / "frontend"
+
+
+def _find_frontend_html(frontend_dir: Path, slugs: tuple[str, ...], fallback_to_index: bool = True) -> Path | None:
+    out_dir = frontend_dir / "out"
+    for slug in slugs:
+        for candidate in (out_dir / f"{slug}.html", out_dir / slug / "index.html"):
+            if candidate.exists():
+                return candidate
+    if fallback_to_index:
+        out_index = out_dir / "index.html"
+        if out_index.exists():
+            return out_index
+    return None
+
+
+def _mount_static_assets(application: FastAPI, frontend_dir: Path) -> None:
+    if not frontend_dir.exists():
+        logger.warning(f"Frontend directory not found at {frontend_dir}; serving API routes only until built.")
+        return
+
+    out_dir = frontend_dir / "out"
+    for url_path, dir_path, name in (
+        ("/_app", out_dir / "_app", "svelte_static"),
+        ("/_next", out_dir / "_next", "next_static"),
+    ):
+        if dir_path.exists():
+            application.mount(url_path, StaticFiles(directory=str(dir_path)), name=name)
+
+    for assets_dir in (
+        out_dir / "assets",
+        frontend_dir / "static" / "assets",
+        frontend_dir / "public" / "assets",
+        frontend_dir / "assets",
+    ):
+        if assets_dir.exists():
+            application.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets_static")
+            break
+
+
+def create_app(frontend_dir: Path | None = None) -> FastAPI:
     """
     Factory function for FastAPI application instance.
     """
@@ -264,19 +332,24 @@ def create_app() -> FastAPI:
 
         duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
 
-        # Ignore static asset files to prevent noise
-        if not (path.startswith("/assets") or path.endswith(".ico") or path.endswith(".png") or path.endswith(".webp") or path.endswith(".css") or path.endswith(".js")):
-            log_activity(
-                label="[IP_DETECTION]",
-                summary=f"HTTP {method} {path} -> {response.status_code}",
-                details={
-                    "ip": client_ip,
-                    "method": method,
-                    "path": path,
-                    "status": response.status_code,
-                    "latency": f"{duration_ms}ms",
-                },
-            )
+        # Ignore static asset requests to prevent log noise
+        if (
+            path.startswith(("/assets", "/_app", "/_next"))
+            or path.endswith((".ico", ".png", ".webp", ".svg", ".woff2", ".css", ".js"))
+        ):
+            return response
+
+        log_activity(
+            label="[IP_DETECTION]",
+            summary=f"HTTP {method} {path} -> {response.status_code}",
+            details={
+                "ip": client_ip,
+                "method": method,
+                "path": path,
+                "status": response.status_code,
+                "latency": f"{duration_ms}ms",
+            },
+        )
         return response
 
     # CORS Middleware as outermost wrapper (handles OPTIONS preflight cleanly)
@@ -307,8 +380,16 @@ def create_app() -> FastAPI:
     application.include_router(news_router)
     application.include_router(websocket_router)
 
-    @application.get("/", summary="IDX-Intel AI API Root", include_in_schema=False)
+    resolved_frontend_dir = _resolve_frontend_dir(frontend_dir)
+
+    @application.get("/", summary="IDX-Intel AI Home & API Root", include_in_schema=False)
     async def root_index():
+        out_index = resolved_frontend_dir / "out" / "index.html"
+        if out_index.exists():
+            return FileResponse(out_index, headers=NO_CACHE_HEADERS)
+        legacy_index = resolved_frontend_dir / "index.html"
+        if legacy_index.exists():
+            return FileResponse(legacy_index, headers=NO_CACHE_HEADERS)
         return JSONResponse(
             status_code=200,
             content={
@@ -319,6 +400,41 @@ def create_app() -> FastAPI:
                 "health_url": "/health",
             },
         )
+
+    def _build_page_handler(slugs: tuple[str, ...]):
+        async def _serve_page():
+            html_file = _find_frontend_html(resolved_frontend_dir, slugs)
+            if html_file is not None:
+                return FileResponse(html_file, headers=NO_CACHE_HEADERS)
+            return JSONResponse(status_code=404, content={"detail": "Frontend page not built yet"})
+
+        return _serve_page
+
+    for route_path, slug_candidates in FRONTEND_PAGE_ROUTES.items():
+        application.get(route_path, include_in_schema=False)(_build_page_handler(slug_candidates))
+
+    @application.get("/articles/{slug}", include_in_schema=False)
+    async def serve_article(slug: str):
+        if not _ARTICLE_SLUG_RE.match(slug):
+            return JSONResponse(status_code=404, content={"detail": "Article not found"})
+        html_file = _find_frontend_html(resolved_frontend_dir, (f"articles/{slug}",), fallback_to_index=True)
+        if html_file is not None:
+            return FileResponse(html_file, headers=NO_CACHE_HEADERS)
+        return JSONResponse(status_code=404, content={"detail": "Article not found"})
+
+    @application.get("/favicon.ico", include_in_schema=False)
+    async def serve_favicon():
+        for fav in (
+            resolved_frontend_dir / "out" / "favicon.ico",
+            resolved_frontend_dir / "static" / "favicon.ico",
+            resolved_frontend_dir / "favicon.ico",
+        ):
+            if fav.exists():
+                return FileResponse(fav, headers=NO_CACHE_HEADERS)
+        svg_favicon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">I</text></svg>'
+        return Response(content=svg_favicon, media_type="image/svg+xml", headers=NO_CACHE_HEADERS)
+
+    _mount_static_assets(application, resolved_frontend_dir)
 
     return application
 
