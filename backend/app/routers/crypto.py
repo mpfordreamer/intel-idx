@@ -35,16 +35,14 @@ from app.utils.logger import get_logger
 
 logger = get_logger("routers.crypto")
 
-router = APIRouter(prefix="/api/v1/crypto", tags=["Crypto Intelligence & WhaleAlpha Screener"])
+router = APIRouter(prefix="/api/v1/crypto", tags=["Bitcoin & Crypto Intelligence"])
 crypto_service = CryptoIntelligenceService()
 council_service = TradingCouncilService()
 orchestrator = EngineOrchestrator()
 broadcast_service = BroadcastService()
 
 
-# =====================================================================
 # 1. 🐋 WHALEALPHA RADAR & SCREENER ENDPOINTS
-# =====================================================================
 
 @router.get(
     "/screener",
@@ -199,9 +197,7 @@ async def broadcast_crypto_signal_alert(
     return {"status": "success", "message": f"{count} big whale transaction alert(s) dispatched to {channel}."}
 
 
-# =====================================================================
 # 2. 🟠 BITCOIN (BTC) SPECIFIC INTELLIGENCE (Unified under /api/v1/crypto/btc)
-# =====================================================================
 
 @router.get(
     "/btc",
@@ -266,6 +262,14 @@ async def get_crypto_btc_analysis(
     engine: Optional[str] = Query(default=None, description="Analysis engine: 'hermes' or 'langgraph'"),
     agent: Optional[str] = Query(default=None, description="Backwards compatible engine alias"),
 ):
+    """Run Bitcoin forensic and liquidity cycle analysis using the selected AI engine.
+
+    Data Source & Caching:
+    - Delegates to the primary Bitcoin forensics workflow powered by on-chain and macro market feeds.
+
+    Notes:
+    - Supports both `engine` and legacy `agent` query parameters for backward compatibility.
+    """
     selected_engine = engine or ("langgraph" if agent and agent.lower() == "native" else agent)
     return await get_crypto_btc_forensics(engine=selected_engine)
 
@@ -279,19 +283,25 @@ async def broadcast_crypto_btc_report(
     channel: str = Query(default="all", description="Target platform: 'all', 'whatsapp', 'telegram', 'discord', or 'website'"),
     target: Optional[str] = Query(default=None, description="Optional target override (e.g. phone/chatId)"),
 ):
+    """Generate and dispatch the latest Bitcoin cycle intelligence report to connected messaging channels.
+
+    Data Source & Caching:
+    - Synthesizes current BTC forensics and publishes synchronously across selected channels.
+
+    Notes:
+    - Supply `target` to override the default WhatsApp recipient for isolated delivery tests.
+    """
     channels = [channel] if channel != "all" else ["whatsapp", "telegram", "discord", "website"]
     overrides = {"whatsapp": target} if target else None
     return await broadcast_service.broadcast_multichannel(category="btc", channels=channels, target_overrides=overrides)
 
 
-# =====================================================================
 # 3. 🔬 MULTI-TOKEN CRYPTO FORENSIC & ON-DEMAND ANALYZER
-# =====================================================================
 
 @router.post(
     "/analyze",
     response_model=CryptoAnalyzeResponse,
-    summary="[Analisis Token Kripto] Forensik multi-dimensi token (WhaleAlpha, Derivatif, SMC) via Hermes AI",
+    summary="Get multi-dimensional crypto token forensic analysis",
     status_code=status.HTTP_200_OK,
 )
 async def analyze_crypto_token(request: CryptoAnalyzeRequest):
@@ -312,14 +322,12 @@ async def analyze_crypto_token(request: CryptoAnalyzeRequest):
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 
-# =====================================================================
 # 4. 🏛️ 15 AI SPECIALIST TRADING COUNCIL FOR CRYPTO
-# =====================================================================
 
 @router.get(
     "/council/arguments",
     response_model=CryptoCouncilArgumentsResponse,
-    summary="[15 Meja Spesialis Kripto] Argumen independen 15 meja AI dan bar konsensus suara dewan",
+    summary="Get 15 specialist crypto council viewpoints",
     status_code=status.HTTP_200_OK,
 )
 async def get_crypto_council_arguments(
@@ -350,7 +358,7 @@ async def get_crypto_council_arguments(
 @router.post(
     "/council/debate",
     response_model=CryptoCouncilDebateResponse,
-    summary="[Debat Kripto Hermes :8642] Putusan resmi Grand Master Vance dan sintesis 15 meja untuk aset digital",
+    summary="Execute multi-desk crypto council synthesis debate",
     status_code=status.HTTP_200_OK,
 )
 async def conduct_crypto_council_debate(request: CryptoCouncilDebateRequest):
@@ -369,14 +377,12 @@ async def conduct_crypto_council_debate(request: CryptoCouncilDebateRequest):
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 
-# =====================================================================
 # 5. 🌊 MACRO-TO-CRYPTO TRANSMISSION MATRIX
-# =====================================================================
 
 @router.get(
     "/macro-transmission",
     response_model=MacroTransmissionResponse,
-    summary="[Matriks Transmisi Makro-ke-Kripto] Sensitivitas volatilitas BTC terhadap rilis data makro AS",
+    summary="Get US macro-to-crypto volatility transmission matrix",
     status_code=status.HTTP_200_OK,
 )
 async def get_macro_to_crypto_transmission():

@@ -62,7 +62,7 @@
       {$language === "en" ? "Real-Time Multi-Asset Coverage" : "Cakupan Multi-Aset Real-Time"}
     </div>
     
-    <h2 class="text-xl sm:text-2xl md:text-3xl font-extrabold text-white tracking-tight font-outfit mb-2">
+    <h2 class="section-title-landing mb-3">
       {$language === "en" ? "What Does Index Intelligence Analyze?" : "Apa yang Dianalisis Index Intelligence?"}
     </h2>
     

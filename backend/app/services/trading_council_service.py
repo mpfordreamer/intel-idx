@@ -44,6 +44,8 @@ from app.schemas.council_schema import (
 )
 from app.scrapers.tradingview_news_scraper import TradingViewNewsScraper
 from app.services.hermes_service import HermesService
+from app.utils.async_file_cache import read_json_async, write_json_atomic_async
+from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 
 logger = get_logger("service.trading_council")
@@ -320,12 +322,17 @@ class TradingCouncilService:
 
         raw_data: List[Dict[str, Any]] = []
         try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                resp = await client.get("https://economic-calendar.tradingview.com/events", headers=headers, params=params)
-                if resp.status_code == 200:
-                    raw_data = resp.json().get("result", [])
-                else:
-                    logger.warning(f"TradingView economic calendar returned status {resp.status_code}")
+            client = get_http_client()
+            resp = await client.get(
+                "https://economic-calendar.tradingview.com/events",
+                headers=headers,
+                params=params,
+                timeout=8.0,
+            )
+            if resp.status_code == 200:
+                raw_data = resp.json().get("result", [])
+            else:
+                logger.warning(f"TradingView economic calendar returned status {resp.status_code}")
         except Exception as err:
             logger.warning(f"Failed to fetch live TradingView calendar: {err}")
 
@@ -406,9 +413,7 @@ class TradingCouncilService:
         self._last_calendar_fetch_time = time.time()
 
         try:
-            self.cache_dir.mkdir(parents=True, exist_ok=True)
-            with open(self.cache_file, "w", encoding="utf-8") as f:
-                json.dump(parsed_events, f, ensure_ascii=False, indent=2)
+            await write_json_atomic_async(self.cache_file, parsed_events)
         except Exception as de:
             logger.debug(f"Failed to write calendar disk cache: {de}")
 
@@ -421,9 +426,7 @@ class TradingCouncilService:
 
         return parsed_events
 
-    # =========================================================================
     # 1. Dual News Intelligence (AI Cache for Past, TradingView for Newest)
-    # =========================================================================
 
     async def get_or_scrape_tradingview_news(self, keyword: Optional[str] = None) -> List[TradingViewNewsItem]:
         """
@@ -571,9 +574,7 @@ class TradingCouncilService:
 
         # 4. Direct write-back to dynamic disk cache and Redis
         try:
-            self.cache_dir.mkdir(parents=True, exist_ok=True)
-            with open(self.cache_file, "w", encoding="utf-8") as f:
-                json.dump(self._cached_events, f, ensure_ascii=False, indent=2)
+            await write_json_atomic_async(self.cache_file, self._cached_events)
             logger.info(f"Directly synced {len(self._cached_events or [])} events to {self.cache_file}: updated {events_updated} events.")
         except Exception as write_err:
             logger.error(f"Failed to write-back synced calendar to disk: {write_err}")
@@ -597,9 +598,7 @@ class TradingCouncilService:
             timestamp=datetime.now(timezone.utc),
         )
 
-    # =========================================================================
     # 2. Economic Calendar Engine & Week Strip Navigator
-    # =========================================================================
 
     def _generate_week_strip(self, reference_date_str: str) -> List[DayEventCount]:
         """
@@ -814,14 +813,13 @@ class TradingCouncilService:
         upcoming.sort(key=lambda x: (x.get("date", ""), -x.get("impact", 1), x.get("time", "")))
         return upcoming[:limit]
 
-    # =========================================================================
     # 3. 15 Specialist Arguments & Consensus Stance Engine
-    # =========================================================================
 
     async def get_council_arguments(
         self,
         catalyst: str,
         event_date: Optional[str] = None,
+        router_mode: Optional[str] = None,
     ) -> CouncilArgumentsResponse:
         """
         Generates comprehensive independent argument cards for all 15 institutional desks
@@ -860,9 +858,9 @@ class TradingCouncilService:
 
         if cache_file.exists():
             try:
-                with open(cache_file, "r", encoding="utf-8") as f:
-                    cached_data = json.load(f)
-                return CouncilArgumentsResponse(**cached_data)
+                cached_data = await read_json_async(cache_file)
+                if isinstance(cached_data, dict):
+                    return CouncilArgumentsResponse(**cached_data)
             except Exception as e:
                 logger.debug(f"Failed to load cached council arguments: {e}")
 
@@ -882,6 +880,7 @@ class TradingCouncilService:
                         "content": (
                             "Anda adalah mesin penalaran AI Trading Council yang mengorkestrasi 15 meja analis institusional "
                             "untuk pasar makro global dan Spot Gold XAU.\n"
+                            "PERSONA MANDATE: Be strictly objective and not bias. Evaluate upside, downside, and neutral equilibrium proportionally from verified macro data and yields without default directional favoritism.\n"
                             "PRINSIP UTAMA: Wajib objektif, netral, dan tidak bias. Evaluasi fakta data apa adanya tanpa kecenderungan selalu bullish. "
                             "Berikan bias BEARISH atau NEUTRAL secara tegas bila data ekonomi memang menekan pasar atau berisiko tinggi.\n\n"
                             "Tugas Anda: Menganalisis berita hasil scraping terkini secara mendalam dan independen untuk masing-masing dari 15 meja analis berikut berdasarkan karakteristik "
@@ -930,7 +929,13 @@ class TradingCouncilService:
                 ]
 
                 ai_raw = await asyncio.wait_for(
-                    self.hermes_svc.invoke_agent(messages=prompt_messages, temperature=0.2, max_tokens=3200),
+                    self.hermes_svc.invoke_agent(
+                        messages=prompt_messages,
+                        temperature=0.2,
+                        max_tokens=3200,
+                        router_domain="xau",
+                        router_mode=router_mode,
+                    ),
                     timeout=14.0
                 )
                 match = re.search(r'\[\s*\{.*\}\s*\]', ai_raw, re.DOTALL)
@@ -965,18 +970,27 @@ class TradingCouncilService:
                         KeyMetricItem(label="Volatilitas Sentimen", value="Stabil", signal="NEUTRAL")
                     ]
             else:
-                bias = "BULLISH" if spec["id"] not in [2, 7, 12, 15] else ("BEARISH" if spec["id"] == 2 else "NEUTRAL")
-                base_conv = 88 if bias == "BULLISH" else (82 if bias == "BEARISH" else 78)
+                news_blob = " ".join([n.title.lower() for n in supporting_news] + [catalyst.lower()])
+                bearish_cues = sum(1 for k in ("hawkish", "hike", "surge", "hot", "higher for longer", "yield rise", "strong dollar") if k in news_blob)
+                bullish_cues = sum(1 for k in ("dovish", "cut", "cool", "recession", "stagflation", "war", "geopolitic", "central bank buy") if k in news_blob)
+                if bearish_cues > bullish_cues:
+                    bias = "BEARISH" if spec["id"] not in (3, 5, 14) else "NEUTRAL"
+                elif bullish_cues > bearish_cues:
+                    bias = "BULLISH" if spec["id"] != 14 else "NEUTRAL"
+                else:
+                    bias = "NEUTRAL"
+                base_conv = 78 if bias != "NEUTRAL" else 68
                 spec_methods = [c.get("method", "").lower() for c in spec.get("characteristics", [])]
-                news_blob = " ".join([n.title.lower() for n in supporting_news])
                 relevance_boost = sum(3 for m in spec_methods if any(word in news_blob for word in m.split() if len(word) > 3))
-                conviction = min(98, max(75, base_conv + relevance_boost))
-                pips = "+220 s/d +340 Pips" if bias == "BULLISH" else ("-120 s/d -200 Pips" if bias == "BEARISH" else "±90 s/d ±160 Pips")
-                arg_text = f"Analisis {spec['name']} terhadap {top_headline}: Mengkaji transmisi sentimen pasar dan likuiditas harga berbasis metode {spec['characteristics'][0]['method']}."
-                tactics = "Pantau konfirmasi pergerakan pada area likuiditas kunci sebelum eksekusi posisi."
+                conviction = min(92, max(62, base_conv + relevance_boost))
+                pips = "Skenario +0.6% s/d +1.2%" if bias == "BULLISH" else ("Skenario -0.6% s/d -1.2%" if bias == "BEARISH" else "Rentang Konsolidasi ±0.4%")
+                arg_text = (
+                    f"Analisis bersyarat {spec['name']} untuk {top_headline}: mengkaji respons imbal hasil riil dan posisi pasar menggunakan metode {spec['characteristics'][0]['method']}."
+                )
+                tactics = "Tunggu penutupan candle M15 pasca rilis dan pastikan syarat pembatalan (invalidation) tetap terjaga."
                 metrics = [
-                    KeyMetricItem(label=spec["characteristics"][0]["method"], value="Aktif", signal=bias),
-                    KeyMetricItem(label=spec["characteristics"][1]["method"], value="Stabil", signal="NEUTRAL")
+                    KeyMetricItem(label=spec["characteristics"][0]["method"], value="Terpantau", signal=bias),
+                    KeyMetricItem(label=spec["characteristics"][1]["method"], value="Menunggu Konfirmasi", signal="NEUTRAL")
                 ]
 
             if bias == "BULLISH":
@@ -1028,16 +1042,13 @@ class TradingCouncilService:
 
         # Write to cache for fast instant retrieval
         try:
-            with open(cache_file, "w", encoding="utf-8") as f:
-                f.write(response.model_dump_json(indent=2))
+            await write_json_atomic_async(cache_file, response.model_dump(mode="json"))
         except Exception as write_err:
             logger.debug(f"Failed to write council arguments cache: {write_err}")
 
         return response
 
-    # =========================================================================
     # 4. What-If Scenario Matrix (3-Tier Institutional Pips & SMC)
-    # =========================================================================
 
     def generate_what_if_matrix(self, request: WhatIfMatrixRequest) -> WhatIfMatrixResponse:
         """
@@ -1087,11 +1098,13 @@ class TradingCouncilService:
             timestamp=datetime.utcnow()
         )
 
-    # =========================================================================
     # 5. Hermes-Powered Council Debate & Grand Master Vance Ruling (:8642)
-    # =========================================================================
 
-    async def conduct_debate(self, request: CouncilDebateRequest) -> CouncilDebateResponse:
+    async def conduct_debate(
+        self,
+        request: CouncilDebateRequest,
+        router_mode: Optional[str] = None,
+    ) -> CouncilDebateResponse:
         """
         Executes full Council Deliberation and Supreme Dean Vance Ruling powered by
         Hermes Agent Gateway (:8642). Uses calibrated institutional simulation fallback
@@ -1105,6 +1118,7 @@ class TradingCouncilService:
         system_prompt = (
             "You are Grand Master Vance, a legendary 50-year veteran institutional macro trader (trading since the collapse of Bretton Woods in 1971), "
             "presiding over the 15 AI Specialist Trading Council for Spot Gold (XAU/USD) and World Commodities.\n"
+            "Persona Mandate: Be strictly objective and not bias — evaluate Bullish, Bearish, and Neutral catalysts proportionally based strictly on real yields, DXY momentum, and verified macro data without default bullish skew.\n"
             "Strict Institutional Rules:\n"
             "1. NEVER guess fixed nominal dollar prices (e.g. do not say '$2,450.50'). ALWAYS express forecast impact in INSTITUTIONAL PIPS RANGES (e.g. '+180 s/d +320 Pips Rally', '140 - 240 Pips Range').\n"
             "2. Always utilize Smart Money Concepts (SMC): Order Blocks, Fair Value Gaps (FVG), Judas Swing, Liquidity Sweeps, Discount/Premium Zones.\n"
@@ -1136,7 +1150,13 @@ class TradingCouncilService:
         try:
             # Send to Hermes Gateway (:8642)
             synthesis_markdown = await asyncio.wait_for(
-                self.hermes_svc.invoke_agent(messages=messages, temperature=0.25, max_tokens=2200),
+                self.hermes_svc.invoke_agent(
+                    messages=messages,
+                    temperature=0.25,
+                    max_tokens=2200,
+                    router_domain="xau",
+                    router_mode=router_mode,
+                ),
                 timeout=30.0
             )
             synthesis_markdown = HermesService._clean_institutional_markdown(synthesis_markdown)
@@ -1150,19 +1170,15 @@ class TradingCouncilService:
         if match_rec:
             verdict_headline = f"🎯 Rekomendasi : {match_rec.group(1).strip()}"
         else:
-            verdict_headline = "🎯 Rekomendasi : STRONG BUY AKUMULASI"
+            verdict_headline = "🎯 Rekomendasi : HOLD WATCH"
 
         # Determine clean verdict class
-        if "STRONG BUY" in verdict_headline.upper():
+        if "STRONG BUY" in verdict_headline.upper() or "BUY" in verdict_headline.upper():
             verdict = "BULLISH"
-        elif "BUY" in verdict_headline.upper():
-            verdict = "BULLISH"
-        elif "AVOID" in verdict_headline.upper():
-            verdict = "AVOID_VOLATILITY"
-        elif "HOLD" in verdict_headline.upper() or "WATCH" in verdict_headline.upper():
-            verdict = "NEUTRAL"
+        elif "STRONG SELL" in verdict_headline.upper() or "SELL" in verdict_headline.upper() or "AVOID" in verdict_headline.upper():
+            verdict = "BEARISH"
         else:
-            verdict = "BULLISH"
+            verdict = "NEUTRAL"
 
         pips_volatility = {
             "phase_1_knee_jerk": "±110 s/d ±180 Pips (0-15 Menit Awal)",
@@ -1202,37 +1218,47 @@ class TradingCouncilService:
         supporting_news: List[TradingViewNewsItem]
     ) -> str:
         """
-        Calibrated Institutional Simulation fallback providing rich institutional markdown
-        strictly adhering to the 15 Desks and Grand Master Vance standards.
+        Regime-aware deterministic debate fallback without unconditional bullish bias or AI slop.
         """
         cat = request.catalyst
-        news_block = ""
-        if supporting_news:
-            news_block = "\n".join([f"- **{n.title}** ({n.source})" for n in supporting_news[:3]])
-        else:
-            news_block = "- Sentimen makro stabil, likuiditas pasar terkonsentrasi pada sesi London dan New York."
+        yield_ctx = (request.yield_dxy or "").lower()
+        notes_ctx = (request.trader_notes or "").lower()
+        is_hawkish = any(k in yield_ctx or k in notes_ctx for k in ("rising", "hot", "hawkish", "naik", "tinggi", "strong dxy"))
+        is_dovish = any(k in yield_ctx or k in notes_ctx for k in ("falling", "cool", "dovish", "turun", "weak dxy"))
 
-        return (
-            f"### 🎯 Rekomendasi : STRONG BUY AKUMULASI\n\n"
-            f"#### 🏛️ Putusan Mahkamah Dewan 15 AI — Pimpinan Grand Master Vance (50-Yr Master Trader)\n"
-            f"Pasar menyambut rilis katalis **{cat}** di tengah kompresi imbal hasil obligasi sovereign. "
-            f"Berdasarkan tape reading 50 tahun sejak runtuhnya sistem Bretton Woods 1971, dinamika pergerakan tidak dinilai dari tebakan harga nominal dolar, "
-            f"melainkan dari **penyerapan likuiditas institusional dalam rentang PIPS** dan struktur **Smart Money Concepts (SMC)**.\n\n"
-            f"#### 📊 Volatilitas 2-Fase (Institutional Pips Impact):\n"
-            f"- **Fase 1 (Knee-Jerk 0-15 Menit):** Potensi *Judas Swing* sebesar **±110 s/d ±180 Pips** menyapu likuiditas ritel di kedua sisi.\n"
-            f"- **Fase 2 (Absorption & Real Flow 15m-4h):** Penyerapan aliran batangan fisik memicu ekspansi reli **+220 s/d +340 Pips** menuju Premium Pool.\n\n"
-            f"#### 🎯 Playbook Taktis Smart Money Concepts (SMC):\n"
-            f"1. **Liquidity Sweep:** Biarkan algoritma bank sentral menyapu Sell-side Liquidity di bawah Asian Session Low.\n"
-            f"2. **Mitigasi FVG:** Cari konfirmasi pembalikan di area Discount Fair Value Gap H1 yang belum terisi.\n"
-            f"3. **Order Block:** Konfirmasi Change of Character (CHoCH) di time frame M15 sebelum entri.\n\n"
-            f"#### 📰 Konteks Berita TradingView Terkini:\n"
-            f"{news_block}\n\n"
-            f"> *Peringatan Institusional Vance:* Jangan pernah mengejar lonjakan candle menit pertama. Likuiditas sejati masuk saat ritel panik melakukan stop out."
+        if is_hawkish and not is_dovish:
+            rec_line = "🎯 Rekomendasi : HOLD WATCH"
+            stance_note = "Kenaikan imbal hasil obligasi AS atau penguatan DXY menahan ruang beli agresif sampai muncul pelemahan yield."
+        elif is_dovish and not is_hawkish:
+            rec_line = "🎯 Rekomendasi : BUY"
+            stance_note = "Pelonggaran yield obligasi AS dan pelemahan Dolar mendukung akumulasi bertahap saat koreksi menguji support."
+        else:
+            rec_line = "🎯 Rekomendasi : HOLD WATCH"
+            stance_note = "Konteks yield dan DXY masih berimbang; tunggu konfirmasi penembusan struktur harga pasca rilis."
+
+        news_block = (
+            "\n".join([f"- **{n.title}** ({n.source})" for n in supporting_news[:3]])
+            if supporting_news
+            else "- Belum ada breaking news signifikan; likuiditas menanti pembukaan sesi London dan New York."
         )
 
-    # =========================================================================
+        return (
+            f"### {rec_line}\n\n"
+            f"#### Ringkasan Dewan Pakar 15 Meja - Katalis {cat}\n"
+            f"{stance_note} Penilaian tetap membandingkan rilis aktual terhadap periode sebelumnya (Previous), tren kuartal (1Q), dan tren tahunan (1Y).\n\n"
+            f"#### Skenario Volatilitas 2-Fase (Estimasi ATR):\n"
+            f"- **Fase 1 (0-15 Menit Awal):** Potensi pelebaran spread dan sapuan likuiditas dua arah sekitar ±0.4% s/d ±0.7% dari harga spot.\n"
+            f"- **Fase 2 (15m-4h Penyerapan):** Arah dominan baru terkonfirmasi bila US 10Y dan DXY searah dengan penutupan candle M15.\n\n"
+            f"#### Syarat Eksekusi & Pembatalan (Invalidation):\n"
+            f"1. Tunggu penutupan candle M15 pasca rilis agar terhindar dari spike pembukaan.\n"
+            f"2. Validasi apakah pergerakan US 10Y selaras dengan tren 1Q/1Y.\n"
+            f"3. Batalkan skenario jika harga menembus struktur swing berlawanan dengan volume tinggi.\n\n"
+            f"#### Konteks Berita Terkini:\n"
+            f"{news_block}\n\n"
+            f"> *Catatan Disiplin Vance:* Utamakan kejelasan risiko dan invalidasi ketimbang mengejar candle menit pertama."
+        )
+
     # 6. Multi-News Vault & Cascade Conflict Arbitration
-    # =========================================================================
 
     def analyze_vault_single(self, request: SingleNewsVaultRequest) -> SingleNewsVaultResponse:
         """Evaluates a single economic release in isolation within the Multi-News Vault."""
@@ -1257,7 +1283,11 @@ class TradingCouncilService:
             preliminary_summary=f"Analisis parsial {tier} untuk {news_name}: Bias {bias} dengan dampak pips awal {pips_bias}."
         )
 
-    async def arbitrate_cascade(self, request: CascadeDebateRequest) -> CascadeDebateResponse:
+    async def arbitrate_cascade(
+        self,
+        request: CascadeDebateRequest,
+        router_mode: Optional[str] = None,
+    ) -> CascadeDebateResponse:
         """
         Arbitrates simultaneous multi-news conflicting releases using Grand Master Vance
         macro hierarchy via Hermes Agent Gateway (:8642).
@@ -1289,6 +1319,7 @@ class TradingCouncilService:
         # Attempt Hermes arbitration
         system_prompt = (
             "You are Grand Master Vance presiding over multi-news conflicting economic releases for Spot Gold.\n"
+            "Persona Mandate: Be strictly objective and not bias; judge net directional pressure proportionally without default bullish bias.\n"
             "Apply the Macro Hierarchy Rule: Inflation & Fed Policy > Labor Market > Consumer Demand > Secondary Sentiment.\n"
             "Provide the net pips bias and tactical action in Bahasa Indonesia."
         )
@@ -1310,7 +1341,13 @@ class TradingCouncilService:
 
         try:
             supreme_arbitration = await asyncio.wait_for(
-                self.hermes_svc.invoke_agent(messages=messages, temperature=0.2, max_tokens=1500),
+                self.hermes_svc.invoke_agent(
+                    messages=messages,
+                    temperature=0.2,
+                    max_tokens=1500,
+                    router_domain="xau",
+                    router_mode=router_mode,
+                ),
                 timeout=25.0
             )
             supreme_arbitration = HermesService._clean_institutional_markdown(supreme_arbitration)
@@ -1334,9 +1371,7 @@ class TradingCouncilService:
             timestamp=datetime.utcnow()
         )
 
-    # =========================================================================
     # 7. 15 Specialist Trading Council for Crypto & Digital Assets
-    # =========================================================================
 
     def get_crypto_council_arguments(
         self,

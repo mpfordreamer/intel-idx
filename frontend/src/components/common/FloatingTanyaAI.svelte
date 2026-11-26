@@ -12,7 +12,6 @@
     ChatCircleDots,
     X,
     PaperPlaneRight,
-    Sparkle,
     Robot,
   } from 'phosphor-svelte';
 
@@ -57,34 +56,21 @@
       <!-- Chat Dialog Header -->
       <div class="px-4 py-3 bg-[#0F172A] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
         <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-[#E1242E] to-[#B91C1C] flex items-center justify-center text-white shadow-[0_0_12px_rgba(225,36,46,0.4)]">
+          <div class="w-8 h-8 rounded-lg bg-[#E1242E] flex items-center justify-center text-white">
             <Robot size={18} weight="fill" />
           </div>
           <div>
             <div class="flex items-center gap-1.5">
               <span class="font-outfit font-bold text-sm text-white">{$t("floating.tanyaAi")}</span>
-              <span class="relative flex h-2 w-2" title={$t("floating.onlineStatus")}>
-                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-              </span>
+              <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" title={$t("floating.onlineStatus")}></span>
             </div>
             <p class="text-[10px] text-slate-400 leading-none mt-0.5">
-              {$language === 'en' ? "Autonomous Market Intelligence" : "Didukung AI Autonomous Mode"}
+              {$language === 'en' ? "Market Intelligence Assistant" : "Asisten Intelijen Pasar"}
             </p>
           </div>
         </div>
 
         <div class="flex items-center gap-2">
-          <!-- Autonomous AI Engine Badge (Replaces manual persona select) -->
-          <div
-            class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E1242E]/10 border border-[#E1242E]/25 text-[#E1242E] text-[10px] font-semibold"
-            title="AI Autonomous Mode Active"
-          >
-            <Sparkle size={12} weight="fill" />
-            <span class="hidden sm:inline">AI Autonomous Mode</span>
-            <span class="sm:hidden">AI</span>
-          </div>
-
           <!-- Close Modal Button -->
           <button
             type="button"
@@ -114,13 +100,13 @@
             </div>
           {:else}
             <div class="flex items-start gap-2 ai-bubble-animate">
-              <div class="w-6 h-6 rounded-md bg-slate-800 border border-slate-700/80 text-[#E1242E] flex items-center justify-center shrink-0 mt-0.5 shadow-[0_0_8px_rgba(225,36,46,0.15)]">
-                <Sparkle size={12} weight="fill" />
+              <div class="w-6 h-6 rounded-md bg-slate-800 border border-slate-700/80 text-[#E1242E] flex items-center justify-center shrink-0 mt-0.5">
+                <Robot size={12} weight="fill" aria-hidden="true" />
               </div>
-              <div class="max-w-[85%] bg-slate-900/90 border border-slate-700/70 text-slate-200 px-3.5 py-2.5 rounded-2xl rounded-tl-sm shadow-[0_4px_20px_rgba(0,0,0,0.35),0_0_12px_rgba(225,36,46,0.12)] hover:border-slate-600/80 transition-all duration-300">
+              <div class="max-w-[85%] bg-slate-900/90 border border-slate-700/70 text-slate-200 px-3.5 py-2.5 rounded-2xl rounded-tl-sm hover:border-slate-600/80 transition-colors">
                 {#if msg.personaName}
                   <div class="text-[10px] font-bold text-amber-400 mb-1 flex items-center gap-1">
-                    <span>✦ {msg.personaName && !msg.personaName.toLowerCase().includes('hermes') && msg.personaName !== 'AUTO_HERMES' ? msg.personaName : 'AI Analyst'}</span>
+                    <span>{msg.personaName && !msg.personaName.toLowerCase().includes('hermes') && msg.personaName !== 'AUTO_HERMES' ? msg.personaName : ($language === 'en' ? 'AI Analyst' : 'Analis AI')}</span>
                   </div>
                 {/if}
                 {#if msg.thinking}
@@ -131,10 +117,10 @@
                       class="flex items-center justify-between w-full text-slate-400 hover:text-slate-200 cursor-pointer font-medium"
                     >
                       <span class="flex items-center gap-1.5">
-                        <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+                        <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
                         <span>{$language === 'en' ? "Market Analysis Reasoning" : "Proses Berpikir Analisis Pasar"}</span>
                       </span>
-                      <span class="text-[10px] text-slate-500">{openThinkingIds[msg.id] ? ($language === 'en' ? "Hide" : "Tutup") : ($language === 'en' ? "View" : "Lihat")}</span>
+                      <span class="text-[10px] text-slate-400">{openThinkingIds[msg.id] ? ($language === 'en' ? "Hide" : "Tutup") : ($language === 'en' ? "View" : "Lihat")}</span>
                     </button>
                     {#if openThinkingIds[msg.id]}
                       <div class="mt-2 pt-2 border-t border-slate-800/80 text-slate-400 font-mono text-[10px] whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
@@ -144,7 +130,7 @@
                   </div>
                 {/if}
                 <div class="whitespace-pre-wrap font-sans text-xs sm:text-sm leading-relaxed text-slate-200">{msg.text.replace(/\*\*/g, '')}</div>
-                <div class="text-[9px] text-slate-500 mt-1 font-mono">
+                <div class="text-[9px] text-slate-400 mt-1 font-mono">
                   {msg.timestamp}
                 </div>
               </div>
@@ -154,11 +140,11 @@
 
         {#if $isChatLoading}
           <div class="flex items-start gap-2">
-            <div class="w-6 h-6 rounded-md bg-slate-800 border border-slate-700 text-[#E1242E] flex items-center justify-center shrink-0 animate-pulse">
-              <Sparkle size={12} weight="fill" />
+            <div class="w-6 h-6 rounded-md bg-slate-800 border border-slate-700 text-[#E1242E] flex items-center justify-center shrink-0">
+              <Robot size={12} weight="fill" aria-hidden="true" />
             </div>
             <div class="bg-slate-900/90 border border-slate-800 text-slate-400 px-3.5 py-2 rounded-2xl rounded-tl-sm flex items-center gap-2">
-              <span class="w-1.5 h-1.5 rounded-full bg-[#E1242E] animate-ping"></span>
+              <span class="w-1.5 h-1.5 rounded-full bg-[#E1242E]"></span>
               <span class="text-[11px]">{$language === 'en' ? "Analyzing market dynamics in depth..." : "Menganalisis pasar secara mendalam..."}</span>
             </div>
           </div>
@@ -173,21 +159,21 @@
             on:click={() => { $inputChatText = $language === 'en' ? 'How is BBCA economic moat and valuation?' : 'Bagaimana moat dan valuasi saham BBCA?'; }}
             class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
           >
-            📊 BBCA
+            BBCA Moat
           </button>
           <button
             type="button"
             on:click={() => { $inputChatText = $language === 'en' ? 'What is the macro outlook for Spot Gold XAU/USD?' : 'Bagaimana prospek makro emas spot XAU/USD?'; }}
             class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
           >
-            🥇 Gold XAU
+            Gold XAU
           </button>
           <button
             type="button"
             on:click={() => { $inputChatText = $language === 'en' ? 'Analyze NVDA forward PE and PEG ratio' : 'Analisis rasio forward PE dan PEG NVDA'; }}
             class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
           >
-            🚀 NVDA PEG
+            NVDA PEG
           </button>
         </div>
       {/if}
@@ -201,7 +187,8 @@
           type="text"
           bind:value={$inputChatText}
           placeholder={$t("chat.input.placeholder")}
-          class="flex-1 bg-slate-900 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:border-[#E1242E] transition-colors"
+          aria-label={$t("chat.input.placeholder")}
+          class="flex-1 bg-slate-900 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E1242E] transition-colors"
           disabled={$isChatLoading}
         />
         <button
@@ -224,7 +211,6 @@
         class="absolute bottom-full right-0 mb-3 px-3.5 py-1.5 rounded-lg bg-slate-900/95 border border-slate-700/80 shadow-2xl text-xs text-slate-200 whitespace-nowrap opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 pointer-events-none"
       >
         <div class="flex items-center gap-1.5 font-medium">
-          <span class="text-[#E1242E]">✦</span>
           <span>{$t("floating.tooltip")}</span>
         </div>
         <div class="absolute top-full right-5 -mt-1 border-4 border-transparent border-t-slate-900/95"></div>
@@ -235,13 +221,9 @@
       type="button"
       on:click|stopPropagation={toggleChat}
       aria-label={$t("floating.tanyaAi")}
-      class="relative flex items-center justify-center w-12 h-12 md:w-14 md:h-14 rounded-full bg-slate-900/90 backdrop-blur-md border border-[#E1242E]/50 text-white shadow-2xl shadow-[#E1242E]/30 hover:shadow-[#E1242E]/60 hover:border-[#E1242E] hover:scale-105 active:scale-95 transition-all duration-300 cursor-pointer"
+      class="relative flex items-center justify-center w-12 h-12 md:w-14 md:h-14 rounded-full bg-slate-900 border border-[#E1242E]/50 text-white shadow-xl hover:border-[#E1242E] hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer"
     >
-      <!-- Pulsing Active Status Indicator in Top-Right Corner -->
-      <span class="absolute -top-0.5 -right-0.5 flex h-3 w-3">
-        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-        <span class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 border-2 border-slate-950"></span>
-      </span>
+      <span class="absolute -top-0.5 -right-0.5 inline-flex rounded-full h-3 w-3 bg-emerald-500 border-2 border-slate-950"></span>
 
       <!-- AI Chat Icon Only (Toggles between Chat Icon and Close X) -->
       {#if isChatOpen}

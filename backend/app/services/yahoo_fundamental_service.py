@@ -15,6 +15,7 @@ import httpx
 
 from app.utils.db_session import async_session_factory
 from app.repositories.realtime_quote_repository import RealtimeQuoteRepository
+from app.utils.http_client import get_http_client
 from app.utils.yahoo_rate_limiter import YahooRateLimiterAndCache, TTL_FUNDAMENTAL
 from app.utils.logger import get_logger
 
@@ -48,10 +49,12 @@ class YahooFundamentalService:
             if self._cached_crumb:
                 return self._cached_crumb
             try:
-                # Step 1: Initialize cookies via redirect
-                await client.get("https://fc.yahoo.com")
-                # Step 2: Extract crumb token
-                crumb_resp = await client.get("https://query2.finance.yahoo.com/v1/test/getcrumb")
+                await client.get("https://fc.yahoo.com", headers=self.headers, timeout=10.0)
+                crumb_resp = await client.get(
+                    "https://query2.finance.yahoo.com/v1/test/getcrumb",
+                    headers=self.headers,
+                    timeout=10.0,
+                )
                 if crumb_resp.status_code == 200:
                     crumb_token = crumb_resp.text.strip()
                     if crumb_token and "<html" not in crumb_token.lower() and "error" not in crumb_token.lower():
@@ -167,7 +170,9 @@ class YahooFundamentalService:
                     if crumb:
                         params["crumb"] = crumb
 
-                    resp = await client.get(url, params=params)
+                    resp = await client.get(
+                        url, params=params, headers=self.headers, timeout=10.0
+                    )
                     if resp.status_code == 200:
                         YahooRateLimiterAndCache.record_success()
                         payload = resp.json()
@@ -313,40 +318,40 @@ class YahooFundamentalService:
             if not target_stocks:
                 return 0
 
-            async with httpx.AsyncClient(headers=self.headers, timeout=10.0, follow_redirects=True) as client:
-                for chunk_idx in range(0, len(target_stocks), 15):
-                    chunk = target_stocks[chunk_idx : chunk_idx + 15]
-                    tasks = [self.fetch_stock_fundamentals(client, s.ticker, s.market) for s in chunk]
-                    results = await asyncio.gather(*tasks, return_exceptions=True)
+            client = get_http_client()
+            for chunk_idx in range(0, len(target_stocks), 15):
+                chunk = target_stocks[chunk_idx : chunk_idx + 15]
+                tasks = [self.fetch_stock_fundamentals(client, s.ticker, s.market) for s in chunk]
+                results = await asyncio.gather(*tasks, return_exceptions=True)
 
-                    for stock_obj, res in zip(chunk, results):
-                        if isinstance(res, dict) and res:
-                            if res.get("pe_ratio") is not None:
-                                stock_obj.pe_ratio = res["pe_ratio"]
-                            if res.get("forward_pe") is not None:
-                                stock_obj.forward_pe = res["forward_pe"]
-                            if res.get("peg_ratio") is not None:
-                                stock_obj.peg_ratio = res["peg_ratio"]
-                            if res.get("pbv_ratio") is not None:
-                                stock_obj.pbv_ratio = res["pbv_ratio"]
-                            if res.get("roe_pct") is not None:
-                                stock_obj.roe_pct = res["roe_pct"]
-                            if res.get("der_ratio") is not None:
-                                stock_obj.der_ratio = res["der_ratio"]
-                            if res.get("net_margin_pct") is not None:
-                                stock_obj.net_margin_pct = res["net_margin_pct"]
-                            if res.get("dividend_yield_pct") is not None:
-                                stock_obj.dividend_yield_pct = res["dividend_yield_pct"]
-                            if res.get("market_cap"):
-                                stock_obj.market_cap = res["market_cap"]
+                for stock_obj, res in zip(chunk, results):
+                    if isinstance(res, dict) and res:
+                        if res.get("pe_ratio") is not None:
+                            stock_obj.pe_ratio = res["pe_ratio"]
+                        if res.get("forward_pe") is not None:
+                            stock_obj.forward_pe = res["forward_pe"]
+                        if res.get("peg_ratio") is not None:
+                            stock_obj.peg_ratio = res["peg_ratio"]
+                        if res.get("pbv_ratio") is not None:
+                            stock_obj.pbv_ratio = res["pbv_ratio"]
+                        if res.get("roe_pct") is not None:
+                            stock_obj.roe_pct = res["roe_pct"]
+                        if res.get("der_ratio") is not None:
+                            stock_obj.der_ratio = res["der_ratio"]
+                        if res.get("net_margin_pct") is not None:
+                            stock_obj.net_margin_pct = res["net_margin_pct"]
+                        if res.get("dividend_yield_pct") is not None:
+                            stock_obj.dividend_yield_pct = res["dividend_yield_pct"]
+                        if res.get("market_cap"):
+                            stock_obj.market_cap = res["market_cap"]
 
-                            stock_obj.updated_at = datetime.now(timezone.utc)
-                            updated_count += 1
-                            self.save_to_disk_cache(stock_obj.ticker, stock_obj.market, res)
+                        stock_obj.updated_at = datetime.now(timezone.utc)
+                        updated_count += 1
+                        self.save_to_disk_cache(stock_obj.ticker, stock_obj.market, res)
 
-                    await session.commit()
-                    # Human pacing pause between batches (~2.0s with natural jitter) to mimic human browsing
-                    await asyncio.sleep(random.uniform(1.8, 2.3))
+                await session.commit()
+                # Human pacing pause between batches (~2.0s with natural jitter) to mimic human browsing
+                await asyncio.sleep(random.uniform(1.8, 2.3))
 
         # Synchronize XAU and BTC Macro Fundamentals to L2 PostgreSQL & L3 Dedicated Disk Cache
         try:
@@ -366,20 +371,20 @@ class YahooFundamentalService:
         Verification helper to sync a sample list of stocks on-demand.
         """
         results_map = {}
-        async with httpx.AsyncClient(headers=self.headers, timeout=10.0, follow_redirects=True) as client:
-            async with async_session_factory() as session:
-                repo = RealtimeQuoteRepository(session)
-                for ticker in tickers:
-                    existing = await repo.get_by_ticker(ticker)
-                    market = existing.market if existing else ("IDX" if len(ticker) == 4 and ticker.isalpha() else "US")
-                    fund = await self.fetch_stock_fundamentals(client, ticker, market)
-                    if fund and existing:
-                        for k, v in fund.items():
-                            if k not in {"ticker", "market"} and v is not None and hasattr(existing, k):
-                                setattr(existing, k, v)
-                        existing.updated_at = datetime.now(timezone.utc)
-                        self.save_to_disk_cache(ticker, market, fund)
-                    results_map[ticker] = fund
-                await session.commit()
+        client = get_http_client()
+        async with async_session_factory() as session:
+            repo = RealtimeQuoteRepository(session)
+            for ticker in tickers:
+                existing = await repo.get_by_ticker(ticker)
+                market = existing.market if existing else ("IDX" if len(ticker) == 4 and ticker.isalpha() else "US")
+                fund = await self.fetch_stock_fundamentals(client, ticker, market)
+                if fund and existing:
+                    for k, v in fund.items():
+                        if k not in {"ticker", "market"} and v is not None and hasattr(existing, k):
+                            setattr(existing, k, v)
+                    existing.updated_at = datetime.now(timezone.utc)
+                    self.save_to_disk_cache(ticker, market, fund)
+                results_map[ticker] = fund
+            await session.commit()
         return results_map
 

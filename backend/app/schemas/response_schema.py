@@ -36,3 +36,10 @@ class ErrorResponse(BaseModel):
         default=None,
         description="Optional list of validation error details",
     )
+
+
+COMMON_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
+    400: {"model": ErrorResponse, "description": "Bad Request or invalid parameter state"},
+    422: {"model": ErrorResponse, "description": "Validation Error in query, path, or JSON body"},
+    500: {"model": ErrorResponse, "description": "Internal Server Error during upstream fetch or processing"},
+}

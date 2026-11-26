@@ -15,7 +15,11 @@ router = APIRouter(prefix="/api/v1", tags=["Monitoring & Scraping"])
 scraper_coordinator = ScraperCoordinatorService()
 
 
-@router.post("/monitor", status_code=status.HTTP_200_OK)
+@router.post(
+    "/monitor",
+    summary="Trigger manual scraper and AI pipeline cycle",
+    status_code=status.HTTP_200_OK,
+)
 async def trigger_monitor_cycle(
     x_api_key: str | None = Header(default=None, alias="X-Api-Key"),
 ):
@@ -57,7 +61,11 @@ async def trigger_monitor_cycle(
         )
 
 
-@router.get("/events", status_code=status.HTTP_200_OK)
+@router.get(
+    "/events",
+    summary="Get latest analyzed corporate action events",
+    status_code=status.HTTP_200_OK,
+)
 async def get_recent_events(
     db: AsyncSession = Depends(get_db_session)
 ):
@@ -111,7 +119,11 @@ async def get_recent_events(
         )
 
 
-@router.get("/monitor/circuit-breakers", status_code=status.HTTP_200_OK)
+@router.get(
+    "/monitor/circuit-breakers",
+    summary="Get scraper and LLM circuit breaker states",
+    status_code=status.HTTP_200_OK,
+)
 async def get_circuit_breaker_statuses():
     """
     Returns real-time distributed circuit breaker states across all scrapers and AI inferencing clients.
@@ -130,7 +142,11 @@ async def get_circuit_breaker_statuses():
     )
 
 
-@router.get("/monitor/dlq", status_code=status.HTTP_200_OK)
+@router.get(
+    "/monitor/dlq",
+    summary="Get Redis Stream queue and DLQ statistics",
+    status_code=status.HTTP_200_OK,
+)
 async def get_dead_letter_queue_status():
     """
     Returns Redis Stream ingestion queue metrics and Dead Letter Queue (DLQ) backlog.
@@ -144,7 +160,11 @@ async def get_dead_letter_queue_status():
     )
 
 
-@router.get("/monitor/daily-quotas", status_code=status.HTTP_200_OK)
+@router.get(
+    "/monitor/daily-quotas",
+    summary="Get daily alert rate-limit quotas",
+    status_code=status.HTTP_200_OK,
+)
 async def get_daily_hold_watch_quota_status():
     """
     Returns current daily HOLD_WATCH and AVOID alert quotas and usage for US and IDX markets in WITA.
@@ -158,7 +178,11 @@ async def get_daily_hold_watch_quota_status():
     )
 
 
-@router.get("/monitor/llm-health", status_code=status.HTTP_200_OK)
+@router.get(
+    "/monitor/llm-health",
+    summary="Check multi-tier LLM provider health and latency",
+    status_code=status.HTTP_200_OK,
+)
 async def get_multi_tier_llm_health():
     """
     Returns real-time health and latency metrics for all 3 LLM tiers:
@@ -173,8 +197,16 @@ async def get_multi_tier_llm_health():
     )
 
 
-@router.get("/monitor/system-audit", status_code=status.HTTP_200_OK)
-@router.get("/monitor/hermes-system-audit", status_code=status.HTTP_200_OK)
+@router.get(
+    "/monitor/system-audit",
+    summary="Execute system reliability audit",
+    status_code=status.HTTP_200_OK,
+)
+@router.get(
+    "/monitor/hermes-system-audit",
+    include_in_schema=False,
+    status_code=status.HTTP_200_OK,
+)
 async def get_system_audit(
     engine: str | None = Query(
         default=None,

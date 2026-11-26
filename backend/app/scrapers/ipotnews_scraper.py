@@ -6,6 +6,7 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 from app.schemas.event_schema import ScrapedRawDocument
 from app.scrapers.base_scraper import BaseScraper
 from app.services.sector_mapping import extract_idx_ticker_from_text
+from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 
 logger = get_logger("scraper.ipotnews")
@@ -27,13 +28,13 @@ class IPOTNewsScraper(BaseScraper):
         reraise=True,
     )
     async def _fetch_html(self) -> str:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-            headers = {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-            }
-            response = await client.get(self.TARGET_URL, headers=headers)
-            response.raise_for_status()
-            return response.text
+        client = get_http_client()
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        }
+        response = await client.get(self.TARGET_URL, headers=headers, timeout=15.0)
+        response.raise_for_status()
+        return response.text
 
     def _extract_ticker(self, text: str) -> str:
         return extract_idx_ticker_from_text(title=text)

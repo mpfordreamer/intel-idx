@@ -4,6 +4,7 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 from app.config import get_settings
 from app.schemas.waha_schema import WAHASendTextRequest
 from app.utils.errors import is_token_or_quota_error
+from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 
 logger = get_logger("services.waha")
@@ -30,13 +31,13 @@ class WAHAClient:
             candidates.append("http://localhost:3002")
         elif "localhost" in self.api_url:
             candidates.append("http://waha:3000")
+        client = get_http_client()
         for u in candidates:
             try:
-                async with httpx.AsyncClient(timeout=1.5) as client:
-                    r = await client.get(f"{u}/api/sessions", headers={"X-Api-Key": settings.WAHA_API_KEY})
-                    if r.status_code in (200, 401, 403):
-                        self._active_url = u
-                        return u
+                r = await client.get(f"{u}/api/sessions", headers={"X-Api-Key": settings.WAHA_API_KEY}, timeout=1.5)
+                if r.status_code in (200, 401, 403):
+                    self._active_url = u
+                    return u
             except Exception:
                 continue
         self._active_url = candidates[0]
@@ -118,26 +119,27 @@ class WAHAClient:
         )
         base_url = await self._resolve_api_url()
         try:
-            async with httpx.AsyncClient(timeout=4.0) as client:
-                resp = await client.post(
-                    f"{base_url}/api/sendText",
-                    json=payload.model_dump(),
-                    headers={"X-Api-Key": settings.WAHA_API_KEY}
-                )
-                if resp.status_code in {200, 201}:
-                    logger.info("Message sent via WAHA successfully", chat_id=chat_id)
-                    try:
-                        from app.utils.activity_logger import log_activity
-                        log_activity(
-                            label="[CONNECT_PLATFORM]",
-                            summary=f"WhatsApp message dispatched successfully",
-                            details={"chat_id": chat_id[:16], "bytes": len(text), "platform": "WAHA"},
-                        )
-                    except Exception:
-                        pass
-                    return True
-                logger.error("WAHA sendText failed", status_code=resp.status_code, text=resp.text)
-                return False
+            client = get_http_client()
+            resp = await client.post(
+                f"{base_url}/api/sendText",
+                json=payload.model_dump(),
+                headers={"X-Api-Key": settings.WAHA_API_KEY},
+                timeout=4.0,
+            )
+            if resp.status_code in {200, 201}:
+                logger.info("Message sent via WAHA successfully", chat_id=chat_id)
+                try:
+                    from app.utils.activity_logger import log_activity
+                    log_activity(
+                        label="[CONNECT_PLATFORM]",
+                        summary=f"WhatsApp message dispatched successfully",
+                        details={"chat_id": chat_id[:16], "bytes": len(text), "platform": "WAHA"},
+                    )
+                except Exception:
+                    pass
+                return True
+            logger.error("WAHA sendText failed", status_code=resp.status_code, text=resp.text)
+            return False
         except httpx.TimeoutException:
             logger.warning(
                 f"WAHA sendText timed out after 4.0s for session '{active_session}'. "
@@ -158,39 +160,39 @@ class WAHAClient:
         url = f"{base_url}/api/sessions/{active_session}"
         headers = {"X-Api-Key": settings.WAHA_API_KEY}
         try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                resp = await client.get(url, headers=headers)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    status_val = data.get("status", "UNKNOWN")
-                    try:
-                        from app.utils.activity_logger import log_activity
-                        log_activity(
-                            label="[CONNECT_PLATFORM]",
-                            summary=f"WAHA WhatsApp session status verified",
-                            details={"session": active_session, "state": status_val},
-                        )
-                    except Exception:
-                        pass
-                    return {
-                        "status": "success",
-                        "session_id": active_session,
-                        "state": status_val,
-                        "me": data.get("me"),
-                    }
-                elif resp.status_code == 404:
-                    return {
-                        "status": "not_found",
-                        "session_id": active_session,
-                        "state": "NOT_FOUND",
-                        "detail": f"Session '{active_session}' not found in WAHA",
-                    }
+            client = get_http_client()
+            resp = await client.get(url, headers=headers, timeout=5.0)
+            if resp.status_code == 200:
+                data = resp.json()
+                status_val = data.get("status", "UNKNOWN")
+                try:
+                    from app.utils.activity_logger import log_activity
+                    log_activity(
+                        label="[CONNECT_PLATFORM]",
+                        summary=f"WAHA WhatsApp session status verified",
+                        details={"session": active_session, "state": status_val},
+                    )
+                except Exception:
+                    pass
                 return {
-                    "status": "warning",
+                    "status": "success",
                     "session_id": active_session,
-                    "state": "UNKNOWN",
-                    "detail": f"WAHA response code {resp.status_code}",
+                    "state": status_val,
+                    "me": data.get("me"),
                 }
+            elif resp.status_code == 404:
+                return {
+                    "status": "not_found",
+                    "session_id": active_session,
+                    "state": "NOT_FOUND",
+                    "detail": f"Session '{active_session}' not found in WAHA",
+                }
+            return {
+                "status": "warning",
+                "session_id": active_session,
+                "state": "UNKNOWN",
+                "detail": f"WAHA response code {resp.status_code}",
+            }
         except Exception as e:
             logger.debug(f"WAHA get_session_status error for {active_session}: {e}")
             return {
@@ -217,42 +219,39 @@ class WAHAClient:
         base_url = await self._resolve_api_url()
         headers = {"X-Api-Key": settings.WAHA_API_KEY}
         try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                # 1. Try starting existing session
-                start_url = f"{base_url}/api/sessions/{active_session}/start"
-                resp = await client.post(start_url, headers=headers)
-                if resp.status_code in (200, 201):
-                    data = resp.json() if resp.text else {}
-                    logger.info(f"WAHA session '{active_session}' started successfully.")
+            client = get_http_client()
+            start_url = f"{base_url}/api/sessions/{active_session}/start"
+            resp = await client.post(start_url, headers=headers, timeout=8.0)
+            if resp.status_code in (200, 201):
+                data = resp.json() if resp.text else {}
+                logger.info(f"WAHA session '{active_session}' started successfully.")
+                return {"success": True, "session_id": active_session, "state": data.get("status", "STARTING")}
+
+            if resp.status_code == 404:
+                logger.info(f"Session '{active_session}' not found in WAHA. Creating and starting session...")
+                create_url = f"{base_url}/api/sessions"
+                create_resp = await client.post(
+                    create_url,
+                    headers=headers,
+                    json={"name": active_session, "start": True},
+                    timeout=8.0,
+                )
+                if create_resp.status_code in (200, 201):
+                    data = create_resp.json() if create_resp.text else {}
+                    logger.info(f"WAHA session '{active_session}' created and started successfully.")
                     return {"success": True, "session_id": active_session, "state": data.get("status", "STARTING")}
-
-                # 2. If 404 Not Found, auto-create session with start=True
-                if resp.status_code == 404:
-                    logger.info(f"Session '{active_session}' not found in WAHA. Creating and starting session...")
-                    create_url = f"{base_url}/api/sessions"
-                    create_resp = await client.post(
-                        create_url,
-                        headers=headers,
-                        json={"name": active_session, "start": True},
-                    )
-                    if create_resp.status_code in (200, 201):
-                        data = create_resp.json() if create_resp.text else {}
-                        logger.info(f"WAHA session '{active_session}' created and started successfully.")
-                        return {"success": True, "session_id": active_session, "state": data.get("status", "STARTING")}
-                    logger.warning(f"Failed to create WAHA session '{active_session}': {create_resp.status_code} {create_resp.text}")
-                    return {"success": False, "session_id": active_session, "state": "FAILED"}
-
-                # 3. If session is already running or started
-                if resp.status_code in (400, 409) and "already" in resp.text.lower():
-                    # If already running but in FAILED state, restart it
-                    check_again = await self.get_session_status(active_session)
-                    if check_again.get("state") == "FAILED":
-                        return await self.restart_session(active_session)
-                    logger.info(f"WAHA session '{active_session}' is already started.")
-                    return {"success": True, "session_id": active_session, "state": check_again.get("state", "WORKING")}
-
-                logger.warning(f"WAHA start_session returned status {resp.status_code}: {resp.text}")
+                logger.warning(f"Failed to create WAHA session '{active_session}': {create_resp.status_code} {create_resp.text}")
                 return {"success": False, "session_id": active_session, "state": "FAILED"}
+
+            if resp.status_code in (400, 409) and "already" in resp.text.lower():
+                check_again = await self.get_session_status(active_session)
+                if check_again.get("state") == "FAILED":
+                    return await self.restart_session(active_session)
+                logger.info(f"WAHA session '{active_session}' is already started.")
+                return {"success": True, "session_id": active_session, "state": check_again.get("state", "WORKING")}
+
+            logger.warning(f"WAHA start_session returned status {resp.status_code}: {resp.text}")
+            return {"success": False, "session_id": active_session, "state": "FAILED"}
         except Exception as e:
             logger.debug(f"WAHA start_session error for {active_session}: {e}")
             return {"success": False, "session_id": active_session, "state": "OFFLINE"}
@@ -266,13 +265,13 @@ class WAHAClient:
         url = f"{base_url}/api/sessions/{active_session}/restart"
         headers = {"X-Api-Key": settings.WAHA_API_KEY}
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.post(url, headers=headers)
-                if resp.status_code in (200, 201):
-                    data = resp.json() if resp.text else {}
-                    logger.info(f"WAHA session '{active_session}' restarted successfully.")
-                    return {"success": True, "session_id": active_session, "state": data.get("status", "STARTING")}
-                return {"success": False, "session_id": active_session, "state": "FAILED"}
+            client = get_http_client()
+            resp = await client.post(url, headers=headers, timeout=10.0)
+            if resp.status_code in (200, 201):
+                data = resp.json() if resp.text else {}
+                logger.info(f"WAHA session '{active_session}' restarted successfully.")
+                return {"success": True, "session_id": active_session, "state": data.get("status", "STARTING")}
+            return {"success": False, "session_id": active_session, "state": "FAILED"}
         except Exception as e:
             logger.debug(f"WAHA restart_session error for {active_session}: {e}")
             return {"success": False, "session_id": active_session, "state": "OFFLINE"}
@@ -286,9 +285,9 @@ class WAHAClient:
         url = f"{base_url}/api/sessions/{active_session}/stop"
         headers = {"X-Api-Key": settings.WAHA_API_KEY}
         try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                resp = await client.post(url, headers=headers)
-                return {"success": resp.status_code in (200, 201), "session_id": active_session}
+            client = get_http_client()
+            resp = await client.post(url, headers=headers, timeout=8.0)
+            return {"success": resp.status_code in (200, 201), "session_id": active_session}
         except Exception as e:
             logger.debug(f"WAHA stop_session error for {active_session}: {e}")
             return {"success": False, "session_id": active_session}
@@ -303,60 +302,55 @@ class WAHAClient:
         base_url = await self._resolve_api_url()
         headers = {"X-Api-Key": settings.WAHA_API_KEY}
         try:
-            async with httpx.AsyncClient(timeout=6.0) as client:
-                # 1. Check session status
-                status_res = await self.get_session_status(active_session)
-                current_state = status_res.get("state")
-                if current_state == "WORKING":
-                    return {
-                        "status": "success",
-                        "session_id": active_session,
-                        "connected": True,
-                        "state": "WORKING",
-                        "qr_image_url": None,
-                        "message": "WhatsApp device is already connected and active (WORKING).",
-                    }
-                elif current_state in ("NOT_FOUND", "STOPPED", "FAILED"):
-                    # Auto-create or revive session
-                    await self.start_session(active_session)
+            client = get_http_client()
+            status_res = await self.get_session_status(active_session)
+            current_state = status_res.get("state")
+            if current_state == "WORKING":
+                return {
+                    "status": "success",
+                    "session_id": active_session,
+                    "connected": True,
+                    "state": "WORKING",
+                    "qr_image_url": None,
+                    "message": "WhatsApp device is already connected and active (WORKING).",
+                }
+            elif current_state in ("NOT_FOUND", "STOPPED", "FAILED"):
+                await self.start_session(active_session)
 
-                # 2. Try fetching QR from WAHA
-                qr_url = f"{base_url}/api/{active_session}/auth/qr"
-                resp = await client.get(qr_url, headers=headers)
-                if resp.status_code == 200:
-                    import base64
-                    content_type = resp.headers.get("content-type", "image/png")
-                    b64_img = base64.b64encode(resp.content).decode("utf-8")
-                    data_uri = f"data:{content_type};base64,{b64_img}"
-                    return {
-                        "status": "success",
-                        "session_id": active_session,
-                        "connected": False,
-                        "state": "SCAN_QR_CODE",
-                        "qr_image_url": data_uri,
-                        "message": "Scan this QR code using WhatsApp > Linked Devices to connect.",
-                    }
+            qr_url = f"{base_url}/api/{active_session}/auth/qr"
+            resp = await client.get(qr_url, headers=headers, timeout=6.0)
+            if resp.status_code == 200:
+                import base64
+                content_type = resp.headers.get("content-type", "image/png")
+                b64_img = base64.b64encode(resp.content).decode("utf-8")
+                data_uri = f"data:{content_type};base64,{b64_img}"
+                return {
+                    "status": "success",
+                    "session_id": active_session,
+                    "connected": False,
+                    "state": "SCAN_QR_CODE",
+                    "qr_image_url": data_uri,
+                    "message": "Scan this QR code using WhatsApp > Linked Devices to connect.",
+                }
 
-                # Try fallback screenshot / auth QR endpoint
-                fb_url = f"{base_url}/api/sessions/{active_session}/auth/qr"
-                resp_fb = await client.get(fb_url, headers=headers)
-                if resp_fb.status_code == 200:
-                    import base64
-                    content_type = resp_fb.headers.get("content-type", "image/png")
-                    b64_img = base64.b64encode(resp_fb.content).decode("utf-8")
-                    data_uri = f"data:{content_type};base64,{b64_img}"
-                    return {
-                        "status": "success",
-                        "session_id": active_session,
-                        "connected": False,
-                        "state": "SCAN_QR_CODE",
-                        "qr_image_url": data_uri,
-                        "message": "Scan this QR code using WhatsApp > Linked Devices to connect.",
-                    }
+            fb_url = f"{base_url}/api/sessions/{active_session}/auth/qr"
+            resp_fb = await client.get(fb_url, headers=headers, timeout=6.0)
+            if resp_fb.status_code == 200:
+                import base64
+                content_type = resp_fb.headers.get("content-type", "image/png")
+                b64_img = base64.b64encode(resp_fb.content).decode("utf-8")
+                data_uri = f"data:{content_type};base64,{b64_img}"
+                return {
+                    "status": "success",
+                    "session_id": active_session,
+                    "connected": False,
+                    "state": "SCAN_QR_CODE",
+                    "qr_image_url": data_uri,
+                    "message": "Scan this QR code using WhatsApp > Linked Devices to connect.",
+                }
         except Exception as e:
             logger.debug(f"WAHA get_session_qr error: {e}")
 
-        # Fallback when WAHA container is starting or in dev mode
         return {
             "status": "pending",
             "session_id": active_session,
@@ -383,17 +377,17 @@ class WAHAClient:
 
         chats_data = []
         try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                for url in candidates:
-                    try:
-                        resp = await client.get(url, headers=headers)
-                        if resp.status_code == 200:
-                            data = resp.json()
-                            if isinstance(data, list):
-                                chats_data = data
-                                break
-                    except Exception:
-                        continue
+            client = get_http_client()
+            for url in candidates:
+                try:
+                    resp = await client.get(url, headers=headers, timeout=8.0)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        if isinstance(data, list):
+                            chats_data = data
+                            break
+                except Exception:
+                    continue
         except Exception as e:
             logger.error(f"Error fetching chats from WAHA: {e}")
 

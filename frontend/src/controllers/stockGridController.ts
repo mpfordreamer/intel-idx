@@ -5,6 +5,7 @@
 
 import { writable, get } from 'svelte/store';
 import { stockGridService } from '../services/stockGridService';
+import { apiFetchSWR, getSyncCache, setSyncCache } from '../services/apiClient';
 import { saveStockFundamentals } from '../models/clientCacheDB';
 import type {
   StockCardItem,
@@ -29,11 +30,22 @@ export const activeDetailStock = writable<StockCardItem | null>(null);
 let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 export async function fetchBarometer(): Promise<void> {
+  const cached = getSyncCache<MarketBarometerItem[]>('/api/v1/macro/barometer');
+  if (cached && cached.length > 0 && get(barometerList).length === 0) {
+    barometerList.set(cached);
+    if (!get(selectedBarometer)) {
+      selectedBarometer.set(cached[0].ticker);
+    }
+  }
+
   try {
     const items = await stockGridService.getMarketBarometer();
     barometerList.set(items);
-    if (items.length > 0 && !get(selectedBarometer)) {
-      selectedBarometer.set(items[0].ticker);
+    if (items.length > 0) {
+      setSyncCache('/api/v1/macro/barometer', items);
+      if (!get(selectedBarometer)) {
+        selectedBarometer.set(items[0].ticker);
+      }
     }
   } catch (err) {
     console.error("Error fetching market barometer:", err);
@@ -44,26 +56,39 @@ export async function fetchStocks(): Promise<void> {
   const market = get(currentMarket);
   const q = get(searchQuery);
   const page = get(currentPage);
+  const syncKey = `/api/v1/macro/stocks/browse?market=${market}&page=${page}&q=${encodeURIComponent(q.trim())}`;
+  let hasWarmCache = false;
 
-  // 1. Stale-While-Revalidate (SWR): Baca cache lokal dari clientCacheDB terlebih dahulu agar kartu saham muncul seketika (0ms render)
-  if (market === 'idx') {
-    try {
-      const cached = await stockGridService.getCachedStocks(market, page, q);
-      if (cached && (cached.items?.length || cached.rows?.length)) {
-        const cachedItems = cached.items || cached.rows || [];
-        stocksList.set(cachedItems);
-        totalStocksCount.set(cached.total_count ?? cached.total_items ?? cachedItems.length);
-        totalPagesCount.set(cached.total_pages || Math.max(1, Math.ceil((cached.total_count || cachedItems.length) / 12)));
-      }
-    } catch (e) {
-      console.debug("SWR IndexedDB cache read skipped:", e);
-    }
+  // Synchronous L1 cache read renders cards at 0ms before async IndexedDB or network
+  const syncCached = getSyncCache<any>(syncKey);
+  if (syncCached && (syncCached.items?.length || syncCached.rows?.length)) {
+    const syncItems = syncCached.items || syncCached.rows || [];
+    stocksList.set(syncItems);
+    totalStocksCount.set(syncCached.total_count ?? syncCached.total_items ?? syncItems.length);
+    totalPagesCount.set(syncCached.total_pages || Math.max(1, Math.ceil((syncCached.total_count || syncItems.length) / 12)));
+    hasWarmCache = true;
+    isFetchingStocks.set(false);
   }
 
-  // Set revalidating state
-  isFetchingStocks.set(true);
+  try {
+    const cached = await stockGridService.getCachedStocks(market, page, q);
+    if (cached && (cached.items?.length || cached.rows?.length)) {
+      const cachedItems = cached.items || cached.rows || [];
+      stocksList.set(cachedItems);
+      totalStocksCount.set(cached.total_count ?? cached.total_items ?? cachedItems.length);
+      totalPagesCount.set(cached.total_pages || Math.max(1, Math.ceil((cached.total_count || cachedItems.length) / 12)));
+      setSyncCache(syncKey, cached);
+      hasWarmCache = true;
+      isFetchingStocks.set(false);
+    }
+  } catch (e) {
+    console.debug("SWR IndexedDB cache read skipped:", e);
+  }
 
-  // 2. Ambil data segar dari backend, perbarui grid, dan simpan kembali ke clientCacheDB
+  if (!hasWarmCache) {
+    isFetchingStocks.set(true);
+  }
+
   try {
     const res = await stockGridService.browseStocks({
       market,
@@ -77,12 +102,11 @@ export async function fetchStocks(): Promise<void> {
     totalStocksCount.set(res.total_count ?? res.total_items ?? items.length);
     totalPagesCount.set(res.total_pages || Math.max(1, Math.ceil((res.total_count || items.length) / 12)));
 
-    // Simpan kembali data segar ke clientCacheDB untuk siklus SWR berikutnya
-    if (market === 'idx' && items.length > 0) {
+    if (items.length > 0) {
+      setSyncCache(syncKey, res);
       stockGridService.saveCachedStocks(market, page, q, res).catch(() => {});
     }
 
-    // Sync individual fundamentals with 24h Daily Calendar Policy into IndexedDB
     for (const item of items) {
       if (item.ticker && item.pe_ratio !== undefined) {
         saveStockFundamentals(item.ticker, item);
@@ -90,12 +114,48 @@ export async function fetchStocks(): Promise<void> {
     }
   } catch (err) {
     console.error("Error loading stocks:", err);
-    // Pertahankan data cache jika sebelumnya sudah terisi dari SWR
     if (get(stocksList).length === 0) {
       stocksList.set([]);
     }
   } finally {
     isFetchingStocks.set(false);
+  }
+}
+
+/**
+ * Warms dynamic endpoints for the active and adjacent markets in background
+ * so switching tabs or visiting child sections renders immediately from L1 SWR cache.
+ */
+export function prefetchMarketEndpoints(activeMarket: MarketType): void {
+  if (typeof window === "undefined") return;
+
+  const endpoints =
+    activeMarket === "idx"
+      ? [
+          "/api/v1/idx/macro-subagent",
+          "/api/v1/idx/commodity-proxies",
+          "/api/v1/idx/news?limit=20",
+          "/api/v1/us/macro-subagent",
+        ]
+      : activeMarket === "us"
+      ? [
+          "/api/v1/us/macro-subagent",
+          "/api/v1/us/news",
+          "/api/v1/idx/macro-subagent",
+        ]
+      : activeMarket === "macro"
+      ? [
+          "/api/v1/news/feed?market=macro&limit=25",
+          "/api/v1/news/ai-decision",
+          "/api/v1/macro/commodities/charts?timeframe=1D",
+        ]
+      : [
+          "/api/v1/news/feed?market=macro&limit=20",
+          "/api/v1/idx/macro-subagent",
+        ];
+
+  for (const ep of endpoints) {
+    apiFetchSWR(ep).catch(() => {});
   }
 }
 
@@ -110,7 +170,11 @@ export function setMarketFilter(market: MarketType): void {
     selectedBarometer.set('SPX');
   } else if (market === 'btc') {
     selectedBarometer.set('BTC');
-  } else if (market === 'xau' || market === 'all') {
+  } else if (market === 'all') {
+    selectedBarometer.set('XAU');
+  } else if (market === 'macro') {
+    selectedBarometer.set('USD/IDR');
+  } else if (market === 'xau') {
     selectedBarometer.set('XAU');
   }
 

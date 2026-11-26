@@ -16,6 +16,8 @@ logger = get_logger("utils.redis_stream")
 
 STREAM_DOCUMENTS_INGEST = "stream:documents_ingest"
 STREAM_DLQ = "stream:dlq_failed_documents"
+STREAM_INGEST_MAXLEN = 2000
+STREAM_DLQ_MAXLEN = 1000
 CONSUMER_GROUP = "cg_ai_pipeline"
 DEFAULT_CONSUMER_NAME = "worker_1"
 
@@ -76,6 +78,8 @@ async def enqueue_document_to_stream(
                 "title": doc.title[:150],
                 "enqueued_at": datetime.utcnow().isoformat(),
             },
+            maxlen=STREAM_INGEST_MAXLEN,
+            approximate=True,
         )
         return msg_id
     except Exception as e:
@@ -192,7 +196,12 @@ async def move_to_dlq(
             dlq_payload["document"] = "{}"
             dlq_payload["ticker"] = "UNKNOWN"
 
-        await redis.xadd(dlq_stream, dlq_payload)
+        await redis.xadd(
+            dlq_stream,
+            dlq_payload,
+            maxlen=STREAM_DLQ_MAXLEN,
+            approximate=True,
+        )
         await redis.xack(source_stream, group_name, message_id)
         logger.warning(f"Message {message_id} moved to DLQ ('{dlq_stream}'): {error_reason}")
         return True

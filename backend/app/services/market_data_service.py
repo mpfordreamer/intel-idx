@@ -12,6 +12,7 @@ import httpx
 
 from app.utils.db_session import async_session_factory
 from app.repositories.realtime_quote_repository import RealtimeQuoteRepository
+from app.utils.http_client import get_http_client
 from app.utils.yahoo_rate_limiter import (
     YahooRateLimiterAndCache,
     TTL_1D_CHART,
@@ -47,6 +48,8 @@ SYMBOL_MAP = {
     "SPX": "^GSPC",
     "XAU": "GC=F",
     "CPO": "FCPO.KL",
+    "USDIDR": "IDR=X",
+    "USD/IDR": "IDR=X",
 }
 
 # Multi-symbol resolution priority for commodities and macro indices.
@@ -58,6 +61,8 @@ ALTERNATIVE_SYMBOLS = {
     "IHSG": ["^JKSE"],
     "SPX": ["^GSPC"],
     "CPO": ["FCPO.KL"],
+    "USDIDR": ["IDR=X", "USDIDR=X"],
+    "USD/IDR": ["IDR=X", "USDIDR=X"],
 }
 
 # Real browser headers that bypass Cloudflare & bot challenges on Yahoo Finance & public market endpoints
@@ -141,93 +146,99 @@ class MarketDataService:
                             }
 
                             from app.utils.yahoo_rate_limiter import YahooCrumbManager
-                            async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
-                                crumb, cookies = await YahooCrumbManager.get_crumb_and_cookies(client)
-                                if crumb:
-                                    params["crumb"] = crumb
-                                resp = await client.get(url, params=params, cookies=cookies, headers=BROWSER_HEADERS)
-                                if resp.status_code == 200:
-                                    YahooRateLimiterAndCache.record_success()
-                                    payload = resp.json()
-                                    result = payload.get("chart", {}).get("result", [])
-                                    if result:
-                                        chart_meta = result[0].get("meta", {})
-                                        timestamps = result[0].get("timestamp", [])
-                                        indicators = result[0].get("indicators", {}).get("quote", [{}])[0]
-                                        opens = indicators.get("open", [])
-                                        highs = indicators.get("high", [])
-                                        lows = indicators.get("low", [])
-                                        closes = indicators.get("close", [])
-                                        volumes = indicators.get("volume", [])
+                            client = get_http_client()
+                            crumb, cookies = await YahooCrumbManager.get_crumb_and_cookies(client)
+                            if crumb:
+                                params["crumb"] = crumb
+                            resp = await client.get(
+                                url,
+                                params=params,
+                                cookies=cookies,
+                                headers=BROWSER_HEADERS,
+                                timeout=6.0,
+                            )
+                            if resp.status_code == 200:
+                                YahooRateLimiterAndCache.record_success()
+                                payload = resp.json()
+                                result = payload.get("chart", {}).get("result", [])
+                                if result:
+                                    chart_meta = result[0].get("meta", {})
+                                    timestamps = result[0].get("timestamp", [])
+                                    indicators = result[0].get("indicators", {}).get("quote", [{}])[0]
+                                    opens = indicators.get("open", [])
+                                    highs = indicators.get("high", [])
+                                    lows = indicators.get("low", [])
+                                    closes = indicators.get("close", [])
+                                    volumes = indicators.get("volume", [])
 
-                                        # Filter out nulls and construct OHLCV candles
-                                        clean_points = []
-                                        clean_ts = []
-                                        clean_candles = []
-                                        for idx, t in enumerate(timestamps):
-                                            c = closes[idx] if idx < len(closes) else None
-                                            if c is not None and float(c) > 0:
-                                                c_val = round(float(c), 2)
-                                                o_val = round(float(opens[idx]), 2) if idx < len(opens) and opens[idx] is not None else c_val
-                                                h_val = round(float(highs[idx]), 2) if idx < len(highs) and highs[idx] is not None else max(o_val, c_val)
-                                                l_val = round(float(lows[idx]), 2) if idx < len(lows) and lows[idx] is not None else min(o_val, c_val)
-                                                v_val = float(volumes[idx]) if idx < len(volumes) and volumes[idx] is not None else 0.0
+                                    # Filter out nulls and construct OHLCV candles
+                                    clean_points = []
+                                    clean_ts = []
+                                    clean_candles = []
+                                    for idx, t in enumerate(timestamps):
+                                        c = closes[idx] if idx < len(closes) else None
+                                        if c is not None and float(c) > 0:
+                                            c_val = round(float(c), 2)
+                                            o_val = round(float(opens[idx]), 2) if idx < len(opens) and opens[idx] is not None else c_val
+                                            h_val = round(float(highs[idx]), 2) if idx < len(highs) and highs[idx] is not None else max(o_val, c_val)
+                                            l_val = round(float(lows[idx]), 2) if idx < len(lows) and lows[idx] is not None else min(o_val, c_val)
+                                            v_val = float(volumes[idx]) if idx < len(volumes) and volumes[idx] is not None else 0.0
 
-                                                h_val = max(h_val, o_val, c_val)
-                                                l_val = min(l_val, o_val, c_val)
+                                            h_val = max(h_val, o_val, c_val)
+                                            l_val = min(l_val, o_val, c_val)
 
-                                                clean_points.append(c_val)
-                                                clean_ts.append(int(t))
-                                                clean_candles.append({
-                                                    "time": int(t),
-                                                    "open": o_val,
-                                                    "high": h_val,
-                                                    "low": l_val,
-                                                    "close": c_val,
-                                                    "volume": v_val,
-                                                })
+                                            clean_points.append(c_val)
+                                            clean_ts.append(int(t))
+                                            clean_candles.append({
+                                                "time": int(t),
+                                                "open": o_val,
+                                                "high": h_val,
+                                                "low": l_val,
+                                                "close": c_val,
+                                                "volume": v_val,
+                                            })
 
-                                        if len(clean_points) >= 5:
-                                            last_val = clean_points[-1]
+                                    if len(clean_points) >= 5:
+                                        last_val = clean_points[-1]
 
-                                            # Price Scale Guard Invariant (Defends against ETF mismatch anomalies)
-                                            if sym == "IHSG" and (last_val < 500 or last_val > 25000):
-                                                logger.warning(
-                                                    f"IHSG price anomaly detected ({last_val}). "
-                                                    f"Rejecting mismatched feed and falling back to PostgreSQL SSOT."
-                                                )
-                                                break
+                                        # Price Scale Guard Invariant (Defends against ETF mismatch anomalies)
+                                        if sym == "IHSG" and (last_val < 500 or last_val > 25000):
+                                            logger.warning(
+                                                f"IHSG price anomaly detected ({last_val}). "
+                                                f"Rejecting mismatched feed and falling back to PostgreSQL SSOT."
+                                            )
+                                            break
 
-                                            if sym == "SPX" and (last_val < 2000 or last_val > 15000):
-                                                logger.warning(
-                                                    f"SPX price anomaly detected ({last_val}). "
-                                                    f"Rejecting mismatched feed and falling back to PostgreSQL SSOT."
-                                                )
-                                                break
+                                        if sym == "SPX" and (last_val < 2000 or last_val > 15000):
+                                            logger.warning(
+                                                f"SPX price anomaly detected ({last_val}). "
+                                                f"Rejecting mismatched feed and falling back to PostgreSQL SSOT."
+                                            )
+                                            break
 
-                                            chart_payload = {
-                                                "status": "success",
-                                                "ticker": sym,
-                                                "timeframe": tf,
-                                                "points": clean_points,
-                                                "timestamps": clean_ts,
-                                                "candles": clean_candles,
-                                                "current_price": clean_points[-1],
-                                                "min_val": min([c["low"] for c in clean_candles]) if clean_candles else min(clean_points),
-                                                "max_val": max([c["high"] for c in clean_candles]) if clean_candles else max(clean_points),
-                                                "currency": chart_meta.get("currency", "IDR" if sym == "IHSG" else "USD"),
-                                                "source": "yahoo_finance_v8",
-                                            }
-                                            ttl = TTL_1D_CHART if tf == "1D" else TTL_HISTORICAL_CHART
-                                            await YahooRateLimiterAndCache.set_cached(cache_key, chart_payload, ttl_seconds=ttl)
-                                            return chart_payload
-                                elif resp.status_code in (429, 403):
-                                    got_429 = True
-                                    logger.warning(
-                                        f"Yahoo mirror {base_url} returned HTTP {resp.status_code} for chart {yahoo_sym}. Tripping Circuit Breaker."
-                                    )
-                                    YahooRateLimiterAndCache.record_429(cooldown_seconds=120, reason="HTTP 429 Too Many Requests")
-                                    break
+                                        chart_payload = {
+                                            "status": "success",
+                                            "ticker": sym,
+                                            "timeframe": tf,
+                                            "points": clean_points,
+                                            "timestamps": clean_ts,
+                                            "candles": clean_candles,
+                                            "current_price": clean_points[-1],
+                                            "min_val": min([c["low"] for c in clean_candles]) if clean_candles else min(clean_points),
+                                            "max_val": max([c["high"] for c in clean_candles]) if clean_candles else max(clean_points),
+                                            "currency": chart_meta.get("currency", "IDR" if sym in ("IHSG", "USDIDR", "USD/IDR") else "USD"),
+                                            "source": "yahoo_finance_v8",
+                                        }
+                                        ttl = TTL_1D_CHART if tf == "1D" else TTL_HISTORICAL_CHART
+                                        await YahooRateLimiterAndCache.set_cached(cache_key, chart_payload, ttl_seconds=ttl)
+                                        return chart_payload
+                            elif resp.status_code in (429, 403):
+                                got_429 = True
+                                logger.warning(
+                                    f"Yahoo mirror {base_url} returned HTTP {resp.status_code} for chart {yahoo_sym}. Tripping Circuit Breaker."
+                                )
+                                YahooRateLimiterAndCache.record_429(cooldown_seconds=120, reason="HTTP 429 Too Many Requests")
+                                break
                         except Exception as e:
                             logger.debug(f"Yahoo Finance v8 fetch exception for {yahoo_sym} via {base_url} ({itv}): {e}")
         else:
@@ -267,50 +278,50 @@ class MarketDataService:
         }
 
         try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                resp = await client.get(url, params=params, headers=headers)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    if isinstance(data, list) and len(data) >= 5:
-                        clean_points: List[float] = []
-                        clean_ts: List[int] = []
-                        clean_candles: List[Dict[str, Any]] = []
+            client = get_http_client()
+            resp = await client.get(url, params=params, headers=headers, timeout=5.0)
+            if resp.status_code == 200:
+                data = resp.json()
+                if isinstance(data, list) and len(data) >= 5:
+                    clean_points: List[float] = []
+                    clean_ts: List[int] = []
+                    clean_candles: List[Dict[str, Any]] = []
 
-                        for kline in data:
-                            # Kline structure: [open_time, open, high, low, close, volume, close_time, ...]
-                            if len(kline) >= 6 and kline[4] is not None:
-                                open_ts = int(kline[0]) // 1000  # Convert ms to sec
-                                o_val = round(float(kline[1]), 2)
-                                h_val = round(float(kline[2]), 2)
-                                l_val = round(float(kline[3]), 2)
-                                c_val = round(float(kline[4]), 2)
-                                v_val = float(kline[5])
+                    for kline in data:
+                        # Kline structure: [open_time, open, high, low, close, volume, close_time, ...]
+                        if len(kline) >= 6 and kline[4] is not None:
+                            open_ts = int(kline[0]) // 1000  # Convert ms to sec
+                            o_val = round(float(kline[1]), 2)
+                            h_val = round(float(kline[2]), 2)
+                            l_val = round(float(kline[3]), 2)
+                            c_val = round(float(kline[4]), 2)
+                            v_val = float(kline[5])
 
-                                clean_points.append(c_val)
-                                clean_ts.append(open_ts)
-                                clean_candles.append({
-                                    "time": open_ts,
-                                    "open": o_val,
-                                    "high": h_val,
-                                    "low": l_val,
-                                    "close": c_val,
-                                    "volume": v_val,
-                                })
+                            clean_points.append(c_val)
+                            clean_ts.append(open_ts)
+                            clean_candles.append({
+                                "time": open_ts,
+                                "open": o_val,
+                                "high": h_val,
+                                "low": l_val,
+                                "close": c_val,
+                                "volume": v_val,
+                            })
 
-                        if len(clean_points) >= 5:
-                            return {
-                                "status": "success",
-                                "ticker": display_ticker,
-                                "timeframe": timeframe,
-                                "points": clean_points,
-                                "timestamps": clean_ts,
-                                "candles": clean_candles,
-                                "current_price": clean_points[-1],
-                                "min_val": min([c["low"] for c in clean_candles]) if clean_candles else min(clean_points),
-                                "max_val": max([c["high"] for c in clean_candles]) if clean_candles else max(clean_points),
-                                "currency": "USD",
-                                "source": f"binance_klines_{binance_symbol.lower()}",
-                            }
+                    if len(clean_points) >= 5:
+                        return {
+                            "status": "success",
+                            "ticker": display_ticker,
+                            "timeframe": timeframe,
+                            "points": clean_points,
+                            "timestamps": clean_ts,
+                            "candles": clean_candles,
+                            "current_price": clean_points[-1],
+                            "min_val": min([c["low"] for c in clean_candles]) if clean_candles else min(clean_points),
+                            "max_val": max([c["high"] for c in clean_candles]) if clean_candles else max(clean_points),
+                            "currency": "USD",
+                            "source": f"binance_klines_{binance_symbol.lower()}",
+                        }
         except Exception as e:
             logger.debug(f"Binance kline fetch error for {binance_symbol} ({timeframe}): {e}")
 
@@ -325,10 +336,10 @@ class MarketDataService:
                 quote_obj = await repo.get_by_ticker(ticker)
                 if quote_obj and quote_obj.price and quote_obj.price > 0:
                     px = float(quote_obj.price)
-                    if ticker == "IHSG" and (px <= 5200.0 or px > 9500.0):
+                    if ticker == "IHSG" and (px <= 2500.0 or px > 15000.0):
                         logger.warning(f"Rejecting corrupt DB IHSG price ({px}) for chart generation, using baseline 5489.66")
                         return 5489.66
-                    if ticker == "SPX" and (px >= 7000.0 or px < 4000.0):
+                    if ticker == "SPX" and (px >= 12000.0 or px < 2500.0):
                         logger.warning(f"Rejecting corrupt DB SPX price ({px}) for chart generation, using baseline 5865.20")
                         return 5865.20
                     return px
@@ -389,6 +400,6 @@ class MarketDataService:
             "current_price": base,
             "min_val": base,
             "max_val": base,
-            "currency": "IDR" if ticker == "IHSG" else "USD",
+            "currency": "IDR" if ticker in ("IHSG", "USDIDR", "USD/IDR") else "USD",
             "source": "postgresql_ssot_baseline",
         }

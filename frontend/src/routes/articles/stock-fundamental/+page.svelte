@@ -1,7 +1,7 @@
 <script lang="ts">
   import Navbar from '../../../components/layout/Navbar.svelte';
   import Footer from '../../../components/layout/Footer.svelte';
-  import { t } from '../../../lib/i18n';
+  import { t, language } from '../../../lib/i18n';
   import {
     CaretLeft,
     CheckCircle,
@@ -16,7 +16,9 @@
   <title>Stock Fundamental | IDX-Intel AI</title>
   <meta
     name="description"
-    content="Panduan praktis membaca laporan keuangan saham: Free Cash Flow riil, Economic Moat, rasio utang aman, dan seleksi emiten sehat."
+    content={$language === 'en'
+      ? 'Practical guide to reading financial statements: real Free Cash Flow, Economic Moat, healthy leverage ratios, and selecting durable issuers.'
+      : 'Panduan praktis membaca laporan keuangan saham: Free Cash Flow riil, Economic Moat, rasio utang aman, dan seleksi emiten sehat.'}
   />
 </svelte:head>
 
@@ -65,75 +67,110 @@
         <p class="text-lg sm:text-xl font-medium text-white italic">
           "Revenue is vanity, profit is sanity, but cash is king."
         </p>
-        <p class="text-sm text-slate-400 mt-2">— Prinsip Analisis Keuangan</p>
+        <p class="text-sm text-slate-400 mt-2">{$language === 'en' ? 'Core Financial Analysis Principle' : 'Prinsip Analisis Keuangan'}</p>
       </div>
 
       <section class="space-y-4">
         <h2 class="font-outfit font-bold text-2xl text-white">
-          Laba Bersih vs Arus Kas Dingin (Free Cash Flow)
+          {$language === 'en' ? 'Net Profit vs Real Cold Cash (Free Cash Flow)' : 'Laba Bersih vs Arus Kas Dingin (Free Cash Flow)'}
         </h2>
-        <p>
-          Banyak investor terkecoh saat membaca rilis laporan keuangan kuartalan: emiten mencatatkan kenaikan laba bersih 50%, namun beberapa bulan kemudian emiten tersebut kesulitan membayar dividen atau menerbitkan surat utang berbunga tinggi. Mengapa ini bisa terjadi?
-        </p>
-        <p>
-          Jawabannya terletak pada metode pencatatan akrual. Emiten dapat mengakui penjualan saat barang dikirim, meskipun pembeli baru akan membayar 6 bulan ke depan. Penjualan tersebut masuk ke pos Laba Bersih, namun kas riil belum masuk ke rekening bank perusahaan (masih berupa pos Piutang Usaha).
-        </p>
-        <p>
-          Untuk memastikan kesehatan bisnis, perhatikan <strong>Free Cash Flow (FCF)</strong> — yaitu kas masuk bersih dari aktivitas operasi dikurangi belanja modal (Capex) untuk perawatan aset. Emiten yang sehat secara konsisten menghasilkan kas dingin positif yang selaras dengan laba bersihnya.
-        </p>
+        {#if $language === 'en'}
+          <p>
+            Many investors get misled by quarterly earnings headlines: a company reports a 50% jump in net profit, yet months later struggles to pay dividends or issues high-interest debt. How does that happen?
+          </p>
+          <p>
+            The answer lies in accrual accounting. An issuer can book revenue the day goods leave the warehouse even when buyers pay six months later. That revenue enters Net Income while actual cash sits uncollected inside Accounts Receivable.
+          </p>
+          <p>
+            To verify business solvency, examine <strong>Free Cash Flow (FCF)</strong>: net operating cash inflows minus capital expenditures (Capex) required to maintain assets. Financially sound issuers consistently generate positive cold cash aligned with reported earnings.
+          </p>
+        {:else}
+          <p>
+            Banyak investor terkecoh saat membaca rilis laporan keuangan kuartalan: emiten mencatatkan kenaikan laba bersih 50%, namun beberapa bulan kemudian emiten tersebut kesulitan membayar dividen atau menerbitkan surat utang berbunga tinggi. Mengapa ini bisa terjadi?
+          </p>
+          <p>
+            Jawabannya terletak pada metode pencatatan akrual. Emiten dapat mengakui penjualan saat barang dikirim, meskipun pembeli baru akan membayar 6 bulan ke depan. Penjualan tersebut masuk ke pos Laba Bersih, namun kas riil belum masuk ke rekening bank perusahaan (masih berupa pos Piutang Usaha).
+          </p>
+          <p>
+            Untuk memastikan kesehatan bisnis, perhatikan <strong>Free Cash Flow (FCF)</strong>, yaitu kas masuk bersih dari aktivitas operasi dikurangi belanja modal (Capex) untuk perawatan aset. Emiten yang sehat secara konsisten menghasilkan kas dingin positif yang selaras dengan laba bersihnya.
+          </p>
+        {/if}
       </section>
 
       <section class="space-y-4">
         <h2 class="font-outfit font-bold text-2xl text-white">
-          Mengenali 'Economic Moat' (Parit Perlindungan Bisnis)
+          {$language === 'en' ? "Identifying an 'Economic Moat' (Competitive Defense)" : "Mengenali 'Economic Moat' (Parit Perlindungan Bisnis)"}
         </h2>
-        <p>
-          Dalam persaingan bisnis yang bebas, laba yang tinggi akan selalu memancing kompetitor baru untuk masuk dan menurunkan harga. Perusahaan yang mampu bertahan puluhan tahun adalah perusahaan yang memiliki <em>Economic Moat</em> — keunggulan proteksi yang membuat pesaing kesulitan merebut pasar.
-        </p>
-        <p>
-          Bentuk parit ekonomi yang umum ditemui di bursa:
-        </p>
-        <ul class="list-disc list-inside space-y-2 text-slate-300 pl-2">
-          <li><strong>Pricing Power:</strong> Kemampuan menaikkan harga jual tanpa kehilangan volume penjualan karena konsumen sangat loyal terhadap merek produk tersebut.</li>
-          <li><strong>High Switching Cost:</strong> Beban biaya dan kerumitan yang tinggi bila konsumen berpindah ke penyedia lain, misalnya ekosistem perbankan transaksional utama.</li>
-          <li><strong>Low-Cost Advantage:</strong> Keunggulan struktur biaya operasional yang jauh lebih murah dibanding rata-rata industri berkat aset tambang terintegrasi atau skala rantai pasok masif.</li>
-        </ul>
+        {#if $language === 'en'}
+          <p>
+            In competitive markets, fat margins inevitably invite new rivals to undercut prices. Companies that compound across decades possess an <em>Economic Moat</em>: structural protection that keeps competitors from capturing market share.
+          </p>
+          <p>
+            Common economic moats across listed equities include:
+          </p>
+          <ul class="list-disc list-inside space-y-2 text-slate-300 pl-2">
+            <li><strong>Pricing Power:</strong> Ability to raise prices without losing unit volume because customers stay loyal to the brand or product.</li>
+            <li><strong>High Switching Cost:</strong> Steep operational friction or expense if customers migrate elsewhere, such as core transactional banking ecosystems.</li>
+            <li><strong>Low-Cost Advantage:</strong> Structurally lower operating costs than peers through integrated mining concessions or massive supply-chain scale.</li>
+          </ul>
+        {:else}
+          <p>
+            Dalam persaingan bisnis yang bebas, laba yang tinggi akan selalu memancing kompetitor baru untuk masuk dan menurunkan harga. Perusahaan yang mampu bertahan puluhan tahun adalah perusahaan yang memiliki <em>Economic Moat</em>, keunggulan proteksi yang membuat pesaing kesulitan merebut pasar.
+          </p>
+          <p>
+            Bentuk parit ekonomi yang umum ditemui di bursa:
+          </p>
+          <ul class="list-disc list-inside space-y-2 text-slate-300 pl-2">
+            <li><strong>Pricing Power:</strong> Kemampuan menaikkan harga jual tanpa kehilangan volume penjualan karena konsumen sangat loyal terhadap merek produk tersebut.</li>
+            <li><strong>High Switching Cost:</strong> Beban biaya dan kerumitan yang tinggi bila konsumen berpindah ke penyedia lain, misalnya ekosistem perbankan transaksional utama.</li>
+            <li><strong>Low-Cost Advantage:</strong> Keunggulan struktur biaya operasional yang jauh lebih murah dibanding rata-rata industri berkat aset tambang terintegrasi atau skala rantai pasok masif.</li>
+          </ul>
+        {/if}
       </section>
 
       <section class="space-y-4">
         <h2 class="font-outfit font-bold text-2xl text-white">
-          Menguji Batas Beban Utang (DER)
+          {$language === 'en' ? 'Stress-Testing Leverage (DER)' : 'Menguji Batas Beban Utang (DER)'}
         </h2>
-        <p>
-          Perusahaan hebat sekalipun dapat terancam gagal bayar bila membiayai ekspansi dengan utang berbunga tinggi di saat siklus suku bunga naik. Periksa rasio utang terhadap ekuitas (<strong>Debt to Equity Ratio / DER</strong>).
-        </p>
-        <p>
-          Untuk perusahaan non-keuangan, rasio DER di bawah 1,0x menunjukkan bahwa total utang berbunga masih dapat ditutup oleh ekuitas pemegang saham. Didukung dengan tingkat pengembalian ekuitas (<strong>Return on Equity / ROE</strong>) konsisten di atas 15%, ini menjadi indikator efisiensi manajemen modal yang teruji.
-        </p>
+        {#if $language === 'en'}
+          <p>
+            Even great businesses face default distress when expansion relies heavily on floating-rate debt into a rising rate cycle. Always check the <strong>Debt to Equity Ratio (DER)</strong>.
+          </p>
+          <p>
+            For non-financial issuers, DER below 1.0x indicates interest-bearing liabilities remain comfortably covered by shareholders' equity. Paired with a consistent <strong>Return on Equity (ROE)</strong> above 15%, this confirms disciplined capital stewardship.
+          </p>
+        {:else}
+          <p>
+            Perusahaan hebat sekalipun dapat terancam gagal bayar bila membiayai ekspansi dengan utang berbunga tinggi di saat siklus suku bunga naik. Periksa rasio utang terhadap ekuitas (<strong>Debt to Equity Ratio / DER</strong>).
+          </p>
+          <p>
+            Untuk perusahaan non-keuangan, rasio DER di bawah 1,0x menunjukkan bahwa total utang berbunga masih dapat ditutup oleh ekuitas pemegang saham. Didukung dengan tingkat pengembalian ekuitas (<strong>Return on Equity / ROE</strong>) konsisten di atas 15%, ini menjadi indikator efisiensi manajemen modal yang teruji.
+          </p>
+        {/if}
       </section>
 
       <!-- Key Takeaways Box -->
       <div class="p-6 sm:p-8 rounded-2xl bg-blue-950/20 border border-blue-500/30">
         <h3 class="font-outfit font-bold text-blue-400 text-lg sm:text-xl flex items-center gap-2 mb-4">
           <CheckCircle size={22} weight="fill" />
-          Indikator Seleksi Fundamental:
+          {$language === 'en' ? 'Fundamental Screening Checklist:' : 'Indikator Seleksi Fundamental:'}
         </h3>
         <ul class="space-y-2.5 text-sm sm:text-base text-slate-300">
           <li class="flex items-start gap-2">
             <span class="text-blue-400 font-bold">•</span>
-            <span>Arus kas operasional positif dan Free Cash Flow selalu mengiringi pertumbuhan laba bersih.</span>
+            <span>{$language === 'en' ? 'Positive operating cash flow and Free Cash Flow consistently matching net profit growth.' : 'Arus kas operasional positif dan Free Cash Flow selalu mengiringi pertumbuhan laba bersih.'}</span>
           </li>
           <li class="flex items-start gap-2">
             <span class="text-blue-400 font-bold">•</span>
-            <span>Rasio ROE konsisten di atas 15% selama minimal 3–5 tahun berturut-turut.</span>
+            <span>{$language === 'en' ? 'ROE consistently above 15% over a minimum 3 to 5 consecutive years.' : 'Rasio ROE konsisten di atas 15% selama minimal 3–5 tahun berturut-turut.'}</span>
           </li>
           <li class="flex items-start gap-2">
             <span class="text-blue-400 font-bold">•</span>
-            <span>Struktur utang terkendali (DER &lt; 1,0x untuk sektor non-finansial).</span>
+            <span>{$language === 'en' ? 'Controlled debt structure (DER < 1.0x for non-financial sectors).' : 'Struktur utang terkendali (DER < 1,0x untuk sektor non-finansial).'}</span>
           </li>
           <li class="flex items-start gap-2">
             <span class="text-blue-400 font-bold">•</span>
-            <span>Memiliki parit keunggulan bisnis yang sulit ditiru oleh pendatang baru.</span>
+            <span>{$language === 'en' ? 'Possesses a durable competitive moat difficult for new entrants to replicate.' : 'Memiliki parit keunggulan bisnis yang sulit ditiru oleh pendatang baru.'}</span>
           </li>
         </ul>
       </div>

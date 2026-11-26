@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Header, HTTPException, status
 from app.config import get_settings
-from app.schemas.response_schema import APIResponse
+from app.schemas.response_schema import APIResponse, COMMON_ERROR_RESPONSES
 from app.schemas.waha_schema import WAHAMessagePayload, WAHAWebhookPayload
 from app.services.notification import NotificationCommandService
 from app.utils.logger import get_logger
@@ -12,7 +12,13 @@ router = APIRouter(prefix="/webhook", tags=["WAHA Webhook"])
 notification_service = NotificationCommandService()
 
 
-@router.post("/waha", response_model=APIResponse[dict], status_code=status.HTTP_200_OK)
+@router.post(
+    "/waha",
+    summary="Handle inbound WAHA WhatsApp webhook events",
+    response_model=APIResponse[dict],
+    responses=COMMON_ERROR_RESPONSES,
+    status_code=status.HTTP_200_OK,
+)
 async def waha_webhook_handler(
     payload: WAHAWebhookPayload,
     x_api_key: str | None = Header(default=None, alias="X-Api-Key"),

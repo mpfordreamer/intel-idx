@@ -16,6 +16,7 @@ from app.services.sector_mapping import (
 )
 from app.utils.db_session import async_session_factory
 from app.utils.errors import is_token_or_quota_error
+from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 
 logger = get_logger("agents.notification")
@@ -196,53 +197,54 @@ async def notification_node(state: AgentState) -> dict:
             return {"notified_subscribers_count": 0}
 
     sent_count = 0
-    async with httpx.AsyncClient(timeout=10.0) as http_client:
-        for phone in subscribers:
-            chat_id = phone if "@" in phone else f"{phone}@c.us"
-            payload = WAHASendTextRequest(
-                chatId=chat_id,
-                text=wa_msg,
-                session=settings.WAHA_SESSION,
+    http_client = get_http_client()
+    for phone in subscribers:
+        chat_id = phone if "@" in phone else f"{phone}@c.us"
+        payload = WAHASendTextRequest(
+            chatId=chat_id,
+            text=wa_msg,
+            session=settings.WAHA_SESSION,
+        )
+
+        status = "PENDING"
+        err_msg = None
+
+        headers = {}
+        if settings.WAHA_API_KEY:
+            headers["X-Api-Key"] = settings.WAHA_API_KEY
+
+        try:
+            resp = await http_client.post(
+                f"{settings.WAHA_API_URL}/api/sendText",
+                json=payload.model_dump(),
+                headers=headers,
+                timeout=10.0,
             )
-
-            status = "PENDING"
-            err_msg = None
-
-            headers = {}
-            if settings.WAHA_API_KEY:
-                headers["X-Api-Key"] = settings.WAHA_API_KEY
-
-            try:
-                resp = await http_client.post(
-                    f"{settings.WAHA_API_URL}/api/sendText",
-                    json=payload.model_dump(),
-                    headers=headers,
-                )
-                if resp.status_code in {200, 201}:
-                    status = "SENT"
-                    sent_count += 1
-                else:
-                    status = "FAILED"
-                    err_msg = f"HTTP {resp.status_code}: {resp.text}"
-            except Exception as e:
+            if resp.status_code in {200, 201}:
+                status = "SENT"
+                sent_count += 1
+            else:
                 status = "FAILED"
-                err_msg = str(e)
-                logger.error("Failed to send WAHA alert", phone=phone, error=str(e))
+                err_msg = f"HTTP {resp.status_code}: {resp.text}"
+        except Exception as e:
+            status = "FAILED"
+            err_msg = str(e)
+            logger.error("Failed to send WAHA alert", phone=phone, error=str(e))
 
-            # Record AlertLog in PostgreSQL
-            try:
-                async with async_session_factory() as session:
-                    log_repo = AlertLogRepository(session)
-                    await log_repo.log_attempt(
-                        phone_number=phone,
-                        message_content=wa_msg,
-                        status=status,
-                        event_id=event_id,
-                        error_message=err_msg,
-                    )
-                    await session.commit()
-            except Exception as db_err:
-                logger.error("Failed to save AlertLog", error=str(db_err))
+        # Record AlertLog in PostgreSQL
+        try:
+            async with async_session_factory() as session:
+                log_repo = AlertLogRepository(session)
+                await log_repo.log_attempt(
+                    phone_number=phone,
+                    message_content=wa_msg,
+                    status=status,
+                    event_id=event_id,
+                    error_message=err_msg,
+                )
+                await session.commit()
+        except Exception as db_err:
+            logger.error("Failed to save AlertLog", error=str(db_err))
 
     # Multi-Channel Distribution Fan-Out (Telegram, Discord, Website Live Stream)
     try:

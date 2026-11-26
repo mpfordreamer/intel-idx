@@ -11,12 +11,7 @@ from app.services.idx_universe import (
 )
 
 
-# =====================================================================
-# MULTI-MARKET SECTOR TAXONOMY
-# 1. COMMODITY SECTORS (Expanded: Tin, Aluminium, Copper, Nickel, Gold, Oil, Coal, etc.)
-# 2. S&P 500 & GLOBAL SECTORS (Semis, Big Tech, US Banks, Defense, Macro)
-# 3. IDX-IC 11 OFFICIAL SECTORS
-# =====================================================================
+# Multi-market sector taxonomy (commodities, S&P 500 & global sectors, IDX-IC 11 sectors)
 
 COMMODITY_TAXONOMY = {
     "tin": {
@@ -32,22 +27,22 @@ COMMODITY_TAXONOMY = {
     "copper": {
         "name": "Tembaga",
         "keywords": ["tembaga", "copper", "konsentrat tembaga", "lme-copper", "hg1!", "cper"],
-        "tickers": ["AMMN", "MDKA", "CPER", "FCX", "SCCO"],
+        "tickers": ["AMMN", "BRMS", "MDKA", "CPER", "FCX", "SCCO"],
     },
     "nickel": {
         "name": "Nikel",
         "keywords": ["nikel", "nickel", "lme-nickel", "feronikel", "npi", "baterai nikel", "hpal"],
-        "tickers": ["INCO", "ANTM", "NCKL", "MBMA", "NICL", "VALE"],
+        "tickers": ["INCO", "MBMA", "NCKL", "ANTM", "HRUM", "NICL", "VALE"],
     },
     "gold_silver": {
         "name": "Emas & Logam Mulia (XAU/USD)",
         "keywords": ["emas", "gold", "xau", "xauusd", "antam emas", "perak", "silver", "xag", "xagusd", "bullion", "safe haven", "gld", "slv", "spot gold"],
-        "tickers": ["ANTM", "MDKA", "BRMS", "ARCI", "PSAB", "GLD", "SLV", "GDX", "IAU", "XAUUSD", "XAGUSD"],
+        "tickers": ["ARCI", "ANTM", "HRTA", "MDKA", "PSAB", "BRMS", "GLD", "SLV", "GDX", "IAU", "XAUUSD", "XAGUSD"],
     },
     "crude_oil": {
         "name": "Minyak Mentah",
         "keywords": ["minyak mentah", "crude oil", "brent", "wti", "opec", "lifting minyak", "harga minyak", "uso"],
-        "tickers": ["MEDC", "ENRG", "ELSA", "RUIS", "USO", "BNO", "CL1!", "BRN1!"],
+        "tickers": ["MEDC", "ELSA", "ENRG", "AKRA", "RUIS", "USO", "BNO", "CL1!", "BRN1!"],
     },
     "coal": {
         "name": "Batu Bara",
@@ -72,7 +67,7 @@ COMMODITY_TAXONOMY = {
     "cpo": {
         "name": "Kelapa Sawit",
         "keywords": ["cpo", "kelapa sawit", "sawit", "palm oil", "crude palm oil", "biodiesel", "b35", "b40", "mdex"],
-        "tickers": ["AALI", "LSIP", "TAPG", "DSNG", "SSMS", "SIMP"],
+        "tickers": ["TAPG", "LSIP", "AALI", "DSNG", "SSMS", "SIMP"],
     },
     "bitcoin": {
         "name": "Bitcoin & Crypto Macro",
@@ -264,9 +259,7 @@ def classify_document_to_sectors(
     return matches
 
 
-# =====================================================================
-# STRICT MARKET ISOLATION & PURITY GUARDS
-# =====================================================================
+# Strict market isolation and purity guards
 INDONESIAN_MARKET_MARKERS = re.compile(
     r"\b(?:tbk|perseroan|bursa efek indonesia|idx:|bei|ojk|ihsg|rupiah|pasar reguler|pasar negosiasi)\b|\bpt\s+[a-z0-9]+",
     re.IGNORECASE,
@@ -325,9 +318,7 @@ def is_valid_us_or_global_macro(title: str, text: str = "", symbols: list[str] |
     return False
 
 
-# =====================================================================
-# FOREIGN EXCHANGE & REGIONAL NON-US MARKET DEFINITIONS
-# =====================================================================
+# Foreign exchange and regional non-US market definitions
 
 FOREIGN_EXCHANGE_SUFFIXES: tuple[str, ...] = (
     ".L", ".IL", ".LS",                 # London / UK (LSE)
@@ -442,11 +433,7 @@ def is_pure_us_alert(ticker: str, title: str, raw_text: str = "", extracted_data
     return True
 
 
-# =====================================================================
-# STRICT SINGLE-STOCK TICKER VALIDATION
-# Rejects pseudo-tickers ($GLOBAL_MACRO), commodity futures ($GC),
-# foreign indices ($KOSPI), currencies ($DXY), and noise words.
-# =====================================================================
+# Strict single-stock ticker validation (rejects pseudo-tickers, FX, futures, and noise)
 
 NON_STOCK_TICKER_BLACKLIST: set[str] = {
     # 1. Pseudo-tickers

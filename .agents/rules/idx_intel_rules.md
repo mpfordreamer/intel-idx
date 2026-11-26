@@ -50,5 +50,22 @@ Format headline output rekomendasi: `🎯 Rekomendasi : <NAMA_KELAS_BERSIH>` (no
 - **No Unilateral Left Border Highlight Stripes:** DILARANG KERAS menambahkan garis highlight vertikal di sisi samping kiri kartu (`border-l-2`, `border-l-4`, garis lengkung kuning/neon/ungu, atau `rounded-r-xl`) yang mencirikan template AI generik (AI slop).
 - **Symmetrical Tonal Obsidian Standards:** Seluruh modul kartu wajib memiliki simetri 4 sudut (`rounded-xl` atau `rounded-2xl`), kontras tonal alami (#0A0E17), atau hairline borders merata (`border border-white/5`), mengadopsi standar visual antarmuka Stockbit dan Bloomberg Asia.
 
+## 9. Top-Down Macro & Friendly Investor Mentor Invariant
+- **Strict 3-Tier Top-Down Hierarchy:** Seluruh analisis fundamental pasar modal Indonesia (IHSG) WAJIB menerapkan struktur 3 tingkat berurutan:
+  1. `Tingkat 1: Kondisi Makroekonomi` (Ekonomi global, pertumbuhan ekonomi nasional, kebijakan moneter, nilai tukar).
+  2. `Tingkat 2: Kondisi Sektoral` (Model bisnis industri, pertumbuhan kredit industri OJK, relaksasi fiskal/pajak, kemudahan investasi OSS/PSN).
+  3. `Tingkat 3: Kondisi Perusahaan/Emiten` (Model bisnis emiten, profitabilitas ROE, aspek legalitas, faktor manajemen dan keahlian).
+- **The 7 Core Indonesian Macro Variables:** Analisis makroekonomi domestik WAJIB mencakup dan meninjau 7 variabel spesifik:
+  1. PDB (Pertumbuhan Ekonomi RI YoY)
+  2. Inflasi (IHK terhadap koridor Bank Indonesia)
+  3. Tingkat Bunga (BI-Rate & kebijakan moneter)
+  4. Kurs Rupiah (Nilai tukar spot USD/IDR)
+  5. Anggaran Defisit (Defisit fiskal APBN terhadap PDB < 3%)
+  6. Investasi Swasta (Realisasi PMA & PMDN / hilirisasi)
+  7. Neraca Perdagangan dan Pembayaran (Surplus ekspor bulanan & ketahanan devisa)
+- **Strict Ban on Portfolio Allocation Percentages:** DILARANG KERAS mengeluarkan rekomendasi alokasi berupa angka persentase portofolio buatan (contoh: "alokasi ≤ 5% portofolio", "maksimal 10%"). Arahan alokasi wajib murni kualitatif taktis (contoh: "akumulasi bertahap", "posisi minor defensif", "fokus pada proteksi modal").
+- **Human-Friendly Investor Mentor Persona:** Bahasa penyajian ulasan dan judul kartu/modal wajib ramah, mudah dipahami oleh investor awam, dan tidak menggunakan jargon teknis atau penanda latensi mesin (seperti latency 5.62s). Nada bicara mencerminkan mentor investasi institusional yang bijak dan mengedukasi.
+
+
 
 

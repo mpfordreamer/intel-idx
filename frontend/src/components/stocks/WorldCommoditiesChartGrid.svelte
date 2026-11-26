@@ -190,10 +190,10 @@
         <Flame size={13} class="text-[#E1242E]" />
         <span>{$t("macro.badge")}</span>
       </div>
-      <h2 class="text-xl md:text-2xl font-bold text-white font-outfit tracking-tight">
+      <h2 class="section-title-dashboard">
         {$t("macro.title")}
       </h2>
-      <p class="text-xs md:text-sm text-slate-400 mt-0.5">
+      <p class="section-subtitle-dashboard">
         {$t("macro.subtitle")}
       </p>
     </div>

@@ -1,55 +1,111 @@
-"""
-Dedicated Standalone AI Document Processing Worker.
-Allows decoupling the heavy LangGraph LLM inference pipeline from the FastAPI web server.
-Can run as an independent Docker container service (e.g. idx_intel_worker) or background supervisor.
-"""
+"""Dedicated background worker process for cron jobs, Redis Streams, and Playwright scrapers."""
 
 import asyncio
+from pathlib import Path
 import signal
-import sys
-from app.scheduler import _document_queue_worker
-from app.utils.logger import get_logger, setup_logging
 
+from app.config import get_settings
+from app.scheduler import _document_queue_worker, scheduler
+from app.utils.db_session import engine
+from app.utils.http_client import close_http_client, init_http_client
+from app.utils.logger import get_logger, setup_logging
+from app.utils.redis import close_redis_pool
+
+settings = get_settings()
 setup_logging()
 logger = get_logger("app.worker")
 
 
-async def run_worker():
-    logger.info("Initializing IDX-Intel AI Autonomous Background Worker...")
-    
+async def _initial_sync_and_warmup() -> None:
+    try:
+        from app.services.realtime_market_sync_service import RealtimeMarketSyncService
+        svc = RealtimeMarketSyncService()
+        count = await svc.sync_all_quotes()
+        logger.info(f"Worker initial real-time quotes sync completed ({count} records).")
+    except Exception as se:
+        logger.warning(f"Worker initial real-time sync failed: {se}")
+
+    await asyncio.sleep(3)
+    try:
+        root_cache = Path(__file__).resolve().parent.parent / "cache"
+        idx_macro_file = root_cache / "idx" / "macro_subagent_latest.json"
+        us_macro_file = root_cache / "us" / "macro_subagent_latest.json"
+        comm_proxy_file = root_cache / "commodity" / "commodity_proxies_latest.json"
+
+        from app.services.hermes_service import HermesService
+        hermes = HermesService()
+
+        tasks = []
+        if not idx_macro_file.exists():
+            tasks.append(hermes.get_indonesian_macro_subagent(force_refresh=False))
+        if not us_macro_file.exists():
+            tasks.append(hermes.get_us_macro_subagent(force_refresh=False))
+        if not comm_proxy_file.exists():
+            tasks.append(hermes.get_commodity_equity_proxies(force_refresh=False))
+
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+    except Exception as mw_err:
+        logger.warning(f"Worker macro cache warmup skipped: {mw_err}")
+
+    try:
+        root_cache = Path(__file__).resolve().parent.parent / "cache"
+        us_cache = list((root_cache / "us" / "fundamental").glob("*.json")) if (root_cache / "us" / "fundamental").exists() else []
+        idx_cache = list((root_cache / "idx" / "fundamental").glob("*.json")) if (root_cache / "idx" / "fundamental").exists() else []
+        if len(us_cache) == 0 or len(idx_cache) == 0:
+            from app.services.yahoo_fundamental_service import YahooFundamentalService
+            await YahooFundamentalService().sync_all_stock_fundamentals()
+    except Exception as fe:
+        logger.warning(f"Worker fundamental warmup failed: {fe}")
+
+
+async def _startup_catchup() -> None:
+    delay = getattr(settings, "TERNAK_NEWS_STARTUP_DELAY_SECONDS", 15)
+    await asyncio.sleep(delay)
+    try:
+        from app.services.sector_service import SectorIntelligenceService
+        await SectorIntelligenceService().check_and_run_daily_ternak_news_catchup()
+    except Exception as exc:
+        logger.error(f"Worker startup catch-up failed: {exc}")
+
+
+async def run_worker() -> None:
+    """Initialize pools, start APScheduler and Redis stream workers, and wait for shutdown."""
+    logger.info("Starting IDX-Intel AI dedicated worker container...")
+    await init_http_client()
+
     stop_event = asyncio.Event()
-
-    def _handle_exit():
-        logger.info("Received termination signal. Gracefully stopping worker...")
-        stop_event.set()
-
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
-            loop.add_signal_handler(sig, _handle_exit)
-        except (NotImplementedError, RuntimeError):
-            # Windows signal handlers fallback
+            loop.add_signal_handler(sig, stop_event.set)
+        except NotImplementedError:
             pass
 
-    worker_task = asyncio.create_task(_document_queue_worker())
+    warmup_task = asyncio.create_task(_initial_sync_and_warmup())
+    catchup_task = asyncio.create_task(_startup_catchup())
+    queue_task = asyncio.create_task(_document_queue_worker())
+    scheduler.start()
+    logger.info("Worker scheduler started.")
 
-    # Wait until stop event is signaled or task completes
     try:
-        await worker_task
-    except asyncio.CancelledError:
-        logger.info("Worker task received cancellation.")
-    except Exception as e:
-        logger.error(f"Worker encountered unhandled fatal exception: {e}")
-
-
-def main():
-    try:
-        asyncio.run(run_worker())
-    except KeyboardInterrupt:
-        logger.info("Worker stopped by user.")
-        sys.exit(0)
+        await stop_event.wait()
+    finally:
+        logger.info("Shutting down IDX-Intel AI worker...")
+        try:
+            scheduler.shutdown(wait=False)
+        except Exception:
+            pass
+        for t in (warmup_task, catchup_task, queue_task):
+            t.cancel()
+        await close_http_client()
+        await close_redis_pool()
+        await engine.dispose()
+        logger.info("Worker stopped cleanly.")
 
 
 if __name__ == "__main__":
-    main()
-
+    try:
+        asyncio.run(run_worker())
+    except KeyboardInterrupt:
+        pass

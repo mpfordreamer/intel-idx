@@ -78,28 +78,7 @@ ATURAN RESPON ADAPTIF BERDASARKAN INTENSI PENGGUNA (ADAPTIVE RESPONSE GUIDELINES
    - Fokuskan pertimbangan pada data fundamental organik, akumulasi konglomerat/institusi besar, transmisi makro-komoditas riil, dan rebalancing indeks (MSCI/FTSE).
 """.strip()
 
-# =========================================================================
-# 🧠 HERMES AUTONOMOUS SELF-LEARNING AGENT ENGINE (DORMANT / PREPARATION STUB)
-# NOTE: Inactive as requested by user ("do not execute it now, but just prepare it.
-# if possible just make the code but comment it because i do not want to use it recently").
-# Ready for future activation with Nous Hermes 3 / Agentic reflection loops.
-# =========================================================================
-# class HermesAutonomousLearner:
-#     """
-#     Autonomous self-learning loop based on Nous Hermes architecture.
-#     Evaluates predictive corporate action recommendations against market reaction,
-#     persisting synthetic lessons to PostgreSQL agent_memory table.
-#     """
-#     def __init__(self, agent_id: str = "hermes-prime-v1"):
-#         self.agent_id = agent_id
-#         self.reflection_memory = []
-#
-#     async def reflect_and_crystallize_skill(self, ticker: str, original_recommendation: str, price_delta_3d: float):
-#         # 1. Compute validation error
-#         # 2. Generate critique with 9-pilar prompt
-#         # 3. Store distilled heuristic rule in PostgreSQL
-#         pass
-# =========================================================================
+# Hermes autonomous self-learning stub intentionally inactive until reflection loops are enabled.
 
 
 ANTISLOP_BANNED_PATTERNS = [
@@ -914,13 +893,7 @@ class ChatAgentService:
                 details={"provider": settings.LLM_PROVIDER, "model": settings.LLM_MODEL},
             )
 
-            # ==============================================================================
-            # [DEVELOPER GUIDE: CHAT ENGINE STRATEGY]
-            # Menentukan apakah request diproses oleh Hermes Agent (:8642) atau LangGraph.
-            # - 'hermes'    : Paksa eksekusi via Hermes Agent
-            # - 'langgraph' : Paksa eksekusi via LangGraph / LLMFactory
-            # - 'auto'      : AUTO_HERMES memakai Hermes, persona lain memakai LangGraph
-            # ==============================================================================
+            # Engine routing: 'hermes' forces Hermes (:8642), 'langgraph' forces LangGraph, 'auto' routes AUTO_HERMES to Hermes
             req_engine = getattr(request, "engine", "auto")
             if req_engine == "hermes":
                 use_hermes = True

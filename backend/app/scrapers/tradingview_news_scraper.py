@@ -13,6 +13,7 @@ from app.services.sector_mapping import (
     is_valid_single_stock_ticker,
     NON_US_EXCHANGE_PREFIXES,
 )
+from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 
 logger = get_logger("scraper.tradingview_news")
@@ -38,14 +39,14 @@ class TradingViewNewsScraper(BaseScraper):
         reraise=True,
     )
     async def _fetch_headlines(self, url: str) -> dict[str, Any]:
-        async with httpx.AsyncClient(timeout=4.0) as client:
-            headers = {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-                "Accept": "application/json",
-            }
-            response = await client.get(url, headers=headers)
-            response.raise_for_status()
-            return response.json()
+        client = get_http_client()
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept": "application/json",
+        }
+        response = await client.get(url, headers=headers, timeout=4.0)
+        response.raise_for_status()
+        return response.json()
 
     @staticmethod
     def _extract_ast_text(node: Any) -> str:
@@ -233,12 +234,12 @@ class TradingViewNewsScraper(BaseScraper):
 
                 story_details: dict[str, str] = {}
                 if candidate_items:
-                    async with httpx.AsyncClient(timeout=4.0) as client:
-                        tasks = [self._fetch_story_detail(client, item["id"]) for item in candidate_items]
-                        results = await asyncio.gather(*tasks, return_exceptions=True)
-                        for item, res in zip(candidate_items, results):
-                            if isinstance(res, str) and res:
-                                story_details[item["id"]] = res
+                    client = get_http_client()
+                    tasks = [self._fetch_story_detail(client, item["id"]) for item in candidate_items]
+                    results = await asyncio.gather(*tasks, return_exceptions=True)
+                    for item, res in zip(candidate_items, results):
+                        if isinstance(res, str) and res:
+                            story_details[item["id"]] = res
 
                 documents.extend(self._parse_items(res_en, max_items=max_items, story_details=story_details))
         except Exception as e:

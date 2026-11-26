@@ -1,12 +1,11 @@
 <script lang="ts">
   import Navbar from '../../components/layout/Navbar.svelte';
   import Footer from '../../components/layout/Footer.svelte';
-  import { t } from '../../lib/i18n';
+  import { t, language } from '../../lib/i18n';
   import {
     WhatsappLogo,
     CaretLeft,
     ArrowSquareOut,
-    Sparkle,
     ShieldCheck,
     QrCode,
     Users,
@@ -30,27 +29,20 @@
         <span>{$t("connect.back")}</span>
       </a>
       <div class="flex items-center gap-2 text-xs text-slate-400 font-mono">
-        <span class="flex h-2 w-2 relative">
-          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-          <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-        </span>
-        <span class="text-emerald-400 font-semibold">Komunitas WhatsApp Aktif</span>
+        <span class="inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+        <span class="text-emerald-400 font-semibold">{$language === 'en' ? 'Active WhatsApp Community' : 'Komunitas WhatsApp Aktif'}</span>
       </div>
     </div>
 
     <!-- Community Invitation Card -->
-    <div class="glass-card w-full p-6 sm:p-10 md:p-12 border-[#22c55e]/30 text-center shadow-[0_20px_60px_rgba(0,0,0,0.6)] relative overflow-hidden">
-      <!-- Glow background accent -->
-      <div class="absolute -top-24 left-1/2 -translate-x-1/2 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
-
+    <div class="glass-card w-full p-6 sm:p-10 md:p-12 border-[#22c55e]/30 text-center shadow-2xl relative overflow-hidden">
       <!-- Icon Header -->
-      <div class="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto mb-4 shadow-lg shadow-emerald-500/20">
+      <div class="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto mb-4">
         <WhatsappLogo size={36} weight="fill" />
       </div>
 
       <!-- Badge -->
-      <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-xs font-semibold text-emerald-400 mb-3">
-        <Sparkle size={13} class="text-emerald-400" />
+      <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-xs font-semibold text-emerald-400 mb-3">
         <span>{$t("connect.badge")}</span>
       </div>
 
@@ -66,7 +58,9 @@
       <div class="w-64 h-64 sm:w-72 sm:h-72 bg-white rounded-3xl mx-auto p-4 flex flex-col items-center justify-center shadow-2xl relative border-2 border-emerald-500/40 group hover:scale-[1.02] transition-transform duration-300">
         <img
           src={COMMUNITY_QR_IMAGE}
-          alt="QR Code Komunitas WhatsApp Ternak Saham"
+          alt={$language === 'en' ? 'Ternak Saham WhatsApp Community QR Code' : 'QR Code Komunitas WhatsApp Ternak Saham'}
+          width="288"
+          height="288"
           class="w-full h-full object-contain rounded-2xl"
           loading="eager"
         />
@@ -95,11 +89,11 @@
       <!-- Verified Community Guarantee -->
       <div class="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
         <ShieldCheck size={15} class="text-emerald-400" />
-        <span>Komunitas Resmi Ternak Saham • Bebas Biaya & Terverifikasi</span>
+        <span>{$language === 'en' ? 'Official Ternak Saham Community • Free & Verified' : 'Komunitas Resmi Ternak Saham • Bebas Biaya & Terverifikasi'}</span>
       </div>
 
       <!-- How to Join Step-by-Step Instructions -->
-      <div class="mt-10 bg-slate-900/60 border border-slate-800 rounded-2xl p-6 text-left max-w-xl mx-auto backdrop-blur-sm">
+      <div class="mt-10 bg-slate-900/80 border border-slate-800 rounded-2xl p-6 text-left max-w-xl mx-auto">
         <div class="flex items-center gap-2 mb-3">
           <Users size={18} class="text-emerald-400" />
           <h2 class="font-outfit font-bold text-sm text-white">

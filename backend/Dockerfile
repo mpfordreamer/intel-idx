@@ -1,6 +1,4 @@
-# ==============================================================================
-# IDX-Intel AI — Enterprise Corporate Action Intelligence Bot Dockerfile
-# ==============================================================================
+# IDX-Intel AI application container image
 FROM python:3.11-slim
 
 # Set environment variables for Python runtime optimization

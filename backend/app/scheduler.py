@@ -298,6 +298,117 @@ if getattr(_settings, "TERNAK_NEWS_DAILY_ENABLED", True):
     )
 
 
+async def scheduled_daily_macro_intelligence_sync():
+    """
+    Automated daily cron sync executing at 06:00 WIB (23:00 UTC).
+    Pre-computes and refreshes persistent disk cache:
+    1. IDX Macro Subagent: backend/cache/idx/macro_subagent_latest.json
+    2. Commodity Proxies Radar: backend/cache/commodity/commodity_proxies_latest.json
+    3. US Macro Subagent: backend/cache/us/macro_subagent_latest.json
+    """
+    logger.info("Executing scheduled daily Macro Intelligence Sync (06:00 WIB)...")
+    try:
+        from app.services.hermes_service import HermesService
+        hermes = HermesService()
+        idx_res = await hermes.get_indonesian_macro_subagent(force_refresh=True)
+        comm_res = await hermes.get_commodity_equity_proxies(force_refresh=True)
+        us_res = await hermes.get_us_macro_subagent(force_refresh=True)
+        logger.info(
+            f"Daily Macro Intelligence Sync completed: "
+            f"IDX Score={idx_res.get('composite_macro_score')}, "
+            f"Commodities={len(comm_res.get('commodities', []))}, "
+            f"US Score={us_res.get('composite_macro_score')}"
+        )
+        return {
+            "status": "success",
+            "synced": ["idx", "commodity", "us"],
+            "idx_score": idx_res.get('composite_macro_score'),
+            "commodities_count": len(comm_res.get('commodities', [])),
+            "us_score": us_res.get('composite_macro_score'),
+        }
+    except Exception as e:
+        logger.error(f"Failed to execute daily Macro Intelligence Sync: {e}")
+        return {"status": "error", "error": str(e)}
+
+
+# Schedule daily macro intelligence sync at 06:00 WIB (23:00 UTC)
+scheduler.add_job(
+    scheduled_daily_macro_intelligence_sync,
+    'cron',
+    hour=23,  # 23:00 UTC = 06:00 WIB
+    minute=0,
+    id="daily_macro_intelligence_sync",
+    replace_existing=True,
+    misfire_grace_time=3600,
+)
+logger.info("Scheduled daily Macro Intelligence Sync at 06:00 WIB (23:00 UTC)")
+
+
+async def scheduled_weekly_macro_baseline_sync():
+    """
+    Automated weekly cron sync executing every 1 week (Monday 06:15 WIB / Sunday 23:15 UTC).
+    Archives historical Week-over-Week macro comparison snapshots to JSONL files:
+    - backend/cache/idx/macro_weekly_history.jsonl
+    - backend/cache/us/macro_weekly_history.jsonl
+    """
+    logger.info("Executing scheduled weekly Macro Baseline Archive Sync (every 1 week)...")
+    try:
+        from app.services.hermes_service import HermesService
+        hermes = HermesService()
+        res = await hermes.archive_weekly_macro_baseline()
+        logger.info(f"Weekly Macro Baseline Archive Sync completed: {res}")
+        return res
+    except Exception as e:
+        logger.error(f"Failed to execute weekly Macro Baseline Archive Sync: {e}")
+        return {"status": "error", "error": str(e)}
+
+
+# Schedule weekly macro baseline comparison sync every 1 week (Monday 06:15 WIB = Sunday 23:15 UTC)
+scheduler.add_job(
+    scheduled_weekly_macro_baseline_sync,
+    'cron',
+    day_of_week='sun',
+    hour=23,
+    minute=15,
+    id="weekly_macro_baseline_sync",
+    replace_existing=True,
+    misfire_grace_time=36000,
+)
+logger.info("Scheduled weekly Macro Baseline Comparison Sync every 1 week (Mon 06:15 WIB / Sun 23:15 UTC)")
+
+
+async def scheduled_commodity_radar_idx_morning_sync():
+    """
+    Automated daily morning cron sync executing at 06:30 WIB (23:30 UTC).
+    Refreshes physical commodity quotes and Commodity Radar for IDX stocks
+    (backend/cache/commodity/commodity_proxies_latest.json) ahead of IDX market open.
+    """
+    logger.info("Executing scheduled morning Commodity Radar for IDX Sync (06:30 WIB)...")
+    try:
+        from app.services.hermes_service import HermesService
+        hermes = HermesService()
+        comm_res = await hermes.get_commodity_equity_proxies(force_refresh=True)
+        count = len(comm_res.get("commodities", []))
+        logger.info(f"Morning Commodity Radar for IDX Sync completed ({count} commodities refreshed).")
+        return {"status": "success", "commodities_count": count}
+    except Exception as e:
+        logger.error(f"Failed to execute morning Commodity Radar for IDX Sync: {e}")
+        return {"status": "error", "error": str(e)}
+
+
+# Schedule morning Commodity Radar for IDX sync every day at 06:30 WIB (23:30 UTC)
+scheduler.add_job(
+    scheduled_commodity_radar_idx_morning_sync,
+    'cron',
+    hour=23,  # 23:30 UTC = 06:30 WIB
+    minute=30,
+    id="commodity_radar_idx_morning_sync",
+    replace_existing=True,
+    misfire_grace_time=3600,
+)
+logger.info("Scheduled morning Commodity Radar for IDX Sync every day at 06:30 WIB (23:30 UTC)")
+
+
 async def scheduled_ternak_weekly_radar():
     """
     Weekly automated broadcast pipeline for Ternak Saham News Sector Radar:
@@ -444,3 +555,53 @@ scheduler.add_job(
     misfire_grace_time=300,
 )
 logger.info("Scheduled Periodic Economic Calendar Live Sync every 15 minutes (*/15)")
+
+
+async def scheduled_mindset_community_broadcast():
+    """Dispatches AI-generated investor mindset broadcast to General Group on Mon/Wed/Fri at 08:00 WIB."""
+    logger.info("Executing scheduled Mon/Wed/Fri Investor Mindset Broadcast (08:00 WIB)...")
+    try:
+        from app.services.broadcast_service import BroadcastService
+        svc = BroadcastService()
+        result = await svc.broadcast_multichannel(category="mindset", channels=["whatsapp"])
+        logger.info(f"Investor Mindset Broadcast completed: status={result.status}")
+    except Exception as e:
+        logger.error(f"Failed to execute Investor Mindset Broadcast: {e}")
+
+
+scheduler.add_job(
+    scheduled_mindset_community_broadcast,
+    'cron',
+    day_of_week='mon,wed,fri',
+    hour=1,
+    minute=0,
+    id="mindset_community_mwf_broadcast",
+    replace_existing=True,
+    misfire_grace_time=36000,
+)
+logger.info("Scheduled Investor Mindset Broadcast (Mon/Wed/Fri 08:00 WIB / 01:00 UTC)")
+
+
+async def scheduled_sunday_macro_summary_community_broadcast():
+    """Dispatches Sunday weekly macroeconomic summary with closing investor quote at 08:00 WIB."""
+    logger.info("Executing scheduled Sunday Macroeconomic Summary Broadcast (08:00 WIB)...")
+    try:
+        from app.services.broadcast_service import BroadcastService
+        svc = BroadcastService()
+        result = await svc.broadcast_multichannel(category="mindset_macro", channels=["whatsapp"])
+        logger.info(f"Sunday Macroeconomic Summary Broadcast completed: status={result.status}")
+    except Exception as e:
+        logger.error(f"Failed to execute Sunday Macroeconomic Summary Broadcast: {e}")
+
+
+scheduler.add_job(
+    scheduled_sunday_macro_summary_community_broadcast,
+    'cron',
+    day_of_week='sun',
+    hour=1,
+    minute=0,
+    id="mindset_community_sunday_macro_broadcast",
+    replace_existing=True,
+    misfire_grace_time=36000,
+)
+logger.info("Scheduled Sunday Weekly Macro Summary Broadcast (Sun 08:00 WIB / 01:00 UTC)")
