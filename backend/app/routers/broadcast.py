@@ -10,6 +10,7 @@ from fastapi import APIRouter, Body, HTTPException, Query, status
 from fastapi.responses import HTMLResponse
 
 from app.config import get_settings
+from app.schemas.response_schema import COMMON_ERROR_RESPONSES
 from app.schemas.broadcast_schema import (
     BroadcastConfigResponse,
     BroadcastResponse,
@@ -32,28 +33,27 @@ waha_client = WAHAClient()
 
 
 
-# =========================================================================
 # 1. 📲 WHATSAPP BROADCAST ENDPOINT
-# =========================================================================
 
 @router.post(
     "/whatsapp",
-    summary="Broadcast news analysis to WhatsApp",
+    summary="Broadcast market intelligence alert to WhatsApp",
     response_model=BroadcastResponse,
+    responses=COMMON_ERROR_RESPONSES,
     status_code=status.HTTP_200_OK,
 )
 async def broadcast_whatsapp(
     request: Optional[PlatformBroadcastRequest] = Body(default=None),
     category: Optional[str] = Query(
-        default=None, description="Optional category fallback (idx, us, macro, btc, xau, commodity, etc.)"
+        default=None, description="Market category (idx, us, macro, btc, xau, commodity, mindset, mindset_macro)"
     ),
-    target: Optional[str] = Query(default=None, description="Optional target phone override"),
+    target: Optional[str] = Query(default=None, description="Optional target WhatsApp phone or group JID override"),
 ):
     """
-    Dispatches market intelligence alert to WhatsApp via WAHA.
-    Target defaults to configured group ID or default phone number (6285128071646@c.us).
-    Override target with a phone number (e.g. 6285183071646@c.us) for direct testing.
-    Supports fan-out to other platforms via `also_broadcast_to`.
+    Dispatch formatted market or investor mindset alerts to WhatsApp via WAHA.
+
+    **Data Source & Caching:** Live subagent/sector intelligence or AI synthesis via LLMFactory.
+    **Notes:** Supports `target` override for single-recipient testing and `also_broadcast_to` fan-out.
     """
     target_category = (request.category if request else None) or category or "idx"
     channels = ["whatsapp"]
@@ -78,9 +78,42 @@ async def broadcast_whatsapp(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# =========================================================================
+@router.post(
+    "/mindset",
+    summary="Broadcast AI mindset or weekly macro summary",
+    response_model=BroadcastResponse,
+    responses=COMMON_ERROR_RESPONSES,
+    status_code=status.HTTP_200_OK,
+)
+async def broadcast_mindset_community(
+    mode: Literal["mindset", "mindset_macro"] = Query(
+        default="mindset",
+        description="Content mode: 'mindset' for market-aligned mindset or 'mindset_macro' for Sunday macro summary + quote",
+    ),
+    target: Optional[str] = Query(
+        default=None,
+        description="Optional WhatsApp phone or group JID override (defaults to General Group Ternak Saham Community)",
+    ),
+):
+    """
+    Generate dynamic Indonesian mindset or macro summary copy using live IDX/US market regimes and send via WAHA.
+
+    **Data Source & Caching:** Live subagent context from HermesService synthesized via LLMFactory without static fallback copy.
+    **Notes:** Defaults to General Group `120363430810440986@g.us`; pass `target` for direct sandbox testing.
+    """
+    target_overrides = {"whatsapp": target} if target else {}
+    try:
+        return await broadcast_service.broadcast_multichannel(
+            category=mode,
+            channels=["whatsapp"],
+            target_overrides=target_overrides,
+        )
+    except Exception as e:
+        logger.error(f"Mindset community broadcast controller error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 # 2. ✈️ TELEGRAM BROADCAST ENDPOINT
-# =========================================================================
 
 @router.post(
     "/telegram",
@@ -122,9 +155,7 @@ async def broadcast_telegram(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# =========================================================================
 # 3. 🎮 DISCORD BROADCAST ENDPOINT
-# =========================================================================
 
 @router.post(
     "/discord",
@@ -167,9 +198,7 @@ async def broadcast_discord(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# =========================================================================
 # 4. 🌐 WEBSITE FEED BROADCAST ENDPOINT (JSON SCHEMA FOR FRONTEND)
-# =========================================================================
 
 @router.post(
     "/website",
@@ -230,9 +259,7 @@ async def get_website_broadcast_feed(
     )
 
 
-# =========================================================================
-# 5. 🚀 UNIFIED MULTI-CHANNEL BROADCAST GATEWAY
-# =========================================================================
+# Unified multi-channel broadcast gateway
 
 @router.post(
     "",
@@ -264,9 +291,7 @@ async def broadcast_multichannel(request: MultiChannelBroadcastRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# =========================================================================
 # 6. ⚙️ DYNAMIC ROUTING CONFIGURATION & VISUAL QR DASHBOARD
-# =========================================================================
 
 @router.get(
     "/config",

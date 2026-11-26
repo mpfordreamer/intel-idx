@@ -19,7 +19,7 @@
 </script>
 
 <section id="faq" class="py-20 px-4 md:px-8 max-w-6xl w-full mx-auto">
-  <h2 class="font-outfit font-extrabold text-2xl md:text-4xl text-white text-center mb-12" use:reveal={{ delay: 100 }}>
+  <h2 class="section-title-landing text-center mb-12" use:reveal={{ delay: 100 }}>
     {$t("faq.title")}
   </h2>
 

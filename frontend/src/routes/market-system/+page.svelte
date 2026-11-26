@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
+  import { browser } from '$app/environment';
   import { page } from '$app/stores';
   import { t } from '../../lib/i18n';
   import DashboardNavbar from '../../components/layout/DashboardNavbar.svelte';
@@ -11,6 +12,9 @@
   import StockDetailModal from '../../components/stocks/StockDetailModal.svelte';
   import HotNewsSection from '../../components/stocks/HotNewsSection.svelte';
   import MacroNewsCouncilSuite from '../../components/stocks/MacroNewsCouncilSuite.svelte';
+  import TopDownMacroNewsSection from '../../components/stocks/TopDownMacroNewsSection.svelte';
+  import IHSGMacroSuite from '../../components/stocks/IHSGMacroSuite.svelte';
+  import USMacroSuite from '../../components/stocks/USMacroSuite.svelte';
   import FloatingTanyaAI from '../../components/common/FloatingTanyaAI.svelte';
   import HermesReasoningModal from '../../components/stocks/HermesReasoningModal.svelte';
 
@@ -27,6 +31,7 @@
     activeDetailStock,
     fetchBarometer,
     fetchStocks,
+    prefetchMarketEndpoints,
     setMarketFilter,
     setSearchTerm,
     setGridPage,
@@ -36,22 +41,21 @@
 
   import { initMarketStream, marketTicks } from '../../controllers/marketStreamController';
   import type { MarketType } from '../../models/stockGrid.types';
-  import { Sparkle, Scales, ArrowsClockwise } from 'phosphor-svelte';
+  import { Scales, ArrowsClockwise } from 'phosphor-svelte';
 
   let cleanupWs: () => void = () => {};
   let isHermesModalOpen = false;
 
   // URL searchParams sync (Defaults to 'idx' - IHSG first when no param provided)
-  $: {
-    const rawMarket = $page.url.searchParams.get("market");
+  $: if (browser) {
+    const rawMarket = $page?.url?.searchParams?.get("market");
     const target: MarketType =
-      rawMarket === "macro"
-        ? "all"
-        : (["all", "idx", "us", "btc", "xau", "congress"].includes(rawMarket || "")
-            ? (rawMarket as MarketType)
-            : "idx");
+      (["all", "idx", "us", "btc", "xau", "congress", "macro"].includes(rawMarket || "")
+        ? (rawMarket as MarketType)
+        : "idx");
     if (target !== $currentMarket) {
       setMarketFilter(target);
+      prefetchMarketEndpoints(target);
     }
   }
 
@@ -63,6 +67,7 @@
     ]);
     fetchBarometer();
     fetchStocks();
+    prefetchMarketEndpoints($currentMarket);
   });
 
   onDestroy(() => {
@@ -91,10 +96,6 @@
   <main class="flex-1 max-w-[1400px] w-full mx-auto px-4 md:px-8 py-6 md:py-10">
     <!-- Page Header -->
     <div class="mb-8">
-      <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full border border-[#E1242E]/40 bg-[#E1242E]/10 text-xs font-semibold text-white mb-3 backdrop-blur-sm">
-        <Sparkle size={14} class="text-[#E1242E] animate-pulse" />
-        <span>Market Intelligence System</span>
-      </div>
       <div class="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 class="font-outfit font-extrabold text-2xl sm:text-3xl md:text-4xl text-white tracking-tight">
@@ -124,16 +125,28 @@
     <!-- 0. Dynamic Dual Marquee Ticker Strip (Sesi Bursa & Kurs Acuan WITA) -->
     <GlobalMarketTickerStrip />
 
-    <!-- 1. Main Interactive Hero Live Chart with On-Demand Coordinates & Auto Context Filter -->
-    <MarketChartHero
-      barometerItems={$barometerList}
-      selectedTicker={$selectedBarometer}
-    />
+    <!-- 1. Main Interactive Hero Live Chart with On-Demand Coordinates & Auto Context Filter (Omitted in Macro mode) -->
+    {#if $currentMarket !== 'macro'}
+      <MarketChartHero
+        barometerItems={$barometerList}
+        selectedTicker={$selectedBarometer}
+      />
+    {/if}
 
-    {#if $currentMarket === 'all' || $currentMarket === 'xau'}
-      <!-- Macro & Commodities Institutional News, Calendar & Council Suite -->
-      <MacroNewsCouncilSuite />
+    {#if $currentMarket === 'macro'}
+      <!-- Dedicated Top Down Macro News & Global Condition Intelligence for Investors -->
+      <TopDownMacroNewsSection />
+    {:else if $currentMarket === 'all' || $currentMarket === 'xau'}
+      <!-- Commodities Institutional News, Calendar & Council Suite -->
+      <MacroNewsCouncilSuite isTopDownMacro={false} />
     {:else}
+      <!-- 1.5 Dedicated Macro Intelligence Suite (IDX Macro for BEI, US Macro for Wall Street) -->
+      {#if $currentMarket === 'idx'}
+        <IHSGMacroSuite onOpenDetails={(stock) => openStockDetail(stock)} />
+      {:else if $currentMarket === 'us'}
+        <USMacroSuite onOpenDetails={(stock) => openStockDetail(stock)} />
+      {/if}
+
       <!-- 2. Integrated Wide Search Bar (with Left Icon/Toggle for US Congress Trades) -->
       <div class="flex items-center gap-3 mb-6 w-full">
         {#if $currentMarket === 'us' || $currentMarket === 'congress'}
@@ -172,6 +185,7 @@
           onSelectStock={() => {}}
           onPageChange={(p) => setGridPage(p)}
           onOpenDetails={(stock) => openStockDetail(stock)}
+          onOpenTopDown={() => (isHermesModalOpen = true)}
         />
       {/if}
 

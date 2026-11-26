@@ -75,15 +75,14 @@ class EngineOrchestrator:
         configured = getattr(settings, "DEFAULT_ANALYSIS_ENGINE", "hermes")
         return str(configured).strip().lower() if configured else "hermes"
 
-    # =========================================================================
     # 1. 🏢 FORENSIK EMITEN (IDX & US EQUITIES)
-    # =========================================================================
 
     async def execute_emiten_forensics(
         self,
         ticker: str,
         market: str = "idx",
         engine: Optional[str] = None,
+        router_mode: Optional[str] = None,
     ) -> HermesForensicResponse:
         """
         Orkestrasi audit forensik emiten:
@@ -153,6 +152,7 @@ class EngineOrchestrator:
                 ticker=ticker_clean,
                 market=market,
                 context=dossier_text,
+                router_mode=router_mode,
             )
             try:
                 redis = await get_redis_client()
@@ -260,14 +260,13 @@ class EngineOrchestrator:
             logger.debug(f"[execute_emiten_forensics] Redis write skipped for {redis_key}: {rw_err}")
         return lg_resp
 
-    # =========================================================================
     # 2. 🟡 FORENSIK MAKRO XAU/USD (EMAS)
-    # =========================================================================
 
     async def execute_xau_forensics(
         self,
         context: Optional[str] = None,
         engine: Optional[str] = None,
+        router_mode: Optional[str] = None,
     ) -> HermesXAUAnalysisResponse:
         """
         Orkestrasi sintesis makro XAU/USD (Emas):
@@ -290,18 +289,20 @@ class EngineOrchestrator:
                 overview = await fund_svc.get_global_macro_fundamental()
                 gold_data = overview.gold_xauusd
                 return await self.hermes_svc.analyze_xau_forensics(
-                    gold_price_usd=gold_data.spot_price_usd if gold_data else 2735.50,
-                    dxy_index=gold_data.dxy_dollar_index if gold_data else 104.2,
-                    us10y_yield=gold_data.us_10y_tips_real_yield_pct if gold_data else 4.25,
+                    gold_price_usd=gold_data.spot_price_usd if gold_data else None,
+                    dxy_index=gold_data.dxy_dollar_index if gold_data else None,
+                    us10y_yield=gold_data.us_10y_tips_real_yield_pct if gold_data else None,
                     context=context,
+                    router_mode=router_mode,
                 )
             except Exception as e:
-                logger.warning(f"Failed to fetch live macro data for Hermes XAU, using defaults: {e}")
+                logger.warning(f"Failed to fetch live macro data for Hermes XAU: {e}")
                 return await self.hermes_svc.analyze_xau_forensics(
-                    gold_price_usd=2735.50,
-                    dxy_index=104.2,
-                    us10y_yield=4.25,
+                    gold_price_usd=None,
+                    dxy_index=None,
+                    us10y_yield=None,
                     context=context,
+                    router_mode=router_mode,
                 )
 
         # ---------------------------------------------------------------------
@@ -321,30 +322,29 @@ class EngineOrchestrator:
             acc = gold.central_bank_net_accumulation_tonnes
             thesis_text = gold.thesis
         except Exception as ge:
-            logger.warning(f"Using default macro values for LangGraph XAU summary: {ge}")
-            spot = 2735.50
-            dxy = 104.10
-            yield_tips = 1.95
-            regime = "BULLISH_SAFE_HAVEN"
-            rec = "BUY"
+            logger.warning(f"Failed live XAU macro fetch for LangGraph summary: {ge}")
+            spot = 0.0
+            dxy = 0.0
+            yield_tips = 0.0
+            regime = "DATA_UNAVAILABLE"
+            rec = "HOLD WATCH"
             aisc = 1420.0
-            acc = 290.0
-            thesis_text = "Emas didukung oleh akumulasi cadangan devisa bank sentral global dan real yield yang stabil."
+            acc = 0.0
+            thesis_text = "Data live XAU/DXY/US10Y belum tersedia; menunggu pembaruan scraper dari server."
 
         thesis = (
-            f"*RINGKASAN MAKRO EMAS (XAU/USD) — ENGINE LANGGRAPH*\n"
-            f"Harga Emas Spot: ${spot:,.2f} USD | Indeks Dolar AS (DXY): {dxy:.2f} | "
-            f"Imbal Hasil Riil US 10Y TIPS: {yield_tips:.2f}%\n"
+            f"*RINGKASAN MAKRO EMAS (XAU/USD) - ENGINE LANGGRAPH*\n"
+            f"Harga Emas Spot: {f'${spot:,.2f} USD' if spot > 0 else 'Belum tersedia'} | "
+            f"Indeks Dolar AS (DXY): {f'{dxy:.2f}' if dxy > 0 else '-'} | "
+            f"Estimasi Real Yield: {f'{yield_tips:.2f}%' if yield_tips != 0 else '-'}\n"
             f"------------------------------------------------\n\n"
             f"1. Status Pasar & Rezim Moneter\n"
             f"- Rezim Safe Haven: {regime}\n"
             f"- Rekomendasi Konsensus: 🎯 {rec}\n"
-            f"- Floor Support Industri Pertambangan (AISC): ${aisc:,.2f}/oz\n\n"
-            f"2. Cadangan Devisa Bank Sentral Global\n"
-            f"- Akumulasi Bersih: ~{acc:.1f} ton kuartalan (PBoC, RBI, dsb.)\n\n"
-            f"3. Tesis Analisis Makro\n"
+            f"- Floor Biaya Tambang Industri (AISC): ${aisc:,.2f}/oz\n\n"
+            f"2. Tesis Analisis Makro\n"
             f"{thesis_text}\n\n"
-            f"> *Tips:* Gunakan parameter ?engine=hermes untuk analisis ekonometrik mendalam dan skenario kebijakan The Fed."
+            f"> *Catatan:* Gunakan parameter ?engine=hermes untuk analisis 1Q/1Y mendalam dan syarat invalidasi."
         )
 
         duration = round(time.perf_counter() - start_time, 2)
@@ -354,18 +354,17 @@ class EngineOrchestrator:
             macro_thesis=thesis,
             key_drivers=[
                 "US Real Yields & Fed Neutral Rate Expectations",
-                "Central Bank Gold Reserve Accumulation (PBoC, RBI)",
+                "Central Bank Gold Reserve Accumulation",
                 "DXY Liquidity & De-dollarization Trends",
-                "Geopolitical Risk Premium & Safe Haven Demand",
+                "Geopolitical Risk Premium & Invalidation Levels",
             ],
             latency_seconds=duration,
             engine="langgraph",
+            router_used="default",
             model="langgraph-deterministic",
         )
 
-    # =========================================================================
     # 3. 🟠 FORENSIK MAKRO BTC/USD (BITCOIN & REAL YIELD)
-    # =========================================================================
 
     async def execute_btc_forensics(
         self,
@@ -462,9 +461,7 @@ class EngineOrchestrator:
             model="langgraph-deterministic",
         )
 
-    # =========================================================================
     # 4. 🛡️ AUDIT KESEHATAN SISTEM OTONOM (SYSTEM HEALTH AUDIT)
-    # =========================================================================
 
     async def execute_system_audit(
         self,

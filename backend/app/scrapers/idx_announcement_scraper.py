@@ -74,10 +74,17 @@ class IDXAnnouncementScraper(BaseScraper):
         reraise=True,
     )
     async def _fetch_announcements(self) -> dict:
+        from app.utils.scraper_guard import UniversalScraperGuard
+        if not UniversalScraperGuard.is_domain_available("idx.co.id"):
+            logger.warning("ScraperGuard circuit OPEN for idx.co.id. Skipping announcement fetch.")
+            return {"Replies": []}
+        await UniversalScraperGuard.pace("idx.co.id")
+        stealth_ua = UniversalScraperGuard.get_stealth_headers("idx.co.id")["User-Agent"]
+
         async with async_playwright() as p:
             browser = await p.chromium.launch(headless=True)
             context = await browser.new_context(
-                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                user_agent=stealth_ua,
                 viewport={"width": 1920, "height": 1080},
                 accept_downloads=True
             )
@@ -151,10 +158,17 @@ class IDXAnnouncementScraper(BaseScraper):
         reraise=True,
     )
     async def _fetch_news(self) -> dict:
+        from app.utils.scraper_guard import UniversalScraperGuard
+        if not UniversalScraperGuard.is_domain_available("idx.co.id"):
+            logger.warning("ScraperGuard circuit OPEN for idx.co.id. Skipping news fetch.")
+            return {"Items": []}
+        await UniversalScraperGuard.pace("idx.co.id")
+        stealth_ua = UniversalScraperGuard.get_stealth_headers("idx.co.id")["User-Agent"]
+
         async with async_playwright() as p:
             browser = await p.chromium.launch(headless=True)
             context = await browser.new_context(
-                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                user_agent=stealth_ua,
                 viewport={"width": 1920, "height": 1080}
             )
             page = await context.new_page()

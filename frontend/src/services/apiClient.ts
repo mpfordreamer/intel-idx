@@ -13,6 +13,138 @@ export function resolveApiUrl(path: string): string {
   return API_BASE_URL ? `${API_BASE_URL}${path}` : path;
 }
 
+interface SyncCacheEntry<T> {
+  data: T;
+  cachedAt: number;
+}
+
+const SYNC_CACHE_PREFIX = "idx_swr:";
+const memoryCache = new Map<string, SyncCacheEntry<any>>();
+const inFlightGets = new Map<string, Promise<any>>();
+
+/**
+ * Synchronously reads cached API payload from L1 memory or localStorage (<1ms).
+ * Only stores real backend responses previously fetched (never synthetic fallbacks).
+ */
+export function getSyncCache<T>(endpoint: string, maxAgeMs: number = 30 * 60 * 1000): T | null {
+  const key = resolveApiUrl(endpoint);
+  const now = Date.now();
+
+  const mem = memoryCache.get(key);
+  if (mem) {
+    if (now - mem.cachedAt <= maxAgeMs) {
+      return mem.data as T;
+    }
+    memoryCache.delete(key);
+  }
+
+  if (typeof window === "undefined" || !window.localStorage) {
+    return null;
+  }
+
+  try {
+    const raw = window.localStorage.getItem(`${SYNC_CACHE_PREFIX}${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SyncCacheEntry<T>;
+    if (!parsed || typeof parsed.cachedAt !== "number" || parsed.data === undefined) {
+      return null;
+    }
+    if (now - parsed.cachedAt <= maxAgeMs) {
+      memoryCache.set(key, parsed);
+      return parsed.data;
+    }
+    window.localStorage.removeItem(`${SYNC_CACHE_PREFIX}${key}`);
+  } catch {
+    // Ignore malformed JSON or storage access errors
+  }
+  return null;
+}
+
+/**
+ * Persists a real backend response into L1 memory and localStorage for instant subsequent renders.
+ */
+export function setSyncCache<T>(endpoint: string, data: T): void {
+  const key = resolveApiUrl(endpoint);
+  const entry: SyncCacheEntry<T> = { data, cachedAt: Date.now() };
+  memoryCache.set(key, entry);
+
+  if (typeof window === "undefined" || !window.localStorage) {
+    return;
+  }
+
+  try {
+    window.localStorage.setItem(`${SYNC_CACHE_PREFIX}${key}`, JSON.stringify(entry));
+  } catch {
+    // Evict expired or oldest SWR entries on quota pressure without blocking execution
+    try {
+      const swrKeys: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (k && k.startsWith(SYNC_CACHE_PREFIX)) swrKeys.push(k);
+      }
+      if (swrKeys.length > 0) {
+        window.localStorage.removeItem(swrKeys[0]);
+        window.localStorage.setItem(`${SYNC_CACHE_PREFIX}${key}`, JSON.stringify(entry));
+      }
+    } catch {
+      // Ignore unrecoverable storage quota errors
+    }
+  }
+}
+
+export interface SwrFetchOptions<T> {
+  forceRefresh?: boolean;
+  maxAgeMs?: number;
+  minRevalidateIntervalMs?: number;
+  onCached?: (data: T) => void;
+}
+
+/**
+ * Stale-While-Revalidate HTTP GET client with synchronous L1 hit,
+ * in-flight request deduplication, and background freshness revalidation.
+ */
+export async function apiFetchSWR<T>(
+  endpoint: string,
+  options?: SwrFetchOptions<T>
+): Promise<T> {
+  const forceRefresh = Boolean(options?.forceRefresh);
+  const maxAgeMs = options?.maxAgeMs ?? 30 * 60 * 1000;
+  const minRevalidateMs = options?.minRevalidateIntervalMs ?? 12_000;
+  const resolvedUrl = resolveApiUrl(endpoint);
+
+  if (!forceRefresh) {
+    const cached = getSyncCache<T>(endpoint, maxAgeMs);
+    if (cached !== null) {
+      options?.onCached?.(cached);
+      const mem = memoryCache.get(resolvedUrl);
+      if (mem && Date.now() - mem.cachedAt < minRevalidateMs) {
+        return cached;
+      }
+    }
+  }
+
+  const existing = !forceRefresh ? inFlightGets.get(resolvedUrl) : undefined;
+  if (existing) {
+    return existing as Promise<T>;
+  }
+
+  const requestPromise = apiFetch<T>(endpoint)
+    .then((fresh) => {
+      if (fresh !== null && fresh !== undefined) {
+        setSyncCache(endpoint, fresh);
+      }
+      return fresh;
+    })
+    .finally(() => {
+      inFlightGets.delete(resolvedUrl);
+    });
+
+  if (!forceRefresh) {
+    inFlightGets.set(resolvedUrl, requestPromise);
+  }
+  return requestPromise;
+}
+
 export async function apiFetch<T>(
   endpoint: string,
   options?: RequestInit

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t, language, toggleLanguage } from '../../lib/i18n';
-  import { List, X, House, Translate } from 'phosphor-svelte';
+  import { List, X, House, Translate, FileText } from 'phosphor-svelte';
 
   export let currentMarket: string = 'all';
 
@@ -37,15 +37,15 @@
     },
     {
       key: "all",
-      label: $t("nav.macro"),
+      label: $t("nav.commodities"),
       href: "/market-system?market=all",
       isHome: false,
       colorDot: "bg-emerald-400",
     },
     {
-      key: "docs",
-      label: "Docs",
-      href: "/docs",
+      key: "macro",
+      label: $t("nav.global_macro"),
+      href: "/market-system?market=macro",
       isHome: false,
       colorDot: "bg-purple-400",
     },
@@ -75,7 +75,7 @@
     </a>
 
     <!-- Desktop Nav Links -->
-    <nav class="hidden lg:flex items-center gap-4">
+    <nav class="hidden lg:flex items-center gap-3">
       {#each navLinks as link}
         {@const isActive = currentMarket === link.key}
         <a
@@ -95,6 +95,17 @@
           <span>{link.label}</span>
         </a>
       {/each}
+
+      <!-- Distinct Docs Utility Layout (Separated from asset market tabs) -->
+      <div class="h-4 w-px bg-white/10 mx-1"></div>
+      <a
+        href="/docs"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-medium text-slate-400 hover:text-white bg-slate-900/60 hover:bg-slate-800 border border-white/5 hover:border-white/15 transition-all shadow-sm group"
+        title="Documentation & Methodology"
+      >
+        <FileText size={14} class="text-slate-400 group-hover:text-amber-400 transition-colors" />
+        <span>Docs</span>
+      </a>
     </nav>
 
     <!-- Right Action Controls -->
@@ -147,6 +158,18 @@
             <span>{link.label}</span>
           </a>
         {/each}
+      </div>
+
+      <!-- Distinct Docs Utility Row for Mobile -->
+      <div class="pt-2 border-t border-white/5">
+        <a
+          href="/docs"
+          on:click={() => (mobileOpen = false)}
+          class="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-mono font-medium text-slate-300 bg-slate-900/80 hover:bg-slate-800 border border-white/5 hover:border-white/15 transition-all"
+        >
+          <FileText size={15} class="text-amber-400" />
+          <span>{$language === 'en' ? 'System Documentation (Docs)' : 'Dokumentasi Sistem (Docs)'}</span>
+        </a>
       </div>
     </div>
   {/if}

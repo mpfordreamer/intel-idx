@@ -1,0 +1,230 @@
+"""Hermes Gateway HTTP orchestration, AI router resolution, failover, and markdown normalization."""
+
+from typing import Any, Dict, List, Optional, Tuple
+import time
+import httpx
+from langchain_core.messages import HumanMessage, SystemMessage
+
+from app.config import get_settings
+from app.services.llm_factory import LLMFactory
+from app.utils.http_client import get_http_client
+from app.utils.logger import get_logger
+
+logger = get_logger("services.hermes.gateway")
+
+_VALID_ROUTER_MODES = ("default", "bifrost", "9router")
+_HERMES_FAILURE_COOLDOWN_UNTIL: float = 0.0
+_HERMES_COOLDOWN_SECONDS: float = 180.0
+
+
+def resolve_ai_router(
+    domain: str = "global",
+    override_mode: Optional[str] = None,
+    settings_obj: Any = None,
+) -> Tuple[str, Optional[Dict[str, str]]]:
+    """Resolve active AI router mode ('default', 'bifrost', or '9router') and endpoint config."""
+    cfg = settings_obj or get_settings()
+
+    selected = None
+    if override_mode and str(override_mode).strip():
+        cand = str(override_mode).strip().lower()
+        if cand in _VALID_ROUTER_MODES:
+            selected = cand
+
+    if not selected:
+        dom = (domain or "global").strip().lower()
+        domain_val = None
+        if dom == "xau":
+            domain_val = getattr(cfg, "XAU_AI_ROUTER_MODE", None)
+        elif dom == "ihsg":
+            domain_val = getattr(cfg, "IHSG_AI_ROUTER_MODE", None)
+
+        cand = str(domain_val or getattr(cfg, "AI_ROUTER_MODE", "default") or "default").strip().lower()
+        selected = cand if cand in _VALID_ROUTER_MODES else "default"
+
+    if selected == "bifrost":
+        base = (getattr(cfg, "BIFROST_BASE_URL", None) or getattr(cfg, "OPENAI_BASE_URL", None) or "").strip().rstrip("/")
+        key = (getattr(cfg, "BIFROST_API_KEY", None) or getattr(cfg, "OPENAI_API_KEY", None) or "").strip()
+        model = (getattr(cfg, "LLM_MODEL_NAME", None) or "gemini/gemini-3.5-flash").strip()
+        if base and key:
+            return "bifrost", {"base_url": base, "api_key": key, "model": model}
+        logger.warning("Bifrost router requested but BIFROST_BASE_URL/BIFROST_API_KEY incomplete; falling back to default.")
+        return "default", None
+
+    if selected == "9router":
+        base = (getattr(cfg, "NINE_ROUTER_BASE_URL", None) or "").strip().rstrip("/")
+        key = (getattr(cfg, "NINE_ROUTER_API_KEY", None) or "9router").strip()
+        model = (getattr(cfg, "NINE_ROUTER_MODEL", None) or "gemini-2.5-flash").strip()
+        if base:
+            return "9router", {"base_url": base, "api_key": key, "model": model}
+        logger.warning("9Router requested but NINE_ROUTER_BASE_URL missing; falling back to default.")
+        return "default", None
+
+    return "default", None
+
+
+def resolve_hermes_endpoints(settings_obj) -> tuple[List[str], List[str]]:
+    """Build prioritized Hermes Gateway URLs prioritizing Docker host-gateway resolution."""
+    chat_endpoint = getattr(settings_obj, "HERMES_CHAT_ENDPOINT", None)
+    base_url = getattr(settings_obj, "HERMES_BASE_URL", None)
+    gateway_url = getattr(settings_obj, "HERMES_GATEWAY_URL", None)
+
+    raw_endpoints = []
+    if chat_endpoint and str(chat_endpoint).strip():
+        raw_endpoints.append(str(chat_endpoint).strip())
+    if base_url and str(base_url).strip():
+        raw_endpoints.append(f"{str(base_url).strip().rstrip('/')}/chat/completions")
+    if gateway_url and str(gateway_url).strip():
+        raw_endpoints.append(f"{str(gateway_url).strip().rstrip('/')}/v1/chat/completions")
+
+    raw_endpoints.extend([
+        "http://127.0.0.1:8642/v1/chat/completions",
+        "http://localhost:8642/v1/chat/completions",
+        "http://hermes:8642/v1/chat/completions",
+    ])
+
+    candidates: List[str] = []
+    for ep in raw_endpoints:
+        if "127.0.0.1" in ep or "localhost" in ep:
+            docker_host_ep = ep.replace("127.0.0.1", "host.docker.internal").replace("localhost", "host.docker.internal")
+            if docker_host_ep not in candidates:
+                candidates.append(docker_host_ep)
+        if ep not in candidates:
+            candidates.append(ep)
+
+    gateway_urls = [ep.replace("/v1/chat/completions", "").replace("/chat/completions", "") for ep in candidates]
+    return candidates, gateway_urls
+
+
+async def invoke_hermes_gateway(
+    chat_endpoints: List[str],
+    api_key: str,
+    model: str,
+    messages: List[Dict[str, str]],
+    temperature: float = 0.2,
+    max_tokens: int = 3000,
+    timeout_seconds: float = 90.0,
+    router_domain: str = "global",
+    router_mode: Optional[str] = None,
+) -> str:
+    """Send chat completion via configured AI router (default, bifrost, or 9router) with safe failover."""
+    gateway_timeout = httpx.Timeout(float(timeout_seconds), connect=5.0)
+    client = get_http_client()
+
+    active_router, router_cfg = resolve_ai_router(domain=router_domain, override_mode=router_mode)
+    if active_router in ("bifrost", "9router") and router_cfg:
+        router_ep = f"{router_cfg['base_url']}/chat/completions"
+        router_payload = {
+            "model": router_cfg["model"],
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        router_headers = {
+            "Authorization": f"Bearer {router_cfg['api_key']}",
+            "Content-Type": "application/json",
+        }
+        try:
+            r_resp = await client.post(router_ep, json=router_payload, headers=router_headers, timeout=gateway_timeout)
+            if r_resp.status_code == 200:
+                r_data = r_resp.json()
+                r_choices = r_data.get("choices", [])
+                if r_choices:
+                    r_content = r_choices[0]["message"]["content"]
+                    if r_content and "HTTP 400" not in r_content:
+                        return r_content
+            logger.warning(
+                f"AI Router '{active_router}' returned HTTP {r_resp.status_code}, failing over to default chain."
+            )
+        except Exception as r_exc:
+            logger.warning(f"AI Router '{active_router}' error ({r_exc}), failing over to default chain.")
+
+    global _HERMES_FAILURE_COOLDOWN_UNTIL
+    now_mono = time.monotonic()
+    if now_mono < _HERMES_FAILURE_COOLDOWN_UNTIL:
+        langchain_msgs = [
+            SystemMessage(content=m["content"]) if m.get("role") == "system" else HumanMessage(content=m["content"])
+            for m in messages
+        ]
+        return await LLMFactory.invoke_resilient(langchain_msgs, temperature=temperature, max_tokens=max_tokens)
+
+    payload = {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+
+    last_err = None
+    for endpoint in dict.fromkeys(chat_endpoints):
+        try:
+            resp = await client.post(endpoint, json=payload, headers=headers, timeout=gateway_timeout)
+            if resp.status_code == 200:
+                data = resp.json()
+                choices = data.get("choices", [])
+                if choices:
+                    content = choices[0]["message"]["content"]
+                    if content and "Cannot compress further" not in content and "HTTP 400" not in content:
+                        _HERMES_FAILURE_COOLDOWN_UNTIL = 0.0
+                        return content
+                    logger.warning(f"Hermes Gateway returned internal agent error ({content[:80]}), falling back to LLMFactory.")
+            else:
+                logger.debug(f"Hermes Gateway at {endpoint} returned status {resp.status_code}: {resp.text[:150]}")
+        except Exception as exc:
+            last_err = exc
+            logger.debug(f"Hermes Gateway attempt at {endpoint} failed: {exc}")
+
+    _HERMES_FAILURE_COOLDOWN_UNTIL = time.monotonic() + _HERMES_COOLDOWN_SECONDS
+    logger.warning(f"Hermes Gateway unreachable ({last_err}), cooling down {_HERMES_COOLDOWN_SECONDS:.0f}s and failing over to LLMFactory multi-tier chain.")
+    langchain_msgs = [
+        SystemMessage(content=m["content"]) if m.get("role") == "system" else HumanMessage(content=m["content"])
+        for m in messages
+    ]
+    return await LLMFactory.invoke_resilient(langchain_msgs, temperature=temperature, max_tokens=max_tokens)
+
+
+def clean_institutional_markdown(text: str) -> str:
+    """Normalize Unicode punctuation, CP1252 artifacts, and raw double asterisks."""
+    if not text:
+        return ""
+
+    text = text.replace("\u202f", " ").replace("\u00a0", " ").replace("\u200b", "")
+    for dash_char in ["\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212"]:
+        text = text.replace(dash_char, "-")
+
+    text = text.replace("“", '"').replace("”", '"').replace("‘", "'").replace("’", "'")
+    text = text.replace("•", "- ")
+    text = text.replace("×", "x").replace("✕", "x").replace("\u00d7", "x")
+    text = text.replace("Δ", "Delta ").replace("ρ", "rho ")
+
+    broken_replacements = {
+        "Ã—": "x",
+        "Ã": "",
+        "â€\x94": " - ",
+        "â€\x93": "-",
+        "â€\x91": "-",
+        "â\x80\x91": "-",
+        "â\x80\x92": "-",
+        "â\x80\x93": "-",
+        "â\x80\x94": " - ",
+        "â\x80\x95": "-",
+        "â\x80\x9c": '"',
+        "â\x80\x9d": '"',
+        "â\x80\x98": "'",
+        "â\x80\x99": "'",
+        "â\x80\xa2": "- ",
+        "â\x80\xaf": " ",
+        "ð\x9f\x93\x8a": "[DATA]",
+        "ð\x9f\x9b\xa1": "[RISK]",
+        "ð\x9f\x92\xb0": "[CASH]",
+        "ð\x9f\x8f\x9b": "[CORP]",
+    }
+    for broken, repl in broken_replacements.items():
+        if broken in text:
+            text = text.replace(broken, repl)
+
+    return text.replace("**", "").strip()

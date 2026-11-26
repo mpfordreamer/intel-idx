@@ -32,9 +32,7 @@ xau_service = XAUService()
 council_service = TradingCouncilService()
 
 
-# =====================================================================
 # 1. 🟡 EMAS ALL-IN-ONE & NEWS
-# =====================================================================
 
 @router.get(
     "",
@@ -68,14 +66,12 @@ async def get_gold_news():
     return await xau_service.get_news()
 
 
-# =====================================================================
 # 🟡 ARBITRASE DATA ENGINE (XAU/USD HIGH-IMPACT RELEASES)
-# =====================================================================
 
 @router.get(
     "/arbitrage-data/catalysts",
     response_model=List[ArbitrageCatalystTemplate],
-    summary="[Arbitrase Data] Daftar template sub-data untuk PPI, CPI, NFP, & FOMC",
+    summary="Get Gold sub-data arbitrage indicator templates",
     status_code=status.HTTP_200_OK,
 )
 @router.get(
@@ -108,7 +104,7 @@ async def get_arbitrage_catalysts(
 @router.get(
     "/arbitrage-data/sync",
     response_model=ArbitrageCatalystTemplate,
-    summary="[Arbitrase Data] Sinkronisasi nilai rilis aktual dari kalender TradingView untuk 1 katalis",
+    summary="Sync actual catalyst release values from TradingView",
     status_code=status.HTTP_200_OK,
 )
 @router.get(
@@ -137,7 +133,7 @@ async def sync_arbitrage_catalyst(
 
 @router.get(
     "/arbitrage-data/news",
-    summary="[Arbitrase Data] Live news stream terverifikasi untuk katalis PPI, CPI, NFP, atau FOMC",
+    summary="Get verified catalyst breaking news stream",
     status_code=status.HTTP_200_OK,
 )
 @router.get(
@@ -163,7 +159,7 @@ async def get_arbitrage_catalyst_news(
 @router.post(
     "/arbitrage-data/evaluate",
     response_model=ArbitrageEvaluateResponse,
-    summary="[Arbitrase Data] Evaluasi gabungan sub-data, rasio divergensi & sinyal pips XAU",
+    summary="Evaluate simultaneous Gold sub-data arbitrage and divergence",
     status_code=status.HTTP_200_OK,
 )
 @router.post(
@@ -192,6 +188,7 @@ async def evaluate_arbitrage_4_news(request: ArbitrageEvaluateRequest):
 async def get_gold_forensics(
     context: str | None = Query(default=None, description="Optional macro context override"),
     engine: str | None = Query(default=None, description="Analysis engine: 'hermes' (deep cognitive dossier) or 'langgraph' (fast deterministic)"),
+    router_mode: str | None = Query(default=None, alias="router", description="Optional AI router override for /gold-analysis: 'default', 'bifrost', or '9router'"),
 ):
     """
     Executes cross-asset macro synthesis for Gold (XAU/USD) via Dual-Engine Architecture:
@@ -202,7 +199,7 @@ async def get_gold_forensics(
     from app.services.engine_orchestrator import EngineOrchestrator
     orchestrator = EngineOrchestrator()
     try:
-        return await orchestrator.execute_xau_forensics(context=context, engine=engine)
+        return await orchestrator.execute_xau_forensics(context=context, engine=engine, router_mode=router_mode)
     except Exception as e:
         logger.error(f"Failed to generate Gold forensics: {e}")
         raise HTTPException(
@@ -219,12 +216,13 @@ async def get_gold_forensics(
 async def get_gold_analysis(
     engine: str | None = Query(default=None, description="Analysis engine: 'hermes' or 'langgraph'"),
     agent: str | None = Query(default=None, description="Backwards compatible engine alias ('native' or 'hermes')"),
+    router_mode: str | None = Query(default=None, alias="router", description="Optional AI router override: 'default', 'bifrost', or '9router'"),
 ):
     """
     Returns Spot Gold analysis. Allows toggling between fast deterministic LangGraph engine and deep Hermes macro engine.
     """
     selected_engine = engine or ("langgraph" if agent and agent.lower() == "native" else agent)
-    return await get_gold_forensics(engine=selected_engine)
+    return await get_gold_forensics(engine=selected_engine, router_mode=router_mode)
 
 
 
@@ -247,9 +245,7 @@ async def broadcast_gold_report(
     return await b_svc.broadcast_multichannel(category="xau", channels=channels, target_overrides=overrides)
 
 
-# =====================================================================
 # 3. 🏛️ BACKWARDS COMPATIBILITY (Hidden from Swagger /docs)
-# =====================================================================
 
 @router.get("/fundamental", include_in_schema=False)
 async def get_gold_fundamental():
@@ -296,14 +292,12 @@ async def get_gold_proxies():
     }
 
 
-# =====================================================================
 # 3. 🏛️ 15 AI SPECIALIST TRADING COUNCIL & GOLD FUNDAMENTAL ANALYSIS
-# =====================================================================
 
 @router.get(
     "/calendar",
     response_model=EconomicCalendarResponse,
-    summary="[Kalender Emas] Kalender berita ekonomi 2+ tahun penggerak Spot Gold",
+    summary="Get 2-year Gold-focused economic calendar",
     status_code=status.HTTP_200_OK,
 )
 async def get_gold_economic_calendar(
@@ -346,7 +340,7 @@ async def get_gold_economic_calendar(
 @router.post(
     "/calendar/sync",
     response_model=CalendarSyncResponse,
-    summary="[Sinkronisasi Kalender Emas] Trigger sinkronisasi rilis berita emas TradingView ke kalender",
+    summary="Sync Gold economic calendar releases from TradingView",
     status_code=status.HTTP_200_OK,
 )
 async def sync_gold_economic_calendar():
@@ -364,12 +358,13 @@ async def sync_gold_economic_calendar():
 @router.get(
     "/council/arguments",
     response_model=CouncilArgumentsResponse,
-    summary="[Meja 15 Spesialis] 15 sudut pandang independen dewan trading untuk Spot Gold",
+    summary="Get 15 specialist Gold trading council viewpoints",
     status_code=status.HTTP_200_OK,
 )
 async def get_gold_council_arguments(
     catalyst: str = Query(default="US Non-Farm Payrolls (NFP)", description="Katalis penggerak emas"),
     event_date: Optional[str] = Query(default=None, description="Tanggal rilis peristiwa (YYYY-MM-DD)"),
+    router_mode: Optional[str] = Query(default=None, alias="router", description="Optional AI router override: 'default', 'bifrost', or '9router'"),
 ):
     """
     Fungsi/Tujuan:
@@ -378,7 +373,11 @@ async def get_gold_council_arguments(
     playbook SMC, dan distribusi konsensus voting dewan (Bullish, Bearish, Neutral).
     """
     try:
-        return await council_service.get_council_arguments(catalyst=catalyst, event_date=event_date)
+        return await council_service.get_council_arguments(
+            catalyst=catalyst,
+            event_date=event_date,
+            router_mode=router_mode,
+        )
     except Exception as e:
         logger.error(f"Error fetching gold council arguments: {e}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
@@ -387,7 +386,7 @@ async def get_gold_council_arguments(
 @router.post(
     "/council/what-if",
     response_model=WhatIfMatrixResponse,
-    summary="[Matriks What-If Emas] Skenario 3-tier rilis berita untuk pergerakan Pips XAU/USD",
+    summary="Simulate 3-tier Gold release What-If scenarios",
     status_code=status.HTTP_200_OK,
 )
 async def generate_gold_what_if_matrix(request: WhatIfMatrixRequest):
@@ -409,10 +408,13 @@ async def generate_gold_what_if_matrix(request: WhatIfMatrixRequest):
 @router.post(
     "/council/debate",
     response_model=CouncilDebateResponse,
-    summary="[Debat Emas Hermes :8642] Putusan Supreme Vance untuk XAU/USD via Hermes AI",
+    summary="Execute 15-desk Spot Gold council synthesis debate",
     status_code=status.HTTP_200_OK,
 )
-async def conduct_gold_council_debate(request: CouncilDebateRequest):
+async def conduct_gold_council_debate(
+    request: CouncilDebateRequest,
+    router_mode: Optional[str] = Query(default=None, alias="router", description="Optional AI router override: 'default', 'bifrost', or '9router'"),
+):
     """
     Fungsi/Tujuan:
     Menjalankan proses deliberasi mendalam menggunakan Hermes Agent Gateway (:8642) untuk Spot Gold (XAU/USD)
@@ -423,7 +425,7 @@ async def conduct_gold_council_debate(request: CouncilDebateRequest):
     - Zero-crash fallback ke calibrated simulation jika container Hermes sedang sibuk.
     """
     try:
-        return await council_service.conduct_debate(request=request)
+        return await council_service.conduct_debate(request=request, router_mode=router_mode)
     except Exception as e:
         logger.error(f"Error conducting gold council debate: {e}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
@@ -432,7 +434,7 @@ async def conduct_gold_council_debate(request: CouncilDebateRequest):
 @router.post(
     "/council/vault/analyze",
     response_model=SingleNewsVaultResponse,
-    summary="[Vault Parsial Emas] Analisis dampak berita tunggal terhadap harga emas",
+    summary="Analyze single news item impact on Spot Gold",
     status_code=status.HTTP_200_OK,
 )
 async def analyze_gold_vault_single(request: SingleNewsVaultRequest):
@@ -451,17 +453,20 @@ async def analyze_gold_vault_single(request: SingleNewsVaultRequest):
 @router.post(
     "/council/cascade",
     response_model=CascadeDebateResponse,
-    summary="[Arbitrase Multi-News Emas] Resolusi konflik rilis multi-berita terhadap XAU/USD via Hermes",
+    summary="Resolve conflicting simultaneous Gold news releases",
     status_code=status.HTTP_200_OK,
 )
-async def arbitrate_gold_cascade(request: CascadeDebateRequest):
+async def arbitrate_gold_cascade(
+    request: CascadeDebateRequest,
+    router_mode: Optional[str] = Query(default=None, alias="router", description="Optional AI router override: 'default', 'bifrost', or '9router'"),
+):
     """
     Fungsi/Tujuan:
     Menyelesaikan konflik arah dan benturan data ketika 2 hingga 4 berita berdampak tinggi
     dirilis bersamaan menggunakan hierarki makro emas Grand Master Vance via Hermes Agent Gateway (:8642).
     """
     try:
-        return await council_service.arbitrate_cascade(request=request)
+        return await council_service.arbitrate_cascade(request=request, router_mode=router_mode)
     except Exception as e:
         logger.error(f"Error arbitrating gold cascade debate: {e}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))

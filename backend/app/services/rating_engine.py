@@ -116,9 +116,7 @@ def calculate_objective_rating(
     actor_str = str(extracted_data.get("investor_or_group") or "").lower() if extracted_data else ""
     action_type = str(extracted_data.get("action_type") or "").lower() if extracted_data else ""
 
-    # ==========================================
-    # PILAR 1: Kualitas Sponsor / Aktor (0 - 30)
-    # ==========================================
+    # Pilar 1: Kualitas Sponsor / Aktor (0 - 30)
     sponsor_score = 10  # Default unidentifiable / minor
     is_tier1_konglo = False
 
@@ -140,9 +138,7 @@ def calculate_objective_rating(
             elif re.search(r"\b(?:ritel|investor\s*publik|pihak\s*ketiga)\b", content_lower):
                 sponsor_score = 8
 
-    # ==========================================
-    # PILAR 2: Magnitudo & Struktur Aksi (0 - 25)
-    # ==========================================
+    # Pilar 2: Magnitudo & Struktur Aksi (0 - 25)
     magnitude_score = 10  # Default moderate action
 
     if category == "BACKDOOR_LISTING" or event_nature == "INJECT_ASSET":
@@ -158,9 +154,7 @@ def calculate_objective_rating(
     elif event_nature == "SELL_THE_NEWS" or any(re.search(p, content_lower) for p in RUMOR_DENIAL_PATTERNS):
         magnitude_score = 3
 
-    # ==========================================
-    # PILAR 3: Dampak Keuangan & Akresi Laba (0 - 25)
-    # ==========================================
+    # Pilar 3: Dampak Keuangan & Akresi Laba (0 - 25)
     financial_score = 12  # Default neutral/stable
 
     if re.search(r"\b(?:laba\s*bersih\s*melonjak|balik\s*untung|turnaround|bebas\s*utang|akretif)\b", content_lower):
@@ -174,9 +168,7 @@ def calculate_objective_rating(
     elif any(re.search(p, content_lower) for p in DEBT_DISTRESS_PATTERNS):
         financial_score = 2
 
-    # ==========================================
-    # PILAR 4: Kepastian Eksekusi & Waktu (0 - 20)
-    # ==========================================
+    # Pilar 4: Kepastian Eksekusi & Waktu (0 - 20)
     certainty_score = 12  # Default formal disclosure
 
     if re.search(r"\b(?:disetujui\s*rups|efektif\s*ojk|selesai\s*eksekusi|dana\s*cair|closing)\b", content_lower):
@@ -193,9 +185,7 @@ def calculate_objective_rating(
     # Raw Score Calculation
     raw_score = sponsor_score + magnitude_score + financial_score + certainty_score
 
-    # ==========================================
-    # CIRCUIT BREAKERS & INVARIANT GUARDS
-    # ==========================================
+    # Circuit Breakers & Invariant Guards
     # 1. Regulatory Scrutiny / Manipulation / Sanctions / Suspension -> Cap <= 25
     if any(re.search(p, content_lower) for p in REGULATORY_SCRUTINY_PATTERNS):
         raw_score = min(raw_score, 24)

@@ -8,7 +8,7 @@
 </script>
 
 <svelte:head>
-  <title>Gold Analysis Suite — IDX & US Intel AI</title>
+  <title>Gold Analysis Suite - IDX & US Intel AI</title>
 </svelte:head>
 
 <div class="min-h-screen bg-[#090D16] text-white flex flex-col font-inter">

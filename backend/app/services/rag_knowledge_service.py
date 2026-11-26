@@ -33,6 +33,7 @@ import uuid
 import httpx
 
 from app.config import get_settings
+from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 
 logger = get_logger("services.rag_knowledge")
@@ -508,67 +509,70 @@ class RAGKnowledgeService:
         results_docs: List[str] = []
         seen_ids = set()
 
-        async with httpx.AsyncClient(timeout=httpx.Timeout(4.0, connect=1.0)) as client:
-            # 1. Exact Ticker Direct Lookup (Highest relevance anchor)
-            if ticker:
-                clean_t = ticker.upper().replace("$", "").strip()
-                # Check direct UUID lookup for IHSG, S&P 500, Crypto, and Commodity
-                for prefix, market_label in [
-                    ("ihsg", "BEI"),
-                    ("snp", "Wall Street"),
-                    ("crypto", "Kripto"),
-                    ("commodity", "Komoditas Dunia"),
-                ]:
-                    doc_id = f"{prefix}_{clean_t}"
-                    pt_uuid = cls._doc_id_to_uuid(doc_id)
-                    try:
-                        pt_resp = await client.get(
-                            f"{qdrant_url}/collections/{COLLECTION_NAME}/points/{pt_uuid}"
-                        )
-                        if pt_resp.status_code == 200:
-                            pt_data = pt_resp.json().get("result")
-                            if pt_data and pt_data.get("payload"):
-                                payload = pt_data["payload"]
-                                content = payload.get("content", "")
-                                if content and doc_id not in seen_ids:
-                                    results_docs.append(f"[Ground Truth {market_label} ${clean_t}]:\n{content}")
-                                    seen_ids.add(doc_id)
-                    except Exception as e:
-                        logger.debug(f"Ticker direct lookup {doc_id} failed: {e}")
-
-            # 2. Semantic Vector Search on query_text
-            cleaned_query = (query_text or "").strip()
-            if cleaned_query and len(results_docs) < top_k:
-                query_vec = cls._compute_deterministic_embedding(cleaned_query)
-                n_needed = top_k - len(results_docs)
-                search_payload = {
-                    "vector": query_vec,
-                    "limit": min(n_needed + 3, 8),
-                    "with_payload": True,
-                }
+        client = get_http_client()
+        qdrant_timeout = httpx.Timeout(4.0, connect=1.0)
+        # 1. Exact Ticker Direct Lookup (Highest relevance anchor)
+        if ticker:
+            clean_t = ticker.upper().replace("$", "").strip()
+            # Check direct UUID lookup for IHSG, S&P 500, Crypto, and Commodity
+            for prefix, market_label in [
+                ("ihsg", "BEI"),
+                ("snp", "Wall Street"),
+                ("crypto", "Kripto"),
+                ("commodity", "Komoditas Dunia"),
+            ]:
+                doc_id = f"{prefix}_{clean_t}"
+                pt_uuid = cls._doc_id_to_uuid(doc_id)
                 try:
-                    search_resp = await client.post(
-                        f"{qdrant_url}/collections/{COLLECTION_NAME}/points/search",
-                        json=search_payload,
+                    pt_resp = await client.get(
+                        f"{qdrant_url}/collections/{COLLECTION_NAME}/points/{pt_uuid}",
+                        timeout=qdrant_timeout,
                     )
-                    if search_resp.status_code == 200:
-                        hits = search_resp.json().get("result", [])
-                        for hit in hits:
-                            payload = hit.get("payload", {})
-                            doc_id = payload.get("doc_id") or hit.get("id")
-                            if doc_id in seen_ids:
-                                continue
-                            seen_ids.add(doc_id)
+                    if pt_resp.status_code == 200:
+                        pt_data = pt_resp.json().get("result")
+                        if pt_data and pt_data.get("payload"):
+                            payload = pt_data["payload"]
                             content = payload.get("content", "")
-                            if not content:
-                                continue
-                            src = payload.get("source", "Knowledge Base")
-                            title = payload.get("title") or payload.get("ticker") or doc_id
-                            results_docs.append(f"[{src} — {title}]:\n{content}")
-                            if len(results_docs) >= top_k:
-                                break
-                except Exception as se:
-                    logger.warning(f"Qdrant semantic search error: {se}")
+                            if content and doc_id not in seen_ids:
+                                results_docs.append(f"[Ground Truth {market_label} ${clean_t}]:\n{content}")
+                                seen_ids.add(doc_id)
+                except Exception as e:
+                    logger.debug(f"Ticker direct lookup {doc_id} failed: {e}")
+
+        # 2. Semantic Vector Search on query_text
+        cleaned_query = (query_text or "").strip()
+        if cleaned_query and len(results_docs) < top_k:
+            query_vec = cls._compute_deterministic_embedding(cleaned_query)
+            n_needed = top_k - len(results_docs)
+            search_payload = {
+                "vector": query_vec,
+                "limit": min(n_needed + 3, 8),
+                "with_payload": True,
+            }
+            try:
+                search_resp = await client.post(
+                    f"{qdrant_url}/collections/{COLLECTION_NAME}/points/search",
+                    json=search_payload,
+                    timeout=qdrant_timeout,
+                )
+                if search_resp.status_code == 200:
+                    hits = search_resp.json().get("result", [])
+                    for hit in hits:
+                        payload = hit.get("payload", {})
+                        doc_id = payload.get("doc_id") or hit.get("id")
+                        if doc_id in seen_ids:
+                            continue
+                        seen_ids.add(doc_id)
+                        content = payload.get("content", "")
+                        if not content:
+                            continue
+                        src = payload.get("source", "Knowledge Base")
+                        title = payload.get("title") or payload.get("ticker") or doc_id
+                        results_docs.append(f"[{src} — {title}]:\n{content}")
+                        if len(results_docs) >= top_k:
+                            break
+            except Exception as se:
+                logger.warning(f"Qdrant semantic search error: {se}")
 
         return results_docs[:top_k]
 

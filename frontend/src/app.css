@@ -31,24 +31,22 @@ body {
   overflow-x: hidden;
 }
 
-/* Glassmorphism Card Style */
+/* Tonal obsidian surface card without stacked backdrop blur */
 .glass-card {
   background: var(--card-bg);
   border: 1px solid var(--card-border);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border-radius: 16px;
 }
 
-/* Patriot Glowing Red Button */
+/* Primary action button */
 .btn-patriot {
   background: linear-gradient(135deg, var(--merah-primary), var(--merah-dark));
   color: #FFFFFF;
   font-weight: 700;
-  border-radius: 9999px;
+  border-radius: 12px;
   padding: 0.75rem 1.75rem;
-  transition: all 0.25s ease;
-  box-shadow: 0 4px 15px rgba(225, 36, 46, 0.35);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  box-shadow: 0 4px 15px rgba(225, 36, 46, 0.3);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -56,8 +54,8 @@ body {
 }
 
 .btn-patriot:hover {
-  transform: translateY(-2px) scale(1.02);
-  box-shadow: 0 6px 25px rgba(225, 36, 46, 0.55);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 22px rgba(225, 36, 46, 0.45);
 }
 
 .btn-secondary {
@@ -65,136 +63,18 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.2);
   color: #FFFFFF;
   font-weight: 600;
-  border-radius: 9999px;
+  border-radius: 12px;
   padding: 0.75rem 1.75rem;
-  transition: all 0.25s ease;
+  transition: transform 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
 .btn-secondary:hover {
-  transform: translateY(-2px) scale(1.02);
+  transform: translateY(-1px);
   background: rgba(255, 255, 255, 0.1);
   border-color: rgba(255, 255, 255, 0.4);
-  box-shadow: 0 6px 20px rgba(255, 255, 255, 0.06);
-}
-
-/* =========================================================================
-   ORIGINAL PRICING SECTION STYLES (100% IDENTICAL TO LEGACY HTML/CSS)
-   ========================================================================= */
-.pricing-section {
-    max-width: 1000px;
-    margin: 0 auto;
-    padding: 5rem 5%;
-}
-
-.pricing-section .section-title {
-    font-size: 2.2rem;
-    text-align: center;
-    margin-bottom: 2.5rem;
-    color: var(--putih-pure);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    font-family: 'Outfit', sans-serif;
-    font-weight: 700;
-}
-
-.pricing-card {
-    max-width: 500px;
-    margin: 0 auto;
-    background: linear-gradient(180deg, rgba(30,41,59,0.8) 0%, rgba(15,23,42,0.9) 100%);
-    border: 1px solid rgba(225, 36, 46, 0.3);
-    border-radius: 24px;
-    padding: 3rem 2.5rem;
-    text-align: center;
-    box-shadow: 0 20px 40px rgba(0,0,0,0.4), 0 0 20px rgba(225, 36, 46, 0.1);
-    position: relative;
-    overflow: hidden;
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-}
-
-.pricing-card::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 4px;
-    background: linear-gradient(90deg, var(--merah-primary), #ff7e85);
-}
-
-.pricing-badge {
-    display: inline-block;
-    background: rgba(255,255,255,0.1);
-    color: var(--putih-pure);
-    padding: 0.4rem 1rem;
-    border-radius: 50px;
-    font-size: 0.8rem;
-    font-weight: 600;
-    margin-bottom: 1.5rem;
-}
-
-.pricing-price {
-    margin-bottom: 2rem;
-}
-
-.strikethrough {
-    display: block;
-    text-decoration: line-through;
-    color: #ef4444;
-    font-size: 1.2rem;
-    opacity: 0.8;
-    margin-bottom: 0.2rem;
-}
-
-.free-price {
-    font-size: 4rem;
-    font-weight: 800;
-    color: var(--putih-pure);
-    font-family: 'Outfit', sans-serif;
-    line-height: 1;
-}
-
-.free-tag {
-    color: #10B981;
-    font-size: 1.2rem;
-    font-weight: 700;
-    vertical-align: top;
-    margin-left: 0.5rem;
-}
-
-.pricing-features {
-    list-style: none;
-    padding: 0;
-    margin-bottom: 2.5rem;
-    text-align: left;
-}
-
-.pricing-features li {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.75rem;
-    margin-bottom: 1rem;
-    font-size: 1rem;
-    color: var(--text-main);
-    line-height: 1.5;
-}
-
-.pricing-features i {
-    color: #10B981;
-    font-size: 1.4rem;
-    flex-shrink: 0;
-    margin-top: 0.15rem;
-}
-
-.btn-block {
-    display: block;
-    width: 100%;
-    padding: 1rem;
-    font-size: 1.1rem;
 }
 
 /* =========================================================================
@@ -243,9 +123,7 @@ body {
 }
 
 .problem-module-item {
-    background: rgba(15, 23, 42, 0.65);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background: rgba(15, 23, 42, 0.88);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 20px;
     padding: 2.25rem;
@@ -436,9 +314,7 @@ body {
     }
 }
 
-/* =====================================================================
-   PowerPoint-Style Entrance Animations (Fly-In — Slower & Cinematic)
-   ===================================================================== */
+/* Entrance reveal animations */
 @keyframes pptFlyInUp {
   0% {
     opacity: 0;
@@ -508,5 +384,64 @@ body {
   animation: ambientGlowPulse 8s ease-in-out infinite;
 }
 
+@layer base {
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="switch"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
 
+  :disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--merah-primary);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fly-in-up,
+  .animate-fly-in-down,
+  .reveal-visible,
+  .animate-pulse-slow,
+  .animate-pulse,
+  .animate-ping,
+  .animate-bounce,
+  .animate-spin,
+  .ai-bubble-animate {
+    animation: none !important;
+    transition: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/* Standardized Section Typography Tokens (SSOT) */
+@layer components {
+  .section-title-dashboard {
+    @apply font-outfit font-bold text-xl md:text-2xl text-white tracking-tight;
+  }
+
+  .subsection-title-dashboard {
+    @apply font-outfit font-bold text-base md:text-lg text-white tracking-tight;
+  }
+
+  .section-subtitle-dashboard {
+    @apply text-xs md:text-sm text-slate-400 mt-1;
+  }
+
+  .section-title-landing {
+    @apply font-outfit font-extrabold text-3xl md:text-4xl lg:text-5xl text-white tracking-tight;
+  }
+}
 

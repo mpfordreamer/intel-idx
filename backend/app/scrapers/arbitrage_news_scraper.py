@@ -20,6 +20,7 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 
 from app.schemas.event_schema import ScrapedRawDocument
 from app.scrapers.base_scraper import BaseScraper
+from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 from app.utils.redis import get_redis_client
 
@@ -109,40 +110,40 @@ class ArbitrageNewsScraper(BaseScraper):
         results: List[Dict[str, Any]] = []
 
         try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                res = await client.get(TV_HEADLINES_URL, headers=self.headers)
-                if res.status_code == 200:
-                    items = res.json().get("items", [])
-                    for item in items:
-                        title = item.get("title", "").strip()
-                        if not title:
-                            continue
-                        if any(p.search(title) for p in patterns):
-                            pub_str = item.get("published")
-                            pub_dt = None
-                            if pub_str:
-                                try:
-                                    pub_dt = datetime.fromtimestamp(pub_str, tz=timezone.utc)
-                                except Exception:
-                                    pass
+            client = get_http_client()
+            res = await client.get(TV_HEADLINES_URL, headers=self.headers, timeout=5.0)
+            if res.status_code == 200:
+                items = res.json().get("items", [])
+                for item in items:
+                    title = item.get("title", "").strip()
+                    if not title:
+                        continue
+                    if any(p.search(title) for p in patterns):
+                        pub_str = item.get("published")
+                        pub_dt = None
+                        if pub_str:
+                            try:
+                                pub_dt = datetime.fromtimestamp(pub_str, tz=timezone.utc)
+                            except Exception:
+                                pass
 
-                            src = item.get("source", "TradingView News")
-                            story_id = item.get("id")
-                            url = f"https://www.tradingview.com/news/{story_id}/" if story_id else "https://www.tradingview.com/news/"
+                        src = item.get("source", "TradingView News")
+                        story_id = item.get("id")
+                        url = f"https://www.tradingview.com/news/{story_id}/" if story_id else "https://www.tradingview.com/news/"
 
-                            results.append({
-                                "title": title,
-                                "source": src,
-                                "source_name": src,
-                                "url": url,
-                                "source_url": url,
-                                "date": self._format_pub_date(pub_dt),
-                                "time": self._format_rel_time(pub_dt),
-                                "published_at": pub_dt.isoformat() if pub_dt else datetime.now(timezone.utc).isoformat(),
-                                "impact": cfg["impact"],
-                                "category": cfg["category"],
-                                "catalyst_id": catalyst_id,
-                            })
+                        results.append({
+                            "title": title,
+                            "source": src,
+                            "source_name": src,
+                            "url": url,
+                            "source_url": url,
+                            "date": self._format_pub_date(pub_dt),
+                            "time": self._format_rel_time(pub_dt),
+                            "published_at": pub_dt.isoformat() if pub_dt else datetime.now(timezone.utc).isoformat(),
+                            "impact": cfg["impact"],
+                            "category": cfg["category"],
+                            "catalyst_id": catalyst_id,
+                        })
         except Exception as err:
             logger.debug(f"TradingView arbitrage headline fetch error for {catalyst_id}: {err}")
 
@@ -157,36 +158,36 @@ class ArbitrageNewsScraper(BaseScraper):
 
         results: List[Dict[str, Any]] = []
         try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                res = await client.get(FED_PRESS_RSS, headers=self.headers)
-                if res.status_code == 200:
-                    feed = feedparser.parse(res.text)
-                    for entry in getattr(feed, "entries", [])[:10]:
-                        title = getattr(entry, "title", "").strip()
-                        link = getattr(entry, "link", "")
-                        if not title or not link:
-                            continue
+            client = get_http_client()
+            res = await client.get(FED_PRESS_RSS, headers=self.headers, timeout=5.0)
+            if res.status_code == 200:
+                feed = feedparser.parse(res.text)
+                for entry in getattr(feed, "entries", [])[:10]:
+                    title = getattr(entry, "title", "").strip()
+                    link = getattr(entry, "link", "")
+                    if not title or not link:
+                        continue
 
-                        title_lower = title.lower()
-                        if any(k in title_lower for k in ["fomc", "rate", "monetary", "federal reserve", "powell", "credit"]):
-                            pub_dt = None
-                            pub_parsed = getattr(entry, "published_parsed", None)
-                            if pub_parsed:
-                                pub_dt = datetime(*pub_parsed[:6], tzinfo=timezone.utc)
+                    title_lower = title.lower()
+                    if any(k in title_lower for k in ["fomc", "rate", "monetary", "federal reserve", "powell", "credit"]):
+                        pub_dt = None
+                        pub_parsed = getattr(entry, "published_parsed", None)
+                        if pub_parsed:
+                            pub_dt = datetime(*pub_parsed[:6], tzinfo=timezone.utc)
 
-                            results.append({
-                                "title": title,
-                                "source": "Federal Reserve Board (Official)",
-                                "source_name": "Federal Reserve Board",
-                                "url": link,
-                                "source_url": link,
-                                "date": self._format_pub_date(pub_dt),
-                                "time": self._format_rel_time(pub_dt),
-                                "published_at": pub_dt.isoformat() if pub_dt else datetime.now(timezone.utc).isoformat(),
-                                "impact": "Tinggi",
-                                "category": "Monetary Policy & Fed",
-                                "catalyst_id": "FOMC",
-                            })
+                        results.append({
+                            "title": title,
+                            "source": "Federal Reserve Board (Official)",
+                            "source_name": "Federal Reserve Board",
+                            "url": link,
+                            "source_url": link,
+                            "date": self._format_pub_date(pub_dt),
+                            "time": self._format_rel_time(pub_dt),
+                            "published_at": pub_dt.isoformat() if pub_dt else datetime.now(timezone.utc).isoformat(),
+                            "impact": "Tinggi",
+                            "category": "Monetary Policy & Fed",
+                            "catalyst_id": "FOMC",
+                        })
         except Exception as err:
             logger.debug(f"Fed press RSS fetch error: {err}")
 
@@ -206,42 +207,42 @@ class ArbitrageNewsScraper(BaseScraper):
         results: List[Dict[str, Any]] = []
 
         try:
-            async with httpx.AsyncClient(timeout=6.0) as client:
-                res = await client.get(rss_url, headers=self.headers)
-                if res.status_code == 200:
-                    feed = feedparser.parse(res.text)
-                    for entry in getattr(feed, "entries", [])[:15]:
-                        title = getattr(entry, "title", "").strip()
-                        link = getattr(entry, "link", "")
-                        if not title or not link:
-                            continue
+            client = get_http_client()
+            res = await client.get(rss_url, headers=self.headers, timeout=6.0)
+            if res.status_code == 200:
+                feed = feedparser.parse(res.text)
+                for entry in getattr(feed, "entries", [])[:15]:
+                    title = getattr(entry, "title", "").strip()
+                    link = getattr(entry, "link", "")
+                    if not title or not link:
+                        continue
 
-                        # Extract clean source from Google News title suffix " - Source"
-                        src_name = "Financial Wire"
-                        clean_title = title
-                        if " - " in title:
-                            parts = title.rsplit(" - ", 1)
-                            clean_title = parts[0].strip()
-                            src_name = parts[1].strip()
+                    # Extract clean source from Google News title suffix " - Source"
+                    src_name = "Financial Wire"
+                    clean_title = title
+                    if " - " in title:
+                        parts = title.rsplit(" - ", 1)
+                        clean_title = parts[0].strip()
+                        src_name = parts[1].strip()
 
-                        pub_dt = None
-                        pub_parsed = getattr(entry, "published_parsed", None)
-                        if pub_parsed:
-                            pub_dt = datetime(*pub_parsed[:6], tzinfo=timezone.utc)
+                    pub_dt = None
+                    pub_parsed = getattr(entry, "published_parsed", None)
+                    if pub_parsed:
+                        pub_dt = datetime(*pub_parsed[:6], tzinfo=timezone.utc)
 
-                        results.append({
-                            "title": clean_title,
-                            "source": src_name,
-                            "source_name": src_name,
-                            "url": link,
-                            "source_url": link,
-                            "date": self._format_pub_date(pub_dt),
-                            "time": self._format_rel_time(pub_dt),
-                            "published_at": pub_dt.isoformat() if pub_dt else datetime.now(timezone.utc).isoformat(),
-                            "impact": cfg["impact"],
-                            "category": cfg["category"],
-                            "catalyst_id": catalyst_id,
-                        })
+                    results.append({
+                        "title": clean_title,
+                        "source": src_name,
+                        "source_name": src_name,
+                        "url": link,
+                        "source_url": link,
+                        "date": self._format_pub_date(pub_dt),
+                        "time": self._format_rel_time(pub_dt),
+                        "published_at": pub_dt.isoformat() if pub_dt else datetime.now(timezone.utc).isoformat(),
+                        "impact": cfg["impact"],
+                        "category": cfg["category"],
+                        "catalyst_id": catalyst_id,
+                    })
         except Exception as err:
             logger.debug(f"Google news financial wire fetch error for {catalyst_id}: {err}")
 

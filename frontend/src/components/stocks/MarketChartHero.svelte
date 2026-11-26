@@ -82,6 +82,14 @@
         url: 'https://finance.yahoo.com/quote/%5EJKSE'
       };
     }
+    // FX Valas USD/IDR (Dolar AS / Rupiah)
+    if (sym === 'USD/IDR' || sym === 'USDIDR' || sym === 'IDR=X') {
+      return {
+        name: 'Kurs Transaksi Valas USD/IDR via Yahoo Finance & Bank Indonesia',
+        portal: 'Bank Indonesia & Yahoo Finance',
+        url: 'https://finance.yahoo.com/quote/IDR=X'
+      };
+    }
     // 3. US Benchmarks (S&P 500, NASDAQ)
     if (sym === 'SPX' || sym === '^GSPC') {
       return {
@@ -198,6 +206,7 @@
 
   function getTradingViewChartUrl(ticker: string, market?: string): string {
     const sym = (ticker || 'IHSG').toUpperCase().trim();
+    if (sym === 'USD/IDR' || sym === 'USDIDR' || sym === 'IDR=X') return 'https://www.tradingview.com/chart/?symbol=FX_IDC%3AUSDIDR';
     if (sym === 'IHSG' || sym === '^JKSE') return 'https://www.tradingview.com/chart/?symbol=IDX%3ACOMPOSITE';
     if (sym === 'SPX' || sym === '^GSPC') return 'https://www.tradingview.com/chart/?symbol=SP%3ASPX';
     if (sym === 'IXIC' || sym === '^IXIC') return 'https://www.tradingview.com/chart/?symbol=NASDAQ%3AIXIC';
@@ -227,6 +236,19 @@
     if (found) return found;
 
     const sym = selectedTicker?.toUpperCase() || "";
+    if (sym === 'USD/IDR' || sym === 'USDIDR' || sym === 'IDR=X') {
+      return {
+        ticker: 'USD/IDR',
+        name: 'Kurs Dolar AS / Rupiah',
+        price: 18195.0,
+        change_pct: 0.0,
+        market: 'MACRO',
+        currency: 'IDR',
+        high_24h: 18250.0,
+        low_24h: 18150.0,
+        sparkline: [],
+      };
+    }
     if (commodityMeta[sym]) {
       const meta = commodityMeta[sym];
       return {
@@ -590,15 +612,16 @@
   }
 
   function getCandlePeriodLabel(tf: TimeframeOption): string {
+    const isEn = $language === 'en';
     switch (tf) {
-      case '1D': return '5 Menit';
-      case '1W': return '1 Jam';
-      case '1M': return '1 Hari';
-      case 'YTD': return '1 Hari';
-      case '1Y': return '1 Minggu';
-      case '3Y': return '1 Minggu';
-      case '5Y': return '1 Bulan';
-      default: return '1 Batang';
+      case '1D': return isEn ? '5 Minutes' : '5 Menit';
+      case '1W': return isEn ? '1 Hour' : '1 Jam';
+      case '1M': return isEn ? '1 Day' : '1 Hari';
+      case 'YTD': return isEn ? '1 Day' : '1 Hari';
+      case '1Y': return isEn ? '1 Week' : '1 Minggu';
+      case '3Y': return isEn ? '1 Week' : '1 Minggu';
+      case '5Y': return isEn ? '1 Month' : '1 Bulan';
+      default: return isEn ? '1 Bar' : '1 Batang';
     }
   }
 
@@ -606,9 +629,11 @@
     const rawTs = rawTimestamp || (timeframeTimestamps && timeframeTimestamps[idx]);
     if (!rawTs) {
       if (timeframe === '1D') {
-        return `Pukul 10:${String(idx * 5 % 60).padStart(2, '0')} WITA`;
+        return $language === 'en'
+          ? `10:${String(idx * 5 % 60).padStart(2, '0')} WITA`
+          : `Pukul 10:${String(idx * 5 % 60).padStart(2, '0')} WITA`;
       }
-      return `Batang #${idx + 1}`;
+      return $language === 'en' ? `Bar #${idx + 1}` : `Batang #${idx + 1}`;
     }
     const d = new Date(rawTs * 1000);
     if (timeframe === '1D') {
@@ -648,7 +673,7 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-white/5">
       <div class="flex items-center gap-3">
         <span class="text-2xl sm:text-3xl select-none">
-          {activeAsset.ticker === 'IHSG' ? '🇮🇩' : activeAsset.ticker === 'SPX' ? '🇺🇸' : activeAsset.ticker === 'BTC' ? '₿' : '🪙'}
+          {activeAsset.ticker === 'IHSG' ? '🇮🇩' : activeAsset.ticker === 'SPX' ? '🇺🇸' : activeAsset.ticker === 'BTC' ? '₿' : (activeAsset.ticker === 'USD/IDR' || activeAsset.ticker === 'USDIDR' ? '💵' : '🪙')}
         </span>
         <div class="flex items-baseline gap-2.5">
           <span class="font-outfit font-extrabold text-2xl md:text-3xl text-white tracking-tight">

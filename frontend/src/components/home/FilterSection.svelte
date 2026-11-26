@@ -10,7 +10,7 @@
       <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-[#E1242E]/30 bg-[#E1242E]/10 text-rose-400 text-xs font-semibold tracking-widest uppercase mb-4">
         SELEKSI INVESTOR
       </div>
-      <h2 class="text-3xl md:text-5xl font-extrabold tracking-tight text-white mb-4 font-outfit">
+      <h2 class="section-title-landing mb-4">
         {$t("filter.title")}
       </h2>
     </div>

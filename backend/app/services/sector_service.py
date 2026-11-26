@@ -28,6 +28,7 @@ from app.services.sector_mapping import (
     classify_document_to_sectors,
 )
 from app.services.waha import WAHAClient
+from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 from app.utils.yahoo_rate_limiter import YahooRateLimiterAndCache
 
@@ -295,11 +296,11 @@ class SectorIntelligenceService:
                     "stream": False,
                     "options": {"num_gpu": 0, "temperature": 0.1},
                 }
-                async with httpx.AsyncClient(timeout=45.0) as client:
-                    r = await client.post(f"{ollama_base}/api/chat", json=payload)
-                    r.raise_for_status()
-                    data = r.json()
-                    content = data.get("message", {}).get("content", "").strip()
+                client = get_http_client()
+                r = await client.post(f"{ollama_base}/api/chat", json=payload, timeout=45.0)
+                r.raise_for_status()
+                data = r.json()
+                content = data.get("message", {}).get("content", "").strip()
             else:
                 llm = ChatOpenAI(
                     model=settings.LLM_MODEL,
@@ -547,7 +548,7 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
         top_name = None
         top_pct = None
         if live_comm_body:
-            # Parse gainers in 🔥 Top Kenaikan
+            # Parse top gainers section
             top_section = live_comm_body.split("🔻")[0] if "🔻" in live_comm_body else live_comm_body
             gainers = re.findall(r"([^,\(\n]+?)\s*\(([\+\-0-9\.]+%)\)", top_section)
             for g_name, g_pct in gainers:
@@ -1198,41 +1199,9 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
             except Exception as e:
                 logger.debug(f"Redis commodities cache read error: {e}")
 
-        # 0. Initialize dynamically from real previous daily closing snapshot (zero hardcoded seeds)
+        # 0. Live scraping dictionary initialized clean (Zero Dummy / Dynamic Market Invariant)
         results: dict[str, dict[str, float]] = {}
         prev_snap = cls.get_previous_daily_snapshot()
-        if prev_snap and isinstance(prev_snap, dict):
-            for c_k, c_v in prev_snap.items():
-                if isinstance(c_v, dict) and float(c_v.get("price", 0.0)) > 0:
-                    results[c_k] = {
-                        "price": float(c_v.get("price", 0.0)),
-                        "prev_price": float(c_v.get("prev_price") or c_v.get("price", 0.0)),
-                        "pct": float(c_v.get("pct", 0.0)),
-                    }
-
-        # Baseline from persistent disk cache if present and strictly non-zero
-        if LIVE_COMMODITIES_FILE.exists():
-            try:
-                disk_data = json.loads(LIVE_COMMODITIES_FILE.read_text(encoding="utf-8"))
-                if isinstance(disk_data, dict) and disk_data:
-                    for c_k, c_v in disk_data.items():
-                        if isinstance(c_v, dict) and float(c_v.get("price", 0.0)) > 0:
-                            p = float(c_v.get("price", 0.0))
-                            pc = float(c_v.get("pct", 0.0))
-                            prev_p = float(c_v.get("prev_price") or (round(p / (1.0 + pc / 100.0), 2) if (pc != 0 and (1.0 + pc / 100.0) != 0) else p))
-                            results[c_k] = {"price": p, "prev_price": prev_p, "pct": pc}
-            except Exception:
-                pass
-
-        # Zero-Dummy Invariant: Initialize baseline from Git-tracked official closing prices for fresh environments
-        if BASELINE_COMMODITIES_FILE.exists():
-            try:
-                base_init = json.loads(BASELINE_COMMODITIES_FILE.read_text(encoding="utf-8"))
-                for c_k, c_v in base_init.items():
-                    if c_k not in results and isinstance(c_v, dict) and float(c_v.get("price", 0.0)) > 0:
-                        results[c_k] = dict(c_v)
-            except Exception:
-                pass
 
         # Yahoo Finance real-time ticker mapping
         yahoo_symbols = {
@@ -1256,187 +1225,201 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
 
         try:
             from app.utils.yahoo_rate_limiter import YahooCrumbManager
-            async with httpx.AsyncClient(headers=headers, timeout=6.5, follow_redirects=True) as client:
-                crumb, cookies = await YahooCrumbManager.get_crumb_and_cookies(client)
+            from app.utils.scraper_guard import UniversalScraperGuard
+            client = get_http_client()
+            # 1. Tier-1 Primary Engine: TradingView Futures Scanner (guarded)
+            try:
+                tv_endpoints = [
+                    "https://scanner.tradingview.com/futures/scan",
+                    "https://scanner.tradingview.com/america/scan",
+                ]
+                tv_payload = {
+                    "symbols": {
+                        "tickers": [
+                            "COMEX:GC1!", "COMEX:SI1!", "NYMEX:CL1!", "NYMEX:BZ1!", "NYMEX:NG1!",
+                            "ICEEUR:NCF1!", "LME:NI1!", "LME:SN1!", "COMEX:HG1!", "LME:AH1!",
+                            "CBOT:ZW1!", "CBOT:ZC1!", "MYX:FCPO1!", "NYMEX:ALI1!", "MCX:NICKEL1!",
+                            "MCX:ALUMINIUM1!", "MCX:COPPER1!", "MCX:ZINC1!"
+                        ],
+                        "query": {"types": []}
+                    },
+                    "columns": ["name", "close", "change", "change_abs", "description"],
+                    "sort": {"sortBy": "name", "sortOrder": "asc"}
+                }
+                for tv_url in tv_endpoints:
+                    try:
+                        tv_resp = await UniversalScraperGuard.guarded_post(
+                            tv_url, client=client, json_body=tv_payload, extra_headers=headers, timeout=5.5
+                        )
+                        if tv_resp is not None and tv_resp.status_code == 200:
+                            tv_json = tv_resp.json()
+                            for row in tv_json.get("data", []):
+                                sym = str(row.get("s", "")).upper()
+                                vals = row.get("d", [])
+                                desc = str(vals[4] if len(vals) >= 5 else "").upper()
+                                name_col = str(vals[0] if len(vals) >= 1 else "").upper()
+                                if len(vals) >= 4:
+                                    c_price = float(vals[1]) if vals[1] is not None else 0.0
+                                    c_pct = float(vals[2]) if vals[2] is not None else 0.0
+                                    if c_price > 0:
+                                        prev_val = round(c_price / (1.0 + c_pct / 100.0), 2) if (c_pct != 0 and (1.0 + c_pct / 100.0) != 0) else c_price
+                                        if ("GC1!" in sym or "GOLD" in sym or "GOLD" in desc) and "Emas" not in results:
+                                            results["Emas"] = {"price": c_price, "prev_price": prev_val, "pct": round(c_pct, 2)}
+                                        elif ("SI1!" in sym or "SILVER" in sym or "SILVER" in desc) and "Perak" not in results:
+                                            results["Perak"] = {"price": c_price, "prev_price": prev_val, "pct": round(c_pct, 2)}
+                                        elif ("CL1!" in sym or "USOIL" in sym or "WTI" in desc) and "Minyak Mentah WTI" not in results:
+                                            results["Minyak Mentah WTI"] = {"price": c_price, "prev_price": prev_val, "pct": round(c_pct, 2)}
+                                        elif ("BZ1!" in sym or "UKOIL" in sym or "BRENT" in desc) and "Minyak Mentah Brent" not in results:
+                                            results["Minyak Mentah Brent"] = {"price": c_price, "prev_price": prev_val, "pct": round(c_pct, 2)}
+                                        elif ("NG1!" in sym or "NATGAS" in sym or "GAS" in desc) and "Gas Alam" not in results:
+                                            results["Gas Alam"] = {"price": c_price, "prev_price": prev_val, "pct": round(c_pct, 2)}
+                                        elif ("NCF1!" in sym or "ATW1!" in sym or "COAL" in sym or "COAL" in desc) and "Batubara" not in results:
+                                            results["Batubara"] = {"price": c_price, "prev_price": prev_val, "pct": round(c_pct, 2)}
+                                        elif ("NI1!" in sym or "NICKEL" in sym or "NICKEL" in desc) and "Nikel" not in results:
+                                            results["Nikel"] = {"price": c_price, "prev_price": prev_val, "pct": round(c_pct, 2)}
+                                        elif ("SN1!" in sym or "TIN" in sym or "TIN" in name_col or "TIN" in desc) and "Timah" not in results:
+                                            results["Timah"] = {"price": c_price, "prev_price": prev_val, "pct": round(c_pct, 2)}
+                                        elif ("HG1!" in sym or "CA1!" in sym or "COPPER" in sym or "COPPER" in desc) and "Tembaga" not in results:
+                                            results["Tembaga"] = {"price": c_price, "prev_price": prev_val, "pct": round(c_pct, 2)}
+                                        elif ("AH1!" in sym or "ALI1!" in sym or "ALUMIN" in sym or "ALUMIN" in desc) and "Aluminium" not in results:
+                                            results["Aluminium"] = {"price": c_price, "prev_price": prev_val, "pct": round(c_pct, 2)}
+                                        elif ("ZW1!" in sym or "WHEAT" in sym or "WHEAT" in desc) and "Gandum" not in results:
+                                            results["Gandum"] = {"price": c_price, "prev_price": prev_val, "pct": round(c_pct, 2)}
+                                        elif ("ZC1!" in sym or "CORN" in sym or "CORN" in desc) and "Jagung" not in results:
+                                            results["Jagung"] = {"price": c_price, "prev_price": prev_val, "pct": round(c_pct, 2)}
+                                        elif ("FCPO" in sym or "PALM" in desc or "CPO" in desc) and "CPO" not in results:
+                                            results["CPO"] = {"price": c_price, "prev_price": prev_val, "pct": round(c_pct, 2)}
+                            break
+                    except Exception:
+                        continue
+            except Exception as tv_err:
+                logger.debug(f"TradingView commodity scanner skipped: {tv_err}")
 
-                # Query Yahoo Finance concurrently with crumb & cookie handshake
-                async def _fetch_yf(name: str, sym: str):
-                    if not YahooRateLimiterAndCache.is_circuit_available():
-                        return None
-                    for host in ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]:
-                        try:
-                            params = {"range": "2d", "interval": "1d"}
-                            if crumb:
-                                params["crumb"] = crumb
-                            url = f"https://{host}/v8/finance/chart/{sym}"
-                            resp = await client.get(url, params=params, cookies=cookies)
-                            if resp.status_code == 200:
-                                YahooRateLimiterAndCache.record_success()
-                                data = resp.json()
-                                meta = data["chart"]["result"][0]["meta"]
-                                price = float(meta.get("regularMarketPrice", 0.0))
-                                prev = float(meta.get("chartPreviousClose") or meta.get("previousClose") or price)
-                                pct = round(((price - prev) / prev * 100.0), 2) if prev > 0 else 0.0
-                                if price > 0:
-                                    return name, {"price": price, "prev_price": prev, "pct": pct}
-                            elif resp.status_code in (429, 403):
-                                logger.debug(f"Yahoo Finance returned HTTP {resp.status_code} for {sym} on {host}.")
-                        except Exception as err:
-                            logger.debug(f"Yahoo Finance fetch error for {sym} on {host}: {err}")
+            # 2. Tier-2 Engine: Yahoo Finance Multi-Host Scraping with crumb handshake
+            crumb, cookies = await YahooCrumbManager.get_crumb_and_cookies(client)
+
+            async def _fetch_yf(name: str, sym: str):
+                if not YahooRateLimiterAndCache.is_circuit_available():
                     return None
+                for host in ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]:
+                    try:
+                        params = {"range": "2d", "interval": "1d"}
+                        if crumb:
+                            params["crumb"] = crumb
+                        url = f"https://{host}/v8/finance/chart/{sym}"
+                        resp = await UniversalScraperGuard.guarded_get(
+                            url, client=client, params=params, cookies=cookies, extra_headers=headers, accept_json=True
+                        )
+                        if resp is not None and resp.status_code == 200:
+                            YahooRateLimiterAndCache.record_success()
+                            data = resp.json()
+                            meta = data["chart"]["result"][0]["meta"]
+                            price = float(meta.get("regularMarketPrice", 0.0))
+                            prev = float(meta.get("chartPreviousClose") or meta.get("previousClose") or price)
+                            pct = round(((price - prev) / prev * 100.0), 2) if prev > 0 else 0.0
+                            if price > 0:
+                                return name, {"price": price, "prev_price": prev, "pct": pct}
+                        elif resp is not None and resp.status_code in (429, 403):
+                            logger.debug(f"Yahoo Finance returned HTTP {resp.status_code} for {sym} on {host}.")
+                    except Exception as err:
+                        logger.debug(f"Yahoo Finance fetch error for {sym} on {host}: {err}")
+                return None
 
-                yf_tasks = [_fetch_yf(name, sym) for name, sym in yahoo_symbols.items()]
+            # Query Yahoo Finance only for commodities still missing or to enrich
+            missing_yf = {k: v for k, v in yahoo_symbols.items() if k not in results or float(results[k].get("price", 0.0)) <= 0}
+            if missing_yf:
+                yf_tasks = [_fetch_yf(name, sym) for name, sym in missing_yf.items()]
                 yf_results = await asyncio.gather(*yf_tasks, return_exceptions=True)
                 for r in yf_results:
                     if isinstance(r, tuple) and r is not None:
                         name, data = r
                         results[name] = data
 
-                # Query TradingView Futures / America Scanner for physical commodities (100% Free Public API)
-                try:
-                    tv_endpoints = [
-                        "https://scanner.tradingview.com/futures/scan",
-                        "https://scanner.tradingview.com/america/scan",
-                    ]
-                    tv_payload = {
-                        "symbols": {
-                            "tickers": [
-                                "COMEX:GC1!", "COMEX:SI1!", "NYMEX:CL1!", "NYMEX:BZ1!", "NYMEX:NG1!",
-                                "COMEX:HG1!", "CBOT:ZW1!", "CBOT:ZC1!", "NYMEX:ALI1!", "MCX:NICKEL1!",
-                                "MCX:ALUMINIUM1!", "MCX:COPPER1!", "MCX:ZINC1!"
-                            ],
-                            "query": {"types": []}
-                        },
-                        "columns": ["name", "close", "change", "change_abs", "description"],
-                        "sort": {"sortBy": "name", "sortOrder": "asc"}
-                    }
-                    for tv_url in tv_endpoints:
-                        try:
-                            tv_resp = await client.post(tv_url, json=tv_payload, timeout=5.5)
-                            if tv_resp.status_code == 200:
-                                tv_json = tv_resp.json()
-                                for row in tv_json.get("data", []):
-                                    sym = str(row.get("s", "")).upper()
-                                    vals = row.get("d", [])
-                                    desc = str(vals[4] if len(vals) >= 5 else "").upper()
-                                    name_col = str(vals[0] if len(vals) >= 1 else "").upper()
-                                    if len(vals) >= 4:
-                                        c_price = float(vals[1]) if vals[1] is not None else 0.0
-                                        c_pct = float(vals[2]) if vals[2] is not None else 0.0
-                                        if c_price > 0:
-                                            if ("TIN" in sym or "TIN" in name_col) and "Timah" not in results:
-                                                results["Timah"] = {"price": c_price, "pct": round(c_pct, 2)}
-                                            elif ("NICKEL" in sym or "NICKEL" in desc or "MNI" in sym) and "Nikel" not in results:
-                                                results["Nikel"] = {"price": c_price, "pct": round(c_pct, 2)}
-                                            elif ("COAL" in sym or "MTF" in sym or "NCF" in sym) and "Batubara" not in results:
-                                                results["Batubara"] = {"price": c_price, "pct": round(c_pct, 2)}
-                                            elif ("SILVER" in sym or "SI1!" in sym) and "Perak" not in results:
-                                                results["Perak"] = {"price": c_price, "pct": round(c_pct, 2)}
-                                            elif ("USOIL" in sym or "CL1!" in sym) and "Minyak Mentah WTI" not in results:
-                                                results["Minyak Mentah WTI"] = {"price": c_price, "pct": round(c_pct, 2)}
-                                            elif ("UKOIL" in sym or "BZ1!" in sym) and "Minyak Mentah Brent" not in results:
-                                                results["Minyak Mentah Brent"] = {"price": c_price, "pct": round(c_pct, 2)}
-                                            elif ("NATGAS" in sym or "NG1!" in sym) and "Gas Alam" not in results:
-                                                results["Gas Alam"] = {"price": c_price, "pct": round(c_pct, 2)}
-                                            elif ("COPPER" in sym or "HG1!" in sym) and "Tembaga" not in results:
-                                                results["Tembaga"] = {"price": c_price, "pct": round(c_pct, 2)}
-                                            elif ("ALUMIN" in sym or "ALI1!" in sym or "MAL" in sym) and "Aluminium" not in results:
-                                                results["Aluminium"] = {"price": c_price, "pct": round(c_pct, 2)}
-                                            elif ("WHEAT" in sym or "ZW1!" in sym) and "Gandum" not in results:
-                                                results["Gandum"] = {"price": c_price, "pct": round(c_pct, 2)}
-                                            elif ("CORN" in sym or "ZC1!" in sym) and "Jagung" not in results:
-                                                results["Jagung"] = {"price": c_price, "pct": round(c_pct, 2)}
-                                            elif ("PALM" in desc or "FCPO" in sym or "CPO" in desc) and "CPO" not in results:
-                                                results["CPO"] = {"price": c_price, "pct": round(c_pct, 2)}
-                                break
-                        except Exception:
-                            continue
-                except Exception as tv_err:
-                    logger.debug(f"TradingView commodity scanner skipped: {tv_err}")
+            # Query Stooq Failover for key energy and precious metals
+            stooq_commodities = {
+                "Perak": "si.f",
+                "Minyak Mentah WTI": "cl.f",
+                "Minyak Mentah Brent": "cb.f",
+                "Gas Alam": "ng.f",
+                "Tembaga": "hg.f",
+            }
+            for c_name, stooq_sym in stooq_commodities.items():
+                if c_name not in results or float(results[c_name].get("price", 0.0)) <= 0:
+                    try:
+                        stooq_url = f"https://stooq.com/q/l/?s={stooq_sym}&f=sd2t2ohlcv&h&e=csv"
+                        s_resp = await UniversalScraperGuard.guarded_get(stooq_url, client=client, extra_headers=headers, timeout=3.5)
+                        if s_resp is not None and s_resp.status_code == 200 and "Date" in s_resp.text:
+                            lines = [line.strip() for line in s_resp.text.strip().split("\n") if line.strip()]
+                            if len(lines) >= 2:
+                                parts = lines[1].split(",")
+                                # Symbol,Date,Time,Open,High,Low,Close,Volume
+                                if len(parts) >= 7 and parts[6] != "N/D":
+                                    p_close = float(parts[6])
+                                    p_open = float(parts[3]) if parts[3] != "N/D" else p_close
+                                    p_pct = round(((p_close - p_open) / p_open) * 100, 2) if p_open > 0 else 0.0
+                                    if p_close > 0:
+                                        results[c_name] = {"price": p_close, "prev_price": p_open, "pct": p_pct}
+                    except Exception as se:
+                        logger.debug(f"Stooq commodity fallback skipped for {c_name}: {se}")
 
-                # Query Stooq Failover for key energy and precious metals
-                stooq_commodities = {
-                    "Perak": "si.f",
-                    "Minyak Mentah WTI": "cl.f",
-                    "Minyak Mentah Brent": "cb.f",
-                    "Gas Alam": "ng.f",
-                    "Tembaga": "hg.f",
-                }
-                for c_name, stooq_sym in stooq_commodities.items():
-                    if c_name not in results or float(results[c_name].get("price", 0.0)) <= 0:
-                        try:
-                            stooq_url = f"https://stooq.com/q/l/?s={stooq_sym}&f=sd2t2ohlcv&h&e=csv"
-                            s_resp = await client.get(stooq_url, timeout=3.5)
-                            if s_resp.status_code == 200 and "Date" in s_resp.text:
-                                lines = [line.strip() for line in s_resp.text.strip().split("\n") if line.strip()]
-                                if len(lines) >= 2:
-                                    parts = lines[1].split(",")
-                                    # Symbol,Date,Time,Open,High,Low,Close,Volume
-                                    if len(parts) >= 7 and parts[6] != "N/D":
-                                        p_close = float(parts[6])
-                                        p_open = float(parts[3]) if parts[3] != "N/D" else p_close
-                                        p_pct = round(((p_close - p_open) / p_open) * 100, 2) if p_open > 0 else 0.0
-                                        if p_close > 0:
-                                            results[c_name] = {"price": p_close, "prev_price": p_open, "pct": p_pct}
-                        except Exception as se:
-                            logger.debug(f"Stooq commodity fallback skipped for {c_name}: {se}")
+            # Query Trading Economics table for live physical commodity quotes (Secondary Free Fallback)
+            try:
+                te_url = "https://tradingeconomics.com/commodities"
+                te_resp = await UniversalScraperGuard.guarded_get(te_url, client=client, extra_headers=headers, timeout=5.0)
+                if te_resp is not None and te_resp.status_code == 200:
+                    from bs4 import BeautifulSoup
+                    soup = BeautifulSoup(te_resp.text, "html.parser")
+                    for tr in soup.find_all("tr"):
+                        line = tr.get_text(" ", strip=True).lower()
+                        tds = tr.find_all("td")
+                        if len(tds) >= 4:
+                            p_text = tds[1].get_text(strip=True).replace(",", "")
+                            pct_text = tds[3].get_text(strip=True).replace("%", "").replace(",", "")
+                            try:
+                                p_val = float(p_text)
+                                pct_val = float(pct_text)
+                                if "tin" in line and "platinum" not in line and "Timah" not in results:
+                                    results["Timah"] = {"price": p_val, "pct": round(pct_val, 2)}
+                                elif "nickel" in line and "Nikel" not in results:
+                                    results["Nikel"] = {"price": p_val, "pct": round(pct_val, 2)}
+                                elif "coal" in line and "coking" not in line and "Batubara" not in results:
+                                    results["Batubara"] = {"price": p_val, "pct": round(pct_val, 2)}
+                            except Exception:
+                                pass
+            except Exception as te_err:
+                logger.debug(f"Trading Economics scraper skipped: {te_err}")
 
-                # Query Trading Economics table for live physical commodity quotes (Secondary Free Fallback)
-                try:
-                    te_url = "https://tradingeconomics.com/commodities"
-                    te_resp = await client.get(te_url, timeout=5.0)
-                    if te_resp.status_code == 200:
-                        from bs4 import BeautifulSoup
-                        soup = BeautifulSoup(te_resp.text, "html.parser")
-                        for tr in soup.find_all("tr"):
-                            line = tr.get_text(" ", strip=True).lower()
-                            tds = tr.find_all("td")
-                            if len(tds) >= 4:
-                                p_text = tds[1].get_text(strip=True).replace(",", "")
-                                pct_text = tds[3].get_text(strip=True).replace("%", "").replace(",", "")
-                                try:
-                                    p_val = float(p_text)
-                                    pct_val = float(pct_text)
-                                    if "tin" in line and "platinum" not in line and "Timah" not in results:
-                                        results["Timah"] = {"price": p_val, "pct": round(pct_val, 2)}
-                                    elif "nickel" in line and "Nikel" not in results:
-                                        results["Nikel"] = {"price": p_val, "pct": round(pct_val, 2)}
-                                    elif "coal" in line and "coking" not in line and "Batubara" not in results:
-                                        results["Batubara"] = {"price": p_val, "pct": round(pct_val, 2)}
-                                except Exception:
-                                    pass
-                except Exception as te_err:
-                    logger.debug(f"Trading Economics scraper skipped: {te_err}")
-
-                # Query Markets Insider for physical metals / coal if available
-                try:
-                    mi_url = "https://markets.insider.com/commodities"
-                    mi_resp = await client.get(mi_url, timeout=5.0)
-                    if mi_resp.status_code == 200:
-                        from bs4 import BeautifulSoup
-                        soup = BeautifulSoup(mi_resp.text, "html.parser")
-                        for tr in soup.find_all("tr"):
-                            tds = tr.find_all("td")
-                            if len(tds) >= 4:
-                                line_text = tr.get_text(" ", strip=True).lower()
-                                p_raw = tds[1].get_text(strip=True).replace(",", "")
-                                pct_raw = tds[3].get_text(strip=True).replace("%", "").replace(",", "")
-                                try:
-                                    p_val = float(p_raw)
-                                    pct_val = float(pct_raw)
-                                    prev_val = round(p_val / (1.0 + pct_val / 100.0), 2) if (1.0 + pct_val / 100.0) != 0 else p_val
-                                    if "coal" in line_text and "coking" not in line_text and "Batubara" not in results:
-                                        results["Batubara"] = {"price": p_val, "prev_price": prev_val, "pct": round(pct_val, 2)}
-                                    elif "nickel" in line_text and "Nikel" not in results:
-                                        results["Nikel"] = {"price": p_val, "prev_price": prev_val, "pct": round(pct_val, 2)}
-                                    elif "tin" in line_text and "platinum" not in line_text and "Timah" not in results:
-                                        results["Timah"] = {"price": p_val, "prev_price": prev_val, "pct": round(pct_val, 2)}
-                                except Exception:
-                                    pass
-                except Exception as mi_err:
-                    logger.debug(f"Markets Insider fallback skipped: {mi_err}")
+            # Query Markets Insider for physical metals / coal if available
+            try:
+                mi_url = "https://markets.insider.com/commodities"
+                mi_resp = await UniversalScraperGuard.guarded_get(mi_url, client=client, extra_headers=headers, timeout=5.0)
+                if mi_resp is not None and mi_resp.status_code == 200:
+                    from bs4 import BeautifulSoup
+                    soup = BeautifulSoup(mi_resp.text, "html.parser")
+                    for tr in soup.find_all("tr"):
+                        tds = tr.find_all("td")
+                        if len(tds) >= 4:
+                            line_text = tr.get_text(" ", strip=True).lower()
+                            p_raw = tds[1].get_text(strip=True).replace(",", "")
+                            pct_raw = tds[3].get_text(strip=True).replace("%", "").replace(",", "")
+                            try:
+                                p_val = float(p_raw)
+                                pct_val = float(pct_raw)
+                                prev_val = round(p_val / (1.0 + pct_val / 100.0), 2) if (1.0 + pct_val / 100.0) != 0 else p_val
+                                if "coal" in line_text and "coking" not in line_text and "Batubara" not in results:
+                                    results["Batubara"] = {"price": p_val, "prev_price": prev_val, "pct": round(pct_val, 2)}
+                                elif "nickel" in line_text and "Nikel" not in results:
+                                    results["Nikel"] = {"price": p_val, "prev_price": prev_val, "pct": round(pct_val, 2)}
+                                elif "tin" in line_text and "platinum" not in line_text and "Timah" not in results:
+                                    results["Timah"] = {"price": p_val, "prev_price": prev_val, "pct": round(pct_val, 2)}
+                            except Exception:
+                                pass
+            except Exception as mi_err:
+                logger.debug(f"Markets Insider fallback skipped: {mi_err}")
         except Exception as e:
             logger.warning(f"Error executing live commodity price scraping: {e}")
+
+        fresh_scraped_count = len(results)
 
         # Resilient Backfill from Historical Snapshots for any commodity that failed outbound scraping
         benchmark_commodities = [
@@ -1512,27 +1495,31 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
                 pc = float(c_v.get("pct", 0.0))
                 c_v["prev_price"] = round(p / (1.0 + pc / 100.0), 2) if (pc != 0 and (1.0 + pc / 100.0) != 0) else p
 
-        # Update disk cache and save daily historical snapshot
-        try:
-            LIVE_COMMODITIES_FILE.parent.mkdir(parents=True, exist_ok=True)
-            LIVE_COMMODITIES_FILE.write_text(json.dumps(results, indent=2), encoding="utf-8")
+        # Only persist live snapshots and Redis when fresh scraped data is genuinely obtained
+        if fresh_scraped_count >= 5:
+            try:
+                LIVE_COMMODITIES_FILE.parent.mkdir(parents=True, exist_ok=True)
+                LIVE_COMMODITIES_FILE.write_text(json.dumps(results, indent=2), encoding="utf-8")
 
-            today_ymd = datetime.now().strftime("%Y-%m-%d")
-            snapshot_dir = MACRO_CACHE_DIR / "snapshots"
-            snapshot_dir.mkdir(parents=True, exist_ok=True)
-            snapshot_file = snapshot_dir / f"{today_ymd}.json"
-            snapshot_file.write_text(json.dumps(results, indent=2), encoding="utf-8")
-        except Exception as e:
-            logger.debug(f"Failed to write disk commodities cache/snapshot: {e}")
+                today_ymd = datetime.now().strftime("%Y-%m-%d")
+                snapshot_dir = MACRO_CACHE_DIR / "snapshots"
+                snapshot_dir.mkdir(parents=True, exist_ok=True)
+                snapshot_file = snapshot_dir / f"{today_ymd}.json"
+                snapshot_file.write_text(json.dumps(results, indent=2), encoding="utf-8")
+            except Exception as e:
+                logger.debug(f"Failed to write disk commodities cache/snapshot: {e}")
 
-        # Update Redis cache (TTL 300 seconds = 5 minutes as required by market refresh policy)
-        try:
-            r_client = await get_redis_client()
-            if r_client:
-                await r_client.set(redis_key, json.dumps(results), ex=300)
-                await r_client.set("cache:commodities:live_quotes", json.dumps(results), ex=300)
-        except Exception as e:
-            logger.debug(f"Failed to write Redis commodities cache: {e}")
+            try:
+                r_client = await get_redis_client()
+                if r_client:
+                    await r_client.set(redis_key, json.dumps(results), ex=300)
+                    await r_client.set("cache:commodities:live_quotes", json.dumps(results), ex=300)
+            except Exception as e:
+                logger.debug(f"Failed to write Redis commodities cache: {e}")
+        else:
+            logger.warning(
+                f"Skipped overwriting daily commodity snapshot because fresh scraped count ({fresh_scraped_count}) < 5."
+            )
 
         return results
 
@@ -1649,13 +1636,13 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
                     info = base_data[name]
                     price_now = float(info.get("price", 0.0))
 
-            # 1. Determine real yesterday price from historical snapshot SSOT if available
-            if name in yesterday_snapshot and float(yesterday_snapshot[name].get("price", 0.0)) > 0:
-                price_yesterday = float(yesterday_snapshot[name]["price"])
-                delta = price_now - price_yesterday
-                pct = round((delta / price_yesterday) * 100.0, 2) if price_yesterday > 0 else 0.0
-            elif "prev_price" in info and float(info["prev_price"]) > 0:
+            # 1. Determine real yesterday price: prioritize exchange feed metrics, then historical snapshot SSOT
+            if "prev_price" in info and float(info["prev_price"]) > 0 and "pct" in info:
                 price_yesterday = float(info["prev_price"])
+                pct = float(info["pct"])
+                delta = price_now - price_yesterday
+            elif name in yesterday_snapshot and float(yesterday_snapshot[name].get("price", 0.0)) > 0:
+                price_yesterday = float(yesterday_snapshot[name]["price"])
                 delta = price_now - price_yesterday
                 pct = round((delta / price_yesterday) * 100.0, 2) if price_yesterday > 0 else 0.0
             else:
@@ -1763,11 +1750,11 @@ Tolong berikan sintesis dan prospek pasarnya sekarang dalam Bahasa Indonesia tan
                     "stream": False,
                     "options": {"num_gpu": 0, "temperature": 0.3, "num_predict": 280},
                 }
-                async with httpx.AsyncClient(timeout=75.0) as client:
-                    r = await client.post(f"{ollama_base}/api/chat", json=payload)
-                    r.raise_for_status()
-                    data = r.json()
-                    text = data.get("message", {}).get("content", "").strip()
+                client = get_http_client()
+                r = await client.post(f"{ollama_base}/api/chat", json=payload, timeout=75.0)
+                r.raise_for_status()
+                data = r.json()
+                text = data.get("message", {}).get("content", "").strip()
             else:
                 llm = ChatOpenAI(
                     model=settings.LLM_MODEL,

@@ -1,7 +1,7 @@
 <script lang="ts">
   import Navbar from '../../../components/layout/Navbar.svelte';
   import Footer from '../../../components/layout/Footer.svelte';
-  import { t } from '../../../lib/i18n';
+  import { t, language } from '../../../lib/i18n';
   import {
     CaretLeft,
     CheckCircle,
@@ -13,10 +13,12 @@
 </script>
 
 <svelte:head>
-  <title>Apa Itu IDX-Intel AI & Manfaatnya | IDX-Intel AI</title>
+  <title>{$language === 'en' ? 'What Is IDX-Intel AI & Its Benefits | IDX-Intel AI' : 'Apa Itu IDX-Intel AI & Manfaatnya | IDX-Intel AI'}</title>
   <meta
     name="description"
-    content="Tujuan sistem IDX-Intel AI: otomasi pemindaian keterbukaan informasi BEI 24/7, deteksi transaksi crossing negosiasi jumbo & akumulasi konglomerat, serta notifikasi instan WhatsApp."
+    content={$language === 'en'
+      ? 'IDX-Intel AI system purpose: automated 24/7 IDX disclosure scanning, block negotiation crossing & conglomerate accumulation detection, and instant WhatsApp briefs.'
+      : 'Tujuan sistem IDX-Intel AI: otomasi pemindaian keterbukaan informasi BEI 24/7, deteksi transaksi crossing negosiasi jumbo & akumulasi konglomerat, serta notifikasi instan WhatsApp.'}
   />
 </svelte:head>
 
@@ -42,7 +44,7 @@
     <!-- Article Header & Hero Image -->
     <header class="mb-10">
       <h1 class="font-outfit font-extrabold text-3xl sm:text-4xl md:text-5xl text-white mb-4 tracking-tight leading-tight">
-        Apa Itu IDX-Intel AI &amp; Manfaatnya
+        {$language === 'en' ? 'What Is IDX-Intel AI & Its Benefits' : 'Apa Itu IDX-Intel AI & Manfaatnya'}
       </h1>
       <p class="text-slate-400 text-base md:text-lg leading-relaxed mb-8">
         {$t("articles.3.desc")}
@@ -65,68 +67,100 @@
         <p class="text-lg sm:text-xl font-medium text-white italic">
           "Follow the footprint of smart money before the narrative hits the public media."
         </p>
-        <p class="text-sm text-slate-400 mt-2">— Prinsip Deteksi Pasar Modal</p>
+        <p class="text-sm text-slate-400 mt-2">{$language === 'en' ? 'Capital Market Detection Principle' : 'Prinsip Deteksi Pasar Modal'}</p>
       </div>
 
       <section class="space-y-4">
         <h2 class="font-outfit font-bold text-2xl text-white">
-          Kesenjangan Informasi Investor Ritel
+          {$language === 'en' ? 'The Retail Investor Information Gap' : 'Kesenjangan Informasi Investor Ritel'}
         </h2>
-        <p>
-          Bursa Efek Indonesia mempublikasikan puluhan dokumen keterbukaan informasi setiap hari: perubahan kepemilikan saham pengendali di atas 5%, laporan transaksi afiliasi, penambahan modal tanpa hak memesan efek terlebih dahulu (Private Placement), hingga aksi merger dan akuisisi.
-        </p>
-        <p>
-          Masalahnya, dokumen-dokumen ini kerap berbentuk lampiran PDF tebal dengan bahasa hukum pasar modal yang padat. Seorang investor individu dengan kesibukan harian praktis tidak memiliki waktu untuk membaca dan memverifikasi ratusan lembar dokumen tersebut setiap sore.
-        </p>
-        <p>
-          Akibatnya, ketika kabar aksi korporasi tersebut akhirnya diulas di portal berita umum satu atau dua minggu kemudian, harga saham sering kali sudah mengalami lonjakan tajam. Investor ritel yang baru membaca berita tersebut rentan menjadi pihak yang membeli di harga pucuk.
-        </p>
+        {#if $language === 'en'}
+          <p>
+            Every day, the Indonesia Stock Exchange publishes dozens of formal regulatory filings: controlling ownership changes above 5%, affiliated party transactions, private placements without pre-emptive rights, and merger or acquisition announcements.
+          </p>
+          <p>
+            Those disclosures often arrive as dense PDF attachments packed with capital-markets legal terminology. Individual investors juggling full-time careers rarely have hours each evening to parse and verify hundreds of filing pages.
+          </p>
+          <p>
+            By the time mainstream media portals cover the corporate action one or two weeks later, the stock price has frequently rallied hard, leaving late retail buyers chasing peaks.
+          </p>
+        {:else}
+          <p>
+            Bursa Efek Indonesia mempublikasikan puluhan dokumen keterbukaan informasi setiap hari: perubahan kepemilikan saham pengendali di atas 5%, laporan transaksi afiliasi, penambahan modal tanpa hak memesan efek terlebih dahulu (Private Placement), hingga aksi merger dan akuisisi.
+          </p>
+          <p>
+            Masalahnya, dokumen-dokumen ini kerap berbentuk lampiran PDF tebal dengan bahasa hukum pasar modal yang padat. Seorang investor individu dengan kesibukan harian praktis tidak memiliki waktu untuk membaca dan memverifikasi ratusan lembar dokumen tersebut setiap sore.
+          </p>
+          <p>
+            Akibatnya, ketika kabar aksi korporasi tersebut akhirnya diulas di portal berita umum satu atau dua minggu kemudian, harga saham sering kali sudah mengalami lonjakan tajam. Investor ritel yang baru membaca berita tersebut rentan menjadi pihak yang membeli di harga pucuk.
+          </p>
+        {/if}
       </section>
 
       <section class="space-y-4">
         <h2 class="font-outfit font-bold text-2xl text-white">
-          Bagaimana IDX-Intel AI Bekerja
+          {$language === 'en' ? 'How IDX-Intel AI Operates' : 'Bagaimana IDX-Intel AI Bekerja'}
         </h2>
-        <p>
-          IDX-Intel AI dirancang sebagai sistem intelijen terotomasi yang bekerja memantau seluruh saluran resmi bursa 24 jam sehari tanpa henti:
-        </p>
-        <ul class="list-disc list-inside space-y-2 text-slate-300 pl-2">
-          <li><strong>Penyaringan &amp; Deduplikasi:</strong> Menyingkirkan kebisingan data seperti jadwal paparan publik rutin atau pengumuman administratif biasa, sehingga Anda hanya menerima informasi bernilai strategis tinggi.</li>
-          <li><strong>Klasifikasi 3-Kategori Ketat:</strong> Menguji apakah suatu pengumuman mengandung indikasi akumulasi modal besar (<code>KONGLO_MOVE</code>), perubahan kendali bisnis (<code>BACKDOOR_LISTING</code>), atau sekadar rutinitas bursa (<code>IRRELEVANT</code>).</li>
-          <li><strong>Pelacakan Transaksi Konglomerat:</strong> Memindai perpindahan saham pemegang saham pengendali, crossing transaksi jumbo di pasar negosiasi, dan keterlibatan figur konglomerat terkemuka Indonesia.</li>
-        </ul>
+        {#if $language === 'en'}
+          <p>
+            IDX-Intel AI is engineered as an autonomous intelligence pipeline monitoring official exchange feeds around the clock:
+          </p>
+          <ul class="list-disc list-inside space-y-2 text-slate-300 pl-2">
+            <li><strong>Filtering &amp; Deduplication:</strong> Eliminates routine administrative clutter such as standard public-expose notices so you only inspect high-signal filings.</li>
+            <li><strong>Strict 3-Category Classification:</strong> Tests each disclosure for major conglomerate accumulation (<code>KONGLO_MOVE</code>), control/shell injection shifts (<code>BACKDOOR_LISTING</code>), or ordinary routine filings (<code>IRRELEVANT</code>).</li>
+            <li><strong>Conglomerate Crossing Detection:</strong> Tracks controlling shareholder transfers, block negotiation crossings, and verified participation by major Indonesian business groups.</li>
+          </ul>
+        {:else}
+          <p>
+            IDX-Intel AI dirancang sebagai sistem intelijen terotomasi yang bekerja memantau seluruh saluran resmi bursa 24 jam sehari tanpa henti:
+          </p>
+          <ul class="list-disc list-inside space-y-2 text-slate-300 pl-2">
+            <li><strong>Penyaringan &amp; Deduplikasi:</strong> Menyingkirkan kebisingan data seperti jadwal paparan publik rutin atau pengumuman administratif biasa, sehingga Anda hanya menerima informasi bernilai strategis tinggi.</li>
+            <li><strong>Klasifikasi 3-Kategori Ketat:</strong> Menguji apakah suatu pengumuman mengandung indikasi akumulasi modal besar (<code>KONGLO_MOVE</code>), perubahan kendali bisnis (<code>BACKDOOR_LISTING</code>), atau sekadar rutinitas bursa (<code>IRRELEVANT</code>).</li>
+            <li><strong>Pelacakan Transaksi Konglomerat:</strong> Memindai perpindahan saham pemegang saham pengendali, crossing transaksi jumbo di pasar negosiasi, dan keterlibatan figur konglomerat terkemuka Indonesia.</li>
+          </ul>
+        {/if}
       </section>
 
       <section class="space-y-4">
         <h2 class="font-outfit font-bold text-2xl text-white">
-          Nilai Tambah Nyata Bagi Keputusan Anda
+          {$language === 'en' ? 'Practical Edge for Your Decisions' : 'Nilai Tambah Nyata Bagi Keputusan Anda'}
         </h2>
-        <p>
-          Sistem ini bukan grup pemberi rekomendasi sinyal spekulatif. IDX-Intel AI adalah instrumen riset objektif. Dokumen bursa yang rumit disarikan menjadi ringkasan faktual 30 detik yang dikirim langsung ke WhatsApp Anda: siapa pihak pembeli, berapa volume dan harga transaksi, serta apa implikasi fundamentalnya bagi emiten tersebut.
-        </p>
-        <p>
-          Dengan fakta yang terverifikasi lebih awal, Anda memiliki ruang waktu untuk melakukan analisis mendalam secara mandiri sebelum pasar secara luas menyadari pergerakan modal tersebut.
-        </p>
+        {#if $language === 'en'}
+          <p>
+            This platform is an objective research instrument, not a speculative signal group. Complex exchange disclosures are distilled into a 30-second factual brief delivered to WhatsApp: buyer identity, block size and execution price, plus fundamental implications.
+          </p>
+          <p>
+            With verified facts surfaced early, you gain room to complete independent fundamental due diligence before broad market consensus reprices the capital flow.
+          </p>
+        {:else}
+          <p>
+            Sistem ini bukan grup pemberi rekomendasi sinyal spekulatif. IDX-Intel AI adalah instrumen riset objektif. Dokumen bursa yang rumit disarikan menjadi ringkasan faktual 30 detik yang dikirim langsung ke WhatsApp Anda: siapa pihak pembeli, berapa volume dan harga transaksi, serta apa implikasi fundamentalnya bagi emiten tersebut.
+          </p>
+          <p>
+            Dengan fakta yang terverifikasi lebih awal, Anda memiliki ruang waktu untuk melakukan analisis mendalam secara mandiri sebelum pasar secara luas menyadari pergerakan modal tersebut.
+          </p>
+        {/if}
       </section>
 
       <!-- Key Takeaways Box -->
       <div class="p-6 sm:p-8 rounded-2xl bg-red-950/20 border border-[#E1242E]/30">
         <h3 class="font-outfit font-bold text-[#E1242E] text-lg sm:text-xl flex items-center gap-2 mb-4">
           <CheckCircle size={22} weight="fill" />
-          Fungsi &amp; Manfaat Sistem:
+          {$language === 'en' ? 'Core Functions & Benefits:' : 'Fungsi & Manfaat Sistem:'}
         </h3>
         <ul class="space-y-2.5 text-sm sm:text-base text-slate-300">
           <li class="flex items-start gap-2">
             <span class="text-[#E1242E] font-bold">•</span>
-            <span>Pemantauan bursa otomatis 24/7 tanpa perlu membaca puluhan dokumen PDF secara manual.</span>
+            <span>{$language === 'en' ? 'Automated 24/7 exchange monitoring without reading dozens of dense PDF filings manually.' : 'Pemantauan bursa otomatis 24/7 tanpa perlu membaca puluhan dokumen PDF secara manual.'}</span>
           </li>
           <li class="flex items-start gap-2">
             <span class="text-[#E1242E] font-bold">•</span>
-            <span>Deteksi awal transaksi negosiasi crossing jumbo dan manuver konglomerat pengendali saham.</span>
+            <span>{$language === 'en' ? 'Early detection of block negotiation crossings and controlling conglomerate capital moves.' : 'Deteksi awal transaksi negosiasi crossing jumbo dan manuver konglomerat pengendali saham.'}</span>
           </li>
           <li class="flex items-start gap-2">
             <span class="text-[#E1242E] font-bold">•</span>
-            <span>Ringkasan bahasa manusia 30 detik dikirim langsung ke ponsel Anda via WhatsApp resmi.</span>
+            <span>{$language === 'en' ? 'Concise 30-second human-readable briefs delivered directly to your phone via verified WhatsApp alerts.' : 'Ringkasan bahasa manusia 30 detik dikirim langsung ke ponsel Anda via WhatsApp resmi.'}</span>
           </li>
         </ul>
       </div>

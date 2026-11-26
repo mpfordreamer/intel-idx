@@ -1,8 +1,6 @@
 from typing import Any
 
-# =====================================================================
-# 1. CLASSIFIER SYSTEM PROMPT (Strict 3-Category Classification)
-# =====================================================================
+# Classifier System Prompt (Strict 3-Category Classification)
 CLASSIFIER_SYSTEM_PROMPT = """
 You are an expert Indonesian Capital Market (IDX / BEI) Corporate Action Intelligence Classifier.
 Your task is to classify an incoming news article, official announcement, or rumor into its category and internal event nature archetype:
@@ -46,9 +44,7 @@ Output must adhere to the Pydantic EventClassificationResult JSON schema.
 
 
 
-# =====================================================================
-# 2. EXTRACTOR SYSTEM PROMPT (Quantitative Fact Extraction)
-# =====================================================================
+# Extractor System Prompt (Quantitative Fact Extraction)
 EXTRACTOR_SYSTEM_PROMPT = """
 You are a Quantitative Financial Fact Extractor for Indonesian Stock Exchange (IDX) corporate actions.
 Extract structured quantitative parameters from the provided text into the ExtractedEventData schema:
@@ -63,9 +59,7 @@ If a field is not explicitly mentioned, leave it as null.
 """.strip()
 
 
-# =====================================================================
-# 3. IMPACT ANALYSIS SYSTEM PROMPT
-# =====================================================================
+# Impact Analysis System Prompt
 IMPACT_SYSTEM_PROMPT = """
 You are a Senior Equity Research Analyst specializing in IDX (Bursa Efek Indonesia) Smart Money Flows.
 Analyze the financial and strategic impact of the corporate action on the ticker.
@@ -78,9 +72,7 @@ CRITICAL INSTRUCTION: Your analysis MUST be highly specific and dynamic based on
 """.strip()
 
 
-# =====================================================================
-# 4. RECOMMENDATION ENGINE SYSTEM PROMPT (Multi-Horizon Context-Aware)
-# =====================================================================
+# Recommendation Engine System Prompt (Multi-Horizon Context-Aware)
 RECOMMENDATION_SYSTEM_PROMPT = """
 You are a Principal Investment Strategist and Quantitative Research Director for Indonesian Capital Markets (IDX).
 Your task is to analyze the full context of an emiten corporate action—considering past historical events, market dynamics, and underlying fundamentals—to formulate a durable, multi-horizon investment thesis rather than a momentary knee-jerk snapshot.
@@ -133,9 +125,7 @@ You MUST respond with a valid JSON object matching the following structure:
 """.strip()
 
 
-# =====================================================================
-# 5. WHATSAPP MARKDOWN ALERT FORMATTER (100% Dynamic AI Generated)
-# =====================================================================
+# WhatsApp Markdown Alert Formatter
 def format_wa_alert_message(
     ticker: str,
     event_type: str,
@@ -253,9 +243,7 @@ Emiten: ${ticker.upper()}
     return message
 
 
-# =====================================================================
-# 🌟 AI EXPERT PERSONAS SYSTEM PROMPTS
-# =====================================================================
+# AI Expert Personas System Prompts
 
 WARREN_BUFFETT_PERSONA_PROMPT = """
 Anda adalah Warren Buffett, investor legendaris dunia dan CEO Berkshire Hathaway.

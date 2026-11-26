@@ -7,7 +7,7 @@ enriching fundamental multiples, and persisting records into PostgreSQL via ACID
 import asyncio
 from datetime import datetime, timezone
 import json
-import random
+import os
 from typing import Any, Dict, List, Optional
 import httpx
 
@@ -744,13 +744,13 @@ class RealtimeMarketSyncService:
                 macro_quotes["BTC"] = results[0]
             if isinstance(results[1], dict) and results[1].get("price"):
                 ihsg_px = float(results[1].get("price", 0))
-                if 5200.0 < ihsg_px < 9500.0:
+                if 2500.0 < ihsg_px < 15000.0:
                     macro_quotes["IHSG"] = results[1]
                 else:
                     logger.warning(f"Discarding out-of-bounds scraped IHSG price: {ihsg_px}")
             if isinstance(results[2], dict) and results[2].get("price"):
                 spx_px = float(results[2].get("price", 0))
-                if 4000.0 < spx_px < 7000.0:
+                if 2500.0 < spx_px < 12000.0:
                     macro_quotes["SPX"] = results[2]
                 else:
                     logger.warning(f"Discarding out-of-bounds scraped SPX price: {spx_px}")
@@ -802,10 +802,10 @@ class RealtimeMarketSyncService:
 
             # Auto-healing: discard corrupt PostgreSQL prices from earlier bugs (e.g. IHSG=5100, SPX=7583)
             if existing_db and existing_db.price:
-                if ticker == "IHSG" and (float(existing_db.price) <= 5200.0 or float(existing_db.price) > 9500.0):
+                if ticker == "IHSG" and (float(existing_db.price) <= 2500.0 or float(existing_db.price) > 15000.0):
                     logger.warning(f"Auto-healing corrupt IHSG in PostgreSQL ({existing_db.price}) to authentic baseline.")
                     existing_db = None
-                elif ticker == "SPX" and (float(existing_db.price) >= 7000.0 or float(existing_db.price) < 4000.0):
+                elif ticker == "SPX" and (float(existing_db.price) >= 12000.0 or float(existing_db.price) < 2500.0):
                     logger.warning(f"Auto-healing corrupt SPX in PostgreSQL ({existing_db.price}) to authentic baseline.")
                     existing_db = None
 
@@ -843,7 +843,6 @@ class RealtimeMarketSyncService:
                     quote["source"] = "postgresql_ssot_last_scraped"
                 else:
                     try:
-                        import json, os
                         bpath = os.path.join(os.path.dirname(__file__), "..", "data", "macro_commodities_baseline.json")
                         if os.path.exists(bpath):
                             with open(bpath, "r", encoding="utf-8") as bf:
@@ -857,19 +856,17 @@ class RealtimeMarketSyncService:
                     except Exception as be:
                         logger.debug(f"Baseline fallback in sync loop error: {be}")
             else:
-                # For remaining equities, apply small micro-drift if outside active market hours
-                drift = round(random.uniform(-0.15, 0.15), 2)
-                new_price = round(base_price * (1 + (drift / 100)), 2)
-                if quote["currency"] == "IDR":
-                    new_price = round(new_price / 25) * 25  # Indonesian IDX fraction tick rule
-
-                existing_chg = existing_db.change_pct if existing_db and existing_db.change_pct is not None else quote["change_pct"]
-                new_chg_pct = round(existing_chg + (drift * 0.5), 2)
-                new_chg_val = round(new_price - prev_close, 2)
-
-                quote["price"] = new_price
-                quote["change_pct"] = new_chg_pct
-                quote["change_value"] = new_chg_val
+                # Preserve existing verified PostgreSQL quote unmodified when no new live tick arrived
+                if existing_db and existing_db.price and float(existing_db.price) > 0:
+                    quote["price"] = float(existing_db.price)
+                    quote["previous_close"] = float(existing_db.previous_close or existing_db.price)
+                    quote["change_pct"] = float(existing_db.change_pct or 0.0)
+                    quote["change_value"] = float(existing_db.change_value or 0.0)
+                    quote["high_24h"] = float(existing_db.high_24h) if existing_db.high_24h else float(existing_db.price)
+                    quote["low_24h"] = float(existing_db.low_24h) if existing_db.low_24h else float(existing_db.price)
+                    quote["source"] = existing_db.source or "postgresql_ssot_last_scraped"
+                else:
+                    quote["source"] = "postgresql_ssot_initial"
 
             # Maintain moving sparkline window (10 points)
             if history:

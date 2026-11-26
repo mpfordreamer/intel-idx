@@ -29,9 +29,9 @@ settings = get_settings()
 
 
 class LLMFactory:
-    """
-    Centralized Factory managing resilient LLM execution with multi-tier failover.
-    """
+    """Centralized Factory managing resilient LLM execution with multi-tier failover."""
+
+    _model_cache: Dict[Tuple[int, str, str, float, int], ChatOpenAI] = {}
 
     @classmethod
     def get_tier_configs(cls) -> List[Dict[str, Any]]:
@@ -75,9 +75,24 @@ class LLMFactory:
         temperature: float = 0.0,
         max_tokens: Optional[int] = None,
     ) -> ChatOpenAI:
-        """Instantiates a ChatOpenAI client configured for the specific tier."""
+        """Return a cached ChatOpenAI client for the given tier and sampling parameters."""
         effective_max_tokens = max_tokens or tier_cfg.get("max_tokens", 3000)
-        return ChatOpenAI(
+        cache_key = (
+            int(tier_cfg.get("tier", 0)),
+            str(tier_cfg["model"]),
+            str(tier_cfg["base_url"]),
+            float(temperature),
+            int(effective_max_tokens),
+        )
+        cached = cls._model_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        extra_kwargs: Dict[str, Any] = {}
+        if "gpt-oss" in str(tier_cfg["model"]).lower():
+            extra_kwargs["model_kwargs"] = {"reasoning_effort": "low"}
+
+        instance = ChatOpenAI(
             model=tier_cfg["model"],
             openai_api_key=tier_cfg["api_key"] or "none",
             openai_api_base=tier_cfg["base_url"],
@@ -85,7 +100,10 @@ class LLMFactory:
             max_tokens=effective_max_tokens,
             timeout=tier_cfg.get("timeout", 20.0),
             max_retries=1,
+            **extra_kwargs,
         )
+        cls._model_cache[cache_key] = instance
+        return instance
 
     @classmethod
     async def test_tier_health(cls, tier_number: int) -> Dict[str, Any]:
@@ -190,10 +208,11 @@ class LLMFactory:
                 elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
 
                 raw_text = response.content if isinstance(response.content, str) else str(response.content)
-                # Strip reasoning <think> tags
                 clean_text = re.sub(r"<think>.*?</think>", "", raw_text, flags=re.DOTALL).strip()
 
-                # Safety check: Verify the response itself is not a small raw error string about tokens
+                if not clean_text:
+                    raise ValueError(f"Empty response content returned by Tier {tier_num} ({tier_name})")
+
                 if len(clean_text) < 400 and is_token_or_quota_error(clean_text):
                     raise ValueError(f"Provider returned token error payload: {clean_text[:60]}")
 

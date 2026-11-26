@@ -25,15 +25,13 @@ logger = get_logger("utils.yahoo_limiter")
 
 
 class YahooCrumbManager:
-    """
-    Automated Yahoo Finance Cookie & Crumb Handshake.
-    Obtains genuine browser session crumb to prevent HTTP 429 on cloud VPS IPs.
-    Shared singleton across all services and scrapers.
-    """
+    """Shared Yahoo Finance cookie and crumb session cache with failure cooldown."""
     _cached_crumb: Optional[str] = None
     _cached_cookies: Optional[dict] = None
     _crumb_lock: asyncio.Lock = asyncio.Lock()
     _last_fetched: float = 0.0
+    _last_failure: float = 0.0
+    _FAILURE_COOLDOWN_SECONDS: float = 900.0
 
     @classmethod
     async def get_crumb_and_cookies(cls, client: Any) -> tuple[Optional[str], Optional[dict]]:
@@ -41,11 +39,11 @@ class YahooCrumbManager:
             now = time.time()
             if cls._cached_crumb and (now - cls._last_fetched < 3600):
                 return cls._cached_crumb, cls._cached_cookies
+            if now - cls._last_failure < cls._FAILURE_COOLDOWN_SECONDS:
+                return cls._cached_crumb, cls._cached_cookies
             try:
-                # 1. Initialize session cookie via redirect
                 r1 = await client.get("https://fc.yahoo.com", timeout=5.0)
                 cookies_dict = dict(r1.cookies)
-                # 2. Extract crumb token from query2 or query1
                 r2 = await client.get("https://query2.finance.yahoo.com/v1/test/getcrumb", timeout=5.0, cookies=cookies_dict)
                 if r2.status_code == 200:
                     token = r2.text.strip()
@@ -53,10 +51,13 @@ class YahooCrumbManager:
                         cls._cached_crumb = token
                         cls._cached_cookies = dict(client.cookies)
                         cls._last_fetched = now
+                        cls._last_failure = 0.0
                         logger.info(f"Acquired Yahoo Finance session crumb: {token}")
                         return cls._cached_crumb, cls._cached_cookies
+                cls._last_failure = now
             except Exception as ce:
-                logger.debug(f"Yahoo crumb handshake failed: {ce}")
+                cls._last_failure = now
+                logger.debug(f"Yahoo crumb handshake skipped: {ce}")
             return cls._cached_crumb, cls._cached_cookies
 
 
@@ -199,11 +200,13 @@ class YahooRateLimiterAndCache:
 
     @classmethod
     def _init_sqlite_db(cls):
-        """Initializes SQLite schema for persistent L2 caching."""
+        """Initialize SQLite WAL schema for persistent L2 caching."""
         if cls._db_initialized:
             return
         try:
             with sqlite3.connect(str(DB_PATH), timeout=10.0) as conn:
+                conn.execute("PRAGMA journal_mode=WAL;")
+                conn.execute("PRAGMA synchronous=NORMAL;")
                 conn.execute(
                     """
                     CREATE TABLE IF NOT EXISTS yahoo_http_cache (
@@ -221,6 +224,47 @@ class YahooRateLimiterAndCache:
             cls._db_initialized = True
         except Exception as e:
             logger.debug(f"SQLite cache initialization exception: {e}")
+
+    @classmethod
+    def _sqlite_get_sync(cls, cache_key: str, now_sec: int) -> tuple[Optional[Any], Optional[str], int]:
+        cls._init_sqlite_db()
+        with sqlite3.connect(str(DB_PATH), timeout=5.0) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT payload, expires_at FROM yahoo_http_cache WHERE cache_key = ?",
+                (cache_key,),
+            )
+            row = cursor.fetchone()
+            if not row:
+                return None, None, 0
+            payload_str, expires_at = row
+            if expires_at <= now_sec:
+                cursor.execute("DELETE FROM yahoo_http_cache WHERE cache_key = ?", (cache_key,))
+                conn.commit()
+                return None, None, 0
+            data = json.loads(payload_str)
+            if cls._is_corrupt_cache_data(cache_key, data):
+                cursor.execute("DELETE FROM yahoo_http_cache WHERE cache_key = ?", (cache_key,))
+                conn.commit()
+                return None, "__CORRUPT__", 0
+            return data, payload_str, expires_at
+
+    @classmethod
+    def _sqlite_set_sync(cls, cache_key: str, payload_str: str, expires_at: int, now_sec: int) -> None:
+        cls._init_sqlite_db()
+        with sqlite3.connect(str(DB_PATH), timeout=5.0) as conn:
+            conn.execute(
+                """
+                INSERT INTO yahoo_http_cache (cache_key, payload, expires_at, created_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(cache_key) DO UPDATE SET
+                    payload = excluded.payload,
+                    expires_at = excluded.expires_at,
+                    created_at = excluded.created_at
+                """,
+                (cache_key, payload_str, expires_at, now_sec),
+            )
+            conn.commit()
 
     @classmethod
     async def acquire_pacing(cls, min_delay_seconds: float = 2.0):
@@ -249,17 +293,17 @@ class YahooRateLimiterAndCache:
             return False
         if "IHSG" in cache_key or "^JKSE" in cache_key:
             px = float(data.get("price") or data.get("current_price") or 0.0)
-            if 0 < px <= 5200.0 or px > 9500.0:
+            if 0 < px <= 2500.0 or px > 15000.0:
                 return True
             pts = data.get("points")
-            if isinstance(pts, list) and len(pts) > 0 and (pts[-1] <= 5200.0 or pts[-1] > 9500.0):
+            if isinstance(pts, list) and len(pts) > 0 and (pts[-1] <= 2500.0 or pts[-1] > 15000.0):
                 return True
         elif "SPX" in cache_key or "^GSPC" in cache_key:
             px = float(data.get("price") or data.get("current_price") or 0.0)
-            if px >= 7000.0 or (0 < px < 4000.0):
+            if px >= 12000.0 or (0 < px < 2500.0):
                 return True
             pts = data.get("points")
-            if isinstance(pts, list) and len(pts) > 0 and (pts[-1] >= 7000.0 or pts[-1] < 4000.0):
+            if isinstance(pts, list) and len(pts) > 0 and (pts[-1] >= 12000.0 or pts[-1] < 2500.0):
                 return True
         return False
 
@@ -285,41 +329,25 @@ class YahooRateLimiterAndCache:
         except Exception as re:
             logger.debug(f"Redis get cache exception for {cache_key}: {re}")
 
-        # Tier 2: SQLite L2 Persistent Cache
-        cls._init_sqlite_db()
+        # Tier 2: SQLite L2 Persistent Cache (offloaded off the event loop)
         try:
             now_sec = int(time.time())
-            with sqlite3.connect(str(DB_PATH), timeout=5.0) as conn:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT payload, expires_at FROM yahoo_http_cache WHERE cache_key = ?",
-                    (cache_key,),
-                )
-                row = cursor.fetchone()
-                if row:
-                    payload_str, expires_at = row
-                    if expires_at > now_sec:
-                        data = json.loads(payload_str)
-                        if cls._is_corrupt_cache_data(cache_key, data):
-                            logger.warning(f"Purging corrupt cache entry from SQLite L2: {cache_key}")
-                            cursor.execute("DELETE FROM yahoo_http_cache WHERE cache_key = ?", (cache_key,))
-                            conn.commit()
-                            return None
-
-                        logger.debug(f"Yahoo cache L2 HIT (SQLite): {cache_key}")
-                        # Backfill Tier 1 Redis
-                        try:
-                            redis = await get_redis_client()
-                            if redis:
-                                remaining_ttl = max(10, expires_at - now_sec)
-                                await redis.setex(f"cache:yahoo:{cache_key}", remaining_ttl, payload_str)
-                        except Exception:
-                            pass
-                        return data
-                    else:
-                        # Clean up expired entry
-                        cursor.execute("DELETE FROM yahoo_http_cache WHERE cache_key = ?", (cache_key,))
-                        conn.commit()
+            data, payload_str, expires_at = await asyncio.to_thread(
+                cls._sqlite_get_sync, cache_key, now_sec
+            )
+            if payload_str == "__CORRUPT__":
+                logger.warning(f"Purging corrupt cache entry from SQLite L2: {cache_key}")
+                return None
+            if data is not None and payload_str is not None:
+                logger.debug(f"Yahoo cache L2 HIT (SQLite): {cache_key}")
+                try:
+                    redis = await get_redis_client()
+                    if redis:
+                        remaining_ttl = max(10, expires_at - now_sec)
+                        await redis.setex(f"cache:yahoo:{cache_key}", remaining_ttl, payload_str)
+                except Exception:
+                    pass
+                return data
         except Exception as se:
             logger.debug(f"SQLite get cache exception for {cache_key}: {se}")
 
@@ -342,23 +370,12 @@ class YahooRateLimiterAndCache:
         except Exception as re:
             logger.debug(f"Redis set cache exception for {cache_key}: {re}")
 
-        # Tier 2: SQLite L2
-        cls._init_sqlite_db()
+        # Tier 2: SQLite L2 (offloaded off the event loop)
         try:
-            with sqlite3.connect(str(DB_PATH), timeout=5.0) as conn:
-                conn.execute(
-                    """
-                    INSERT INTO yahoo_http_cache (cache_key, payload, expires_at, created_at)
-                    VALUES (?, ?, ?, ?)
-                    ON CONFLICT(cache_key) DO UPDATE SET
-                        payload = excluded.payload,
-                        expires_at = excluded.expires_at,
-                        created_at = excluded.created_at
-                    """,
-                    (cache_key, payload_str, expires_at, now_sec),
-                )
-                conn.commit()
-                logger.debug(f"Yahoo cache L2 STORED (SQLite, TTL={ttl_seconds}s): {cache_key}")
+            await asyncio.to_thread(
+                cls._sqlite_set_sync, cache_key, payload_str, expires_at, now_sec
+            )
+            logger.debug(f"Yahoo cache L2 STORED (SQLite, TTL={ttl_seconds}s): {cache_key}")
         except Exception as se:
             logger.debug(f"SQLite set cache exception for {cache_key}: {se}")
 

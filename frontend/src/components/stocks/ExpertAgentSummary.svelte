@@ -1,6 +1,6 @@
 <script lang="ts">
   import { language, t } from '../../lib/i18n';
-  import { Sparkle, ShieldCheck, TrendUp, TrendDown, Minus, Lightning } from 'phosphor-svelte';
+  import { Scales, ShieldCheck, TrendUp, TrendDown, Minus, Lightning } from 'phosphor-svelte';
 
   export let specialistDesks: any[] = [];
   export let expertSynthesisSummary: { id?: any; en?: any } | null = null;
@@ -42,36 +42,40 @@
       }
     }
 
-    const totalVotes = bullish + bearish + neutral || 15;
-    const avgConviction = countWithConviction > 0 ? Math.round(totalConviction / countWithConviction) : 82;
+    const hasActiveVotes = bullish + bearish + neutral > 0;
+    const finalBullish = hasActiveVotes ? bullish : (autoVerdict?.bullishCount || 0);
+    const finalBearish = hasActiveVotes ? bearish : (autoVerdict?.bearishCount || 0);
+    const finalNeutral = hasActiveVotes ? neutral : (autoVerdict?.neutralCount || 0);
+    const totalVotes = Math.max(1, finalBullish + finalBearish + finalNeutral);
+    const avgConviction = countWithConviction > 0 ? Math.round(totalConviction / countWithConviction) : 0;
 
     return {
-      bullish: autoVerdict?.bullishCount ?? bullish,
-      bearish: autoVerdict?.bearishCount ?? bearish,
-      neutral: autoVerdict?.neutralCount ?? neutral,
+      bullish: finalBullish,
+      bearish: finalBearish,
+      neutral: finalNeutral,
       avgConviction,
-      bullishPct: Math.round(((autoVerdict?.bullishCount ?? bullish) / totalVotes) * 100),
-      bearishPct: Math.round(((autoVerdict?.bearishCount ?? bearish) / totalVotes) * 100),
-      neutralPct: Math.round(((autoVerdict?.neutralCount ?? neutral) / totalVotes) * 100)
+      bullishPct: Math.round((finalBullish / totalVotes) * 100),
+      bearishPct: Math.round((finalBearish / totalVotes) * 100),
+      neutralPct: Math.round((finalNeutral / totalVotes) * 100)
     };
   })();
 
   function cleanSignalText(text: string | null | undefined): string {
-    if (!text) return "—";
+    if (!text) return "-";
     return text.replace(/_/g, " ").trim();
   }
 </script>
 
-<!-- Simplified Anti-Slop Single Card Executive Summary -->
+<!-- Unified Council Consensus Executive Summary -->
 <div class="mt-6 p-5 md:p-6 rounded-2xl bg-slate-900/80 border border-white/5 space-y-5 shadow-xl transition-all">
   <!-- Header: Consensus Title & Quorum Status -->
   <div class="flex items-center justify-between gap-4 pb-4 border-b border-white/5 flex-wrap">
     <div class="flex items-center gap-2.5">
       <div class="w-8 h-8 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-300">
-        <Sparkle size={17} weight="fill" />
+        <Scales size={17} weight="fill" />
       </div>
       <div>
-        <h3 class="font-outfit font-bold text-sm md:text-base text-white tracking-tight">
+        <h3 class="subsection-title-dashboard">
           {$language === 'en' ? "Expert AI Agent Consensus Summary" : "Ringkasan Konsensus Expert AI Agent"}
         </h3>
         <p class="text-[11px] text-slate-400 mt-0.5">
@@ -94,15 +98,15 @@
     <div class="flex items-center justify-between text-xs font-mono">
       <div class="flex items-center gap-3">
         <span class="flex items-center gap-1.5 text-emerald-400 font-bold">
-          <TrendUp size={13} />
-          {tally.bullish} {$language === 'en' ? "Bullish" : "Bullish"}
+          <TrendUp size={13} aria-hidden="true" />
+          {tally.bullish} Bullish
         </span>
         <span class="flex items-center gap-1.5 text-rose-400 font-bold">
-          <TrendDown size={13} />
-          {tally.bearish} {$language === 'en' ? "Bearish" : "Bearish"}
+          <TrendDown size={13} aria-hidden="true" />
+          {tally.bearish} Bearish
         </span>
         <span class="flex items-center gap-1.5 text-slate-400 font-medium">
-          <Minus size={13} />
+          <Minus size={13} aria-hidden="true" />
           {tally.neutral} {$language === 'en' ? "Neutral" : "Netral"}
         </span>
       </div>
@@ -133,9 +137,9 @@
       {$language === 'en' ? "Core Analytical Thesis" : "Tesis Analitis Utama"}
     </div>
     <p class="text-xs md:text-sm text-slate-200 leading-relaxed">
-      {expertSynthesisSummary?.[$language]?.lead_thesis || ($language === 'en'
-        ? `Analytical consensus across 15 institutional desks anchors on ${autoVerdict.headline || selectedCatalystId} with a decisive majority (${tally.bullish} Bullish vs ${tally.bearish} Bearish). Quantitative order-block flows point toward institutional absorption at discount liquidity levels.`
-        : `Konsensus 15 meja spesialis berlabuh pada rilis data ${autoVerdict.headline || selectedCatalystId} dengan suara mayoritas (${tally.bullish} Bullish berbanding ${tally.bearish} Bearish). Aliran likuiditas order block mengindikasikan akumulasi institusi pada area diskon pasar.`)}
+      {arbitrageResult?.institutional_summary || expertSynthesisSummary?.[$language]?.lead_thesis || ($language === 'en'
+        ? `Specialist consensus across ${tally.bullish + tally.bearish + tally.neutral} desks for ${selectedCatalystId} stands at ${tally.bullish} Bullish vs ${tally.bearish} Bearish.`
+        : `Konsensus ${tally.bullish + tally.bearish + tally.neutral} meja spesialis pada katalis ${selectedCatalystId} mencatat ${tally.bullish} suara Bullish berbanding ${tally.bearish} Bearish.`)}
     </p>
   </div>
 
@@ -143,25 +147,24 @@
   <div class="p-4 rounded-xl bg-slate-950/50 border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
     <div class="space-y-1">
       <div class="flex items-center gap-2 flex-wrap">
-        <span class="text-amber-400 text-xs">⚡</span>
         <span class="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
           {$language === 'en' ? "Tactical Playbook" : "Panduan Taktis"}
         </span>
         <span class="text-xs font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono">
-          {cleanSignalText(autoVerdict.tradingAction || "MOMENTUM REVERSAL BUY")}
+          {cleanSignalText(arbitrageResult?.macro_regime || autoVerdict.tradingAction || selectedCatalystId)}
         </span>
       </div>
       <p class="text-xs text-slate-300 leading-relaxed max-w-xl">
-        {autoVerdict.tradingActionDesc || ($language === 'en'
-          ? "Wait for 15-minute candle confirmation post data release. Avoid chasing initial opening spikes into premium zones."
-          : "Tunggu konfirmasi candle 15 menit pasca rilis berita. Hindari mengejar spike pembukaan di zona premium.")}
+        {arbitrageResult?.tactical_action || autoVerdict.tradingActionDesc || ($language === 'en'
+          ? "Wait for 15-minute candle confirmation after data release before committing capital."
+          : "Tunggu penutupan candle 15 menit pasca rilis berita sebelum mengambil posisi.")}
       </p>
     </div>
 
     <!-- Pips Volatility Impact -->
     <div class="shrink-0 flex sm:flex-col sm:items-end justify-between border-t sm:border-t-0 border-white/5 pt-2 sm:pt-0 font-mono text-xs">
-      <span class="text-slate-500 text-[10px]">{$t("macro.verdict.volatility") || ($language === 'en' ? "Volatility Target" : "Estimasi Pergerakan")}</span>
-      <span class="text-amber-300 font-bold">{cleanSignalText(autoVerdict.pipsEstimate || "Spike -70 Pips -> Reversal +220 Pips")}</span>
+      <span class="text-slate-500 text-[10px]">{$t("macro.verdict.volatility") || ($language === 'en' ? "Volatility Scenario" : "Skenario Volatilitas")}</span>
+      <span class="text-amber-300 font-bold">{cleanSignalText(arbitrageResult?.expected_pips || autoVerdict.pipsEstimate || "-")}</span>
     </div>
   </div>
 </div>

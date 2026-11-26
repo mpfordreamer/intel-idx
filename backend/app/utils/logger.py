@@ -82,6 +82,9 @@ def setup_logger(debug: bool = True) -> None:
         logging.getLogger("app").setLevel(logging.DEBUG)
         logging.getLogger("idx_intel").setLevel(logging.DEBUG)
 
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
+
 
 def get_logger(name: str = "idx_intel"):
     """

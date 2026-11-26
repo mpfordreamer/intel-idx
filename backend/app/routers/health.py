@@ -1,7 +1,7 @@
 import time
 from fastapi import APIRouter
 from sqlalchemy import text
-from app.schemas.response_schema import APIResponse
+from app.schemas.response_schema import APIResponse, COMMON_ERROR_RESPONSES
 from app.utils.db_session import async_session_factory
 from app.utils.logger import get_logger
 
@@ -11,10 +11,19 @@ router = APIRouter(tags=["Health"])
 START_TIME = time.time()
 
 
-@router.get("/health", response_model=APIResponse[dict])
+@router.get(
+    "/health",
+    summary="Check service and database health status",
+    response_model=APIResponse[dict],
+    responses=COMMON_ERROR_RESPONSES,
+)
+@router.get("/api/v1/health", include_in_schema=False)
 async def health_check():
     """
-    Check API and PostgreSQL database health status.
+    Verify API liveness, PostgreSQL connectivity, and Redis Stream queue metrics.
+
+    **Data Source & Caching:** Live database ping and Redis Stream stats without caching.
+    **Notes:** Returns `status: "degraded"` when PostgreSQL is unreachable.
     """
     db_ok = False
     try:
@@ -46,10 +55,18 @@ async def health_check():
     )
 
 
-@router.get("/metrics", response_model=APIResponse[dict])
+@router.get(
+    "/metrics",
+    summary="Get application runtime uptime metrics",
+    response_model=APIResponse[dict],
+    responses=COMMON_ERROR_RESPONSES,
+)
 async def system_metrics():
     """
-    Returns basic application runtime metrics.
+    Return lightweight runtime uptime telemetry for the backend API service.
+
+    **Data Source & Caching:** In-memory process start timestamp without external I/O.
+    **Notes:** Intended for lightweight uptime polling.
     """
     return APIResponse(
         success=True,

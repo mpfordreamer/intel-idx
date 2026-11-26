@@ -14,6 +14,7 @@ from app.services.sector_mapping import (
     FOREIGN_EXCHANGE_SUFFIXES,
     NON_US_EXCHANGE_PREFIXES,
 )
+from app.utils.http_client import get_http_client
 from app.utils.yahoo_rate_limiter import YahooRateLimiterAndCache, TTL_NEWS_SEARCH
 from app.utils.logger import get_logger
 
@@ -75,6 +76,8 @@ class YahooFinanceScraper(BaseScraper):
     """
 
     SEARCH_ENDPOINT = "https://query2.finance.yahoo.com/v1/finance/search"
+    _ROTATION_TOPICS = ("macro", "equities", "commodities")
+    _cycle_index = 0
 
     def __init__(self):
         super().__init__(source_name="YAHOO_FINANCE_REALTIME", category="macro")
@@ -94,6 +97,10 @@ class YahooFinanceScraper(BaseScraper):
             logger.debug(f"Yahoo News Circuit Breaker is OPEN. Skipping Yahoo news search for '{query}'.")
             return {"news": []}
 
+        from app.utils.scraper_guard import UniversalScraperGuard
+        if not UniversalScraperGuard.is_domain_available(self.SEARCH_ENDPOINT):
+            return {"news": []}
+
         # Enforce human-like pacing delay (~2.0s with natural jitter) before Yahoo request
         await YahooRateLimiterAndCache.acquire_pacing(min_delay_seconds=2.0)
 
@@ -102,12 +109,10 @@ class YahooFinanceScraper(BaseScraper):
             "quotesCount": 0,
             "newsCount": 15,
         }
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            "Accept": "application/json",
-        }
+        headers = UniversalScraperGuard.get_stealth_headers(self.SEARCH_ENDPOINT, accept_json=True)
         try:
             response = await client.get(self.SEARCH_ENDPOINT, params=params, headers=headers)
+            UniversalScraperGuard.record_response(self.SEARCH_ENDPOINT, response.status_code)
             if response.status_code == 200:
                 YahooRateLimiterAndCache.record_news_success()
                 data = response.json()
@@ -208,25 +213,25 @@ class YahooFinanceScraper(BaseScraper):
         return documents
 
     async def scrape(self) -> list[ScrapedRawDocument]:
-        """
-        Executes human-paced searches across strategic Indonesian, S&P 500, and commodity queries.
-        Returns deduplicated ScrapedRawDocument list with Two-Tier Caching.
-        """
+        """Rotate across macro, equities, and commodity query batches to bound cron cycle duration."""
+        topic = self._ROTATION_TOPICS[YahooFinanceScraper._cycle_index % len(self._ROTATION_TOPICS)]
+        YahooFinanceScraper._cycle_index += 1
+        queries = DynamicQueryManager.get_active_queries(topic=topic)
+
         all_docs: list[ScrapedRawDocument] = []
         try:
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                for q in self.SEARCH_QUERIES:
-                    try:
-                        res = await self._fetch_search(q, client)
-                        if isinstance(res, dict):
-                            all_docs.extend(self._parse_news(res))
-                    except Exception as qe:
-                        logger.warning(f"Yahoo Finance search failed for query '{q}': {qe}")
+            client = get_http_client()
+            for q in queries:
+                try:
+                    res = await self._fetch_search(q, client)
+                    if isinstance(res, dict):
+                        all_docs.extend(self._parse_news(res))
+                except Exception as qe:
+                    logger.warning(f"Yahoo Finance search failed for query '{q}': {qe}")
 
         except Exception as e:
             logger.error("Failed to scrape Yahoo Finance", error=str(e))
 
-        # Deduplicate by URL or Title
         seen_titles = set()
         unique_docs: list[ScrapedRawDocument] = []
         for doc in all_docs:
@@ -241,9 +246,9 @@ class YahooFinanceScraper(BaseScraper):
         """Targeted scrape for a specific symbol or topic."""
         query = ticker
         try:
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                data = await self._fetch_search(query, client)
-                return self._parse_news(data, forced_ticker=ticker)
+            client = get_http_client()
+            data = await self._fetch_search(query, client)
+            return self._parse_news(data, forced_ticker=ticker)
         except Exception as e:
             logger.error(f"Yahoo Finance scrape_by_ticker failed for {ticker}", error=str(e))
             return []

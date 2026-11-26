@@ -6,6 +6,11 @@ from app.schemas.sector_schema import (
     SectorDetailResponse,
 )
 from app.schemas.fundamental_schema import IDXFundamentalResponse
+from app.schemas.top_down_schema import (
+    TopDownIHSGAnalysisResponse,
+    IndonesianMacroSubagentOutput,
+    CommodityProxyRadarResponse,
+)
 from app.services.sector_service import SectorIntelligenceService
 from app.services.ihsg_service import IHSGDossierService
 from app.services.fundamental_service import FundamentalAIService
@@ -21,9 +26,91 @@ fundamental_service = FundamentalAIService()
 idx_stock_service = IDXStockService()
 
 
-# =====================================================================
+# 0. 🏛️ TOP-DOWN FUNDAMENTAL & MAKRO INDONESIA (7 VARIABEL MAKRO RI)
+
+@router.get(
+    "/top-down-analysis",
+    response_model=TopDownIHSGAnalysisResponse,
+    summary="Get Indonesian top-down fundamental analysis",
+    status_code=status.HTTP_200_OK,
+)
+async def get_idx_top_down_analysis(
+    force_refresh: bool = Query(default=False, description="Paksa refresh analisis dari sumber live"),
+):
+    """
+    Mengembalikan pohon analisis fundamental Top-Down IHSG:
+    - Tingkat 1: 7 Variabel Makroekonomi Indonesia (PDB, Inflasi, BI-Rate, Kurs Rupiah, Defisit APBN, Investasi Swasta, Neraca Perdagangan)
+    - Tingkat 2: Kondisi Sektoral Industri BEI (Pertumbuhan kredit OJK, insentif fiskal & kemudahan investasi)
+    - Tingkat 3: Kurasi Emiten Pilihan dengan atribusi 3 lapis Top-Down
+    """
+    from app.services.hermes_service import HermesService
+    hermes_svc = HermesService()
+    try:
+        return await hermes_svc.get_top_down_ihsg_analysis(force_refresh=force_refresh)
+    except Exception as e:
+        logger.error(f"Error generating Top-Down IHSG analysis: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate Top-Down analysis: {str(e)}",
+        )
+
+
+@router.get(
+    "/macro-subagent",
+    response_model=IndonesianMacroSubagentOutput,
+    summary="Get Indonesian macro analysis and IHSG outlook",
+    status_code=status.HTTP_200_OK,
+)
+async def get_idx_macro_subagent(
+    force_refresh: bool = Query(default=False, description="Force live refresh bypassing cached analysis"),
+):
+    """
+    Evaluate Indonesian macroeconomic indicators and generate an objective IHSG directional stance.
+
+    **Data Source & Caching:** Trading Economics & Yahoo Finance persisted in Redis and `backend/cache/idx/macro_subagent_latest.json`.
+    **Notes:** Pass `force_refresh=true` to bypass warm cache.
+    """
+    from app.services.hermes_service import HermesService
+    hermes_svc = HermesService()
+    try:
+        return await hermes_svc.get_indonesian_macro_subagent(force_refresh=force_refresh)
+    except Exception as e:
+        logger.error(f"Error executing IndonesianMacroSubagent: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to execute IndonesianMacroSubagent: {str(e)}",
+        )
+
+
+@router.get(
+    "/commodity-proxies",
+    response_model=CommodityProxyRadarResponse,
+    summary="Get commodity radar and IDX proxy equities",
+    status_code=status.HTTP_200_OK,
+)
+async def get_idx_commodity_proxies(
+    force_refresh: bool = Query(default=False, description="Paksa refresh quotes komoditas live"),
+):
+    """
+    Mengembalikan data radar proksi saham komoditas BEI:
+    - Kenaikan harga fisik komoditas acuan dunia (Emas, Tembaga, Nikel, Batubara, CPO, Minyak, Timah)
+    - Saham proksi trading di BEI (ARCI, ANTM, HRTA, AMMN, BRMS, INCO, ADRO, TAPG, MEDC, TINS, dll.)
+    - Best option badge (Gold Catalyst, Copper Catalyst, dll.)
+    - Multi-Tier Cache di backend/cache/commodity/commodity_proxies_latest.json
+    """
+    from app.services.hermes_service import HermesService
+    hermes_svc = HermesService()
+    try:
+        return await hermes_svc.get_commodity_equity_proxies(force_refresh=force_refresh)
+    except Exception as e:
+        logger.error(f"Error fetching commodity equity proxies: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to fetch commodity equity proxies: {str(e)}",
+        )
+
+
 # 1. 🇮🇩 SEKTOR PASAR MODAL INDONESIA (11 Sektor IDX-IC)
-# =====================================================================
 
 @router.get(
     "/sectors",
@@ -56,9 +143,7 @@ async def get_idx_sector_detail(sector_key: str):
     return detail
 
 
-# =====================================================================
 # 2. 🏛️ SAHAM BEI, VALUASI ALL-IN-ONE & PENCARIAN
-# =====================================================================
 
 @router.get(
     "/stocks/{ticker}",
@@ -91,6 +176,11 @@ async def get_idx_stock_forensics(
         default=None,
         description="Analysis engine: 'hermes' (deep cognitive dossier) or 'langgraph' (fast quantitative)",
     ),
+    router_mode: Optional[str] = Query(
+        default=None,
+        alias="router",
+        description="Optional AI router override for /ihsg: 'default', 'bifrost', or '9router'",
+    ),
 ):
     """
     Executes forensic equity analysis via Dual-Engine Architecture:
@@ -101,7 +191,12 @@ async def get_idx_stock_forensics(
     from app.services.engine_orchestrator import EngineOrchestrator
     orchestrator = EngineOrchestrator()
     try:
-        return await orchestrator.execute_emiten_forensics(ticker=ticker, market="idx", engine=engine)
+        return await orchestrator.execute_emiten_forensics(
+            ticker=ticker,
+            market="idx",
+            engine=engine,
+            router_mode=router_mode,
+        )
     except Exception as e:
         logger.error(f"Error in IDX stock forensics for {ticker}: {e}")
         raise HTTPException(
@@ -154,9 +249,7 @@ async def suggest_idx_stocks(
     }
 
 
-# =====================================================================
 # 3. 👑 KONGLOMERASI & STRUKTUR KEPEMILIKAN
-# =====================================================================
 
 @router.get(
     "/conglomerates",
@@ -255,9 +348,7 @@ async def get_idx_news(
     )
 
 
-# =====================================================================
-# 4. ⚡ SCRAPER PIPELINE & ALERTING
-# =====================================================================
+# Scraper pipeline and alerting
 
 @router.post(
     "/scrapers/run",
@@ -318,9 +409,7 @@ async def broadcast_idx_report(
         }
 
 
-# =====================================================================
 # 5. 🏛️ BACKWARDS COMPATIBILITY (Hidden from Swagger /docs)
-# =====================================================================
 
 @router.get("/entities/stats", include_in_schema=False)
 async def get_universe_stats():
@@ -367,5 +456,13 @@ async def invalidate_all_emiten_cache():
 )
 @router.get("/fundamental/{ticker}", include_in_schema=False)
 async def get_idx_stock_fundamental(ticker: str):
+    """Retrieve official Yahoo Finance and IDX fundamental valuation ratios for an Indonesian ticker.
+
+    Data Source & Caching:
+    - Aggregates valuation, profitability, balance sheet, and cash flow metrics via fundamental_service.
+
+    Notes:
+    - Normalizes ticker symbols by stripping `$` prefixes and converting to uppercase before lookup.
+    """
     clean_ticker = ticker.upper().replace("$", "").strip()
     return await fundamental_service.get_idx_fundamental(clean_ticker)

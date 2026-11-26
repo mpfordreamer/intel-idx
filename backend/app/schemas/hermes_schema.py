@@ -16,6 +16,7 @@ class HermesForensicResponse(BaseModel):
     forensic_report: str
     latency_seconds: float
     engine: str = "hermes-agent"
+    router_used: str = "default"
     model: str = "gemini-3.8-flash"
     timestamp: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
@@ -27,6 +28,7 @@ class HermesXAUAnalysisResponse(BaseModel):
     key_drivers: List[str]
     latency_seconds: float
     engine: str = "hermes-agent"
+    router_used: str = "default"
     model: str = "gemini-3.8-flash"
     timestamp: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 

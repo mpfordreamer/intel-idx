@@ -10,7 +10,7 @@
       <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 text-xs font-semibold tracking-widest uppercase mb-4">
         PRICING &amp; MEMBERSHIP
       </div>
-      <h2 class="text-3xl md:text-5xl font-extrabold tracking-tight text-white mb-4 font-outfit">
+      <h2 class="section-title-landing mb-4">
         {$t("price.title")}
       </h2>
     </div>

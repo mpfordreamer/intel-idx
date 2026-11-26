@@ -1,4 +1,5 @@
 import asyncio
+from collections import deque
 from datetime import datetime, timezone
 import json
 import os
@@ -6,22 +7,22 @@ from pathlib import Path
 from abc import ABC, abstractmethod
 from typing import Any
 import feedparser
-import httpx
 from bs4 import BeautifulSoup
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from app.schemas.event_schema import ScrapedRawDocument
 from app.services.sector_mapping import extract_idx_ticker_from_text
+from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 
 import time
 
 logger = get_logger("scrapers.base")
 
-# =========================================================================
-# ANTI 'SELL THE NEWS' RETAIL BROKER CALL FILTER
-# Discards sensational retail broker calls and daily watchlists before caching
-# =========================================================================
+_MAX_CACHE_ENTRIES = 1500
+_COMPACT_TRIGGER_BYTES = 4 * 1024 * 1024
+
+# Filters out sensational retail broker stock-pick lists before caching or analysis.
 _RETAIL_BROKER_NOISE_PATTERNS = (
     "simak analisa",
     "perhatikan saham",
@@ -137,15 +138,17 @@ class BaseScraper(ABC):
             recovery_cooldown_seconds=recovery_cooldown_seconds,
         )
 
+    @staticmethod
+    def _doc_cache_key(doc_dict: dict[str, Any]) -> tuple[str, str]:
+        raw_url = str(doc_dict.get("source_url") or "").split("?")[0].strip().lower()
+        title = str(doc_dict.get("title") or "").strip().lower()
+        return raw_url, title
+
     def save_to_cache(self, documents: list[ScrapedRawDocument], category: str | None = None):
-        """
-        Saves scraped documents to a JSON Lines history file under target category.
-        Filters out retail broker calls to prevent cache pollution.
-        """
+        """Save deduplicated documents to a bounded JSON Lines ring file."""
         if not documents:
             return
 
-        # Skip retail broker calls before caching
         clean_docs = [doc for doc in documents if not is_retail_broker_noise(doc.title)]
         if not clean_docs:
             return
@@ -156,10 +159,57 @@ class BaseScraper(ABC):
         target_dir.mkdir(parents=True, exist_ok=True)
         file_path = target_dir / f"{self.source_name.lower()}_history.jsonl"
 
+        existing_lines: list[str] = []
+        seen_keys: set[tuple[str, str]] = set()
+        needs_compaction = False
+
+        if file_path.exists():
+            try:
+                file_size = file_path.stat().st_size
+                needs_compaction = file_size >= _COMPACT_TRIGGER_BYTES
+                with open(file_path, "r", encoding="utf-8") as f:
+                    tail_lines = list(deque(f, maxlen=_MAX_CACHE_ENTRIES))
+                for raw_line in tail_lines:
+                    stripped = raw_line.strip()
+                    if not stripped:
+                        continue
+                    try:
+                        parsed = json.loads(stripped)
+                        k = self._doc_cache_key(parsed)
+                        if k not in seen_keys:
+                            seen_keys.add(k)
+                            existing_lines.append(stripped)
+                    except Exception:
+                        continue
+                if len(tail_lines) >= _MAX_CACHE_ENTRIES:
+                    needs_compaction = True
+            except Exception as exc:
+                logger.warning(f"Failed inspecting cache {file_path}: {exc}")
+
+        new_serialized: list[str] = []
+        for doc in clean_docs:
+            doc_dict = doc.model_dump(mode="json")
+            k = self._doc_cache_key(doc_dict)
+            if k in seen_keys:
+                continue
+            seen_keys.add(k)
+            new_serialized.append(json.dumps(doc_dict, ensure_ascii=False))
+
+        if not new_serialized and not needs_compaction:
+            return
+
+        if needs_compaction or (len(existing_lines) + len(new_serialized) > _MAX_CACHE_ENTRIES):
+            merged = (existing_lines + new_serialized)[-_MAX_CACHE_ENTRIES:]
+            tmp_path = file_path.with_suffix(".jsonl.tmp")
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                for line in merged:
+                    f.write(line + "\n")
+            os.replace(tmp_path, file_path)
+            return
+
         with open(file_path, "a", encoding="utf-8") as f:
-            for doc in clean_docs:
-                doc_dict = doc.model_dump(mode="json")
-                f.write(json.dumps(doc_dict, ensure_ascii=False) + "\n")
+            for line in new_serialized:
+                f.write(line + "\n")
 
     def load_from_cache(self, category: str | None = None, limit: int | None = 100) -> list[ScrapedRawDocument]:
         """
@@ -227,13 +277,9 @@ class BaseRSSScraper(BaseScraper):
             self.RSS_ENDPOINT = endpoint
 
     def _get_conditional_headers(self, target: str) -> dict[str, str]:
-        """Builds HTTP headers with conditional ETag and If-Modified-Since if cached."""
-        headers = {
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-            )
-        }
+        """Builds stealth HTTP headers with conditional ETag and If-Modified-Since if cached."""
+        from app.utils.scraper_guard import UniversalScraperGuard
+        headers = UniversalScraperGuard.get_stealth_headers(target)
         cached_meta = self._http_cache.get(target, {})
         if cached_meta.get("etag"):
             headers["If-None-Match"] = cached_meta["etag"]
@@ -247,30 +293,35 @@ class BaseRSSScraper(BaseScraper):
         reraise=True,
     )
     async def _fetch_rss(self, endpoint: str | None = None) -> Any:
+        from app.utils.scraper_guard import UniversalScraperGuard
         target = endpoint or self.RSS_ENDPOINT
+        if not UniversalScraperGuard.is_domain_available(target):
+            logger.debug(f"ScraperGuard circuit OPEN for {target}; returning empty feed.")
+            return feedparser.parse("")
+
         headers = self._get_conditional_headers(target)
         cached_meta = self._http_cache.get(target, {})
 
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-            response = await client.get(target, headers=headers)
+        await UniversalScraperGuard.pace(target)
+        client = get_http_client()
+        response = await client.get(target, headers=headers, timeout=15.0)
+        UniversalScraperGuard.record_response(target, response.status_code, response.text if response.status_code != 200 else "")
 
-            # Handle 304 Not Modified: Reuse cached content instantly (0 payload bandwidth overhead)
-            if response.status_code == 304 and cached_meta.get("content"):
-                logger.debug(f"HTTP 304 Not Modified for {self.source_name} ({target}). Serving from memory cache.")
-                return await asyncio.to_thread(feedparser.parse, cached_meta["content"])
+        if response.status_code == 304 and cached_meta.get("content"):
+            logger.debug(f"HTTP 304 Not Modified for {self.source_name} ({target}). Serving from memory cache.")
+            return await asyncio.to_thread(feedparser.parse, cached_meta["content"])
 
-            response.raise_for_status()
+        response.raise_for_status()
 
-            # Update in-memory conditional cache
-            etag = response.headers.get("etag")
-            last_modified = response.headers.get("last-modified")
-            self._http_cache[target] = {
-                "etag": etag,
-                "last_modified": last_modified,
-                "content": response.text,
-            }
+        etag = response.headers.get("etag")
+        last_modified = response.headers.get("last-modified")
+        self._http_cache[target] = {
+            "etag": etag,
+            "last_modified": last_modified,
+            "content": response.text,
+        }
 
-            return await asyncio.to_thread(feedparser.parse, response.text)
+        return await asyncio.to_thread(feedparser.parse, response.text)
 
     def _extract_ticker(self, title: str, text: str = "") -> str:
         return extract_idx_ticker_from_text(title=title, text=text)

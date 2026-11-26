@@ -72,9 +72,7 @@ _BLOCKED_NEWS_SOURCES = {
 
 # 3-Pillar Knowledge Mapping (RAG ground truth from backend/rag/politicial_konglo_stock.md)
 _PILLAR_RULES: List[Dict[str, Any]] = [
-    # -------------------------------------------------------------------------
-    # 1. MAKROEKONOMI RI & INDEKS GLOBAL (MSCI, FTSE, Danantara SWF, BI Rate, APBN)
-    # -------------------------------------------------------------------------
+    # Makroekonomi RI & Indeks Global (MSCI, FTSE, Danantara SWF, BI Rate, APBN)
     {
         "keywords": ["msci", "rebalancing msci", "msci global standard", "msci small cap", "msci indonesia"],
         "pillar": "Makroekonomi & Indeks Global",
@@ -115,9 +113,7 @@ _PILLAR_RULES: List[Dict[str, Any]] = [
         "score": 6,
         "sectors": ["Financials", "Telecommunication Services"],
     },
-    # -------------------------------------------------------------------------
-    # 2. KOMODITAS & HILIRISASI ENERGI (B40/B50, Emas, Minyak, Batubara, Nikel, CPO)
-    # -------------------------------------------------------------------------
+    # Komoditas & Hilirisasi Energi (B40/B50, Emas, Minyak, Batubara, Nikel, CPO)
     {
         "keywords": ["b40", "b50", "biodiesel", "fame", "mandatori b40", "mandatori b50", "esdm biodiesel", "sawit energi", "biofuel"],
         "pillar": "Komoditas & Energi",
@@ -182,9 +178,7 @@ _PILLAR_RULES: List[Dict[str, Any]] = [
         "score": 6,
         "sectors": ["Basic Materials & Mining"],
     },
-    # -------------------------------------------------------------------------
-    # 3. POLITIK SPEKULATIF & FENOMENA SITUASIONAL (Tokoh Kunci, Bencana, Demo, Mudik)
-    # -------------------------------------------------------------------------
+    # Politik Spekulatif & Fenomena Situasional (Tokoh Kunci, Bencana, Demo, Mudik)
     {
         "keywords": ["haji isam", "jhonlin", "batulicin", "tanah bumbu", "syamsuddin arsyad"],
         "pillar": "Politik & Situasional",
@@ -291,10 +285,7 @@ _PILLAR_RULES: List[Dict[str, Any]] = [
     },
 ]
 
-# =========================================================================
-# UNIVERSAL DIRECTIONAL SENTIMENT RULES FOR COMMODITIES
-# (Crude Oil/Brent/WTI, Coal/Batubara, CPO/Palm Oil, Nickel/Nikel, Copper/Tembaga, Tin/Timah, Gold/Emas)
-# =========================================================================
+# Universal directional sentiment rules for commodities
 _COMMODITY_DIRECTIONAL_MAP: List[Dict[str, Any]] = [
     {
         "name": "CPO (Crude Palm Oil / Kelapa Sawit)",
@@ -930,8 +921,34 @@ class IDXStockService:
             "bagi emiten produsen berfundamental kokoh."
         )
 
+        ihsg_direction = (
+            "Konsolidasi Menguat (Bullish Bias)"
+            if stance_badge == "BULLISH"
+            else "Konsolidasi Waspada (Defensive Bias)"
+            if stance_badge == "BEARISH"
+            else "Sideways Terkonsolidasi (Neutral Bias)"
+        )
+
+        ihsg_macro_summary = {
+            "overall_regime": f"Rezim {macro_regime_label} ({macro_growth.capitalize()})",
+            "ihsg_direction": ihsg_direction,
+            "macro_transmission": (
+                f"Kondisi fundamental makroekonomi domestik (pertumbuhan ekonomi {macro_growth.lower()}, "
+                f"inflasi {macro_inflation.lower()}, dan kurs {currencies_line.split('|')[0].strip() if '|' in currencies_line else currencies_line}) "
+                f"menopang ketahanan likuiditas IHSG secara menyeluruh. Aliran modal terfokus pada saham-saham berparit lebar."
+            ),
+            "leading_sectors": [
+                s.strip() for s in sector_summary.replace("Sektor Unggulan:", "").split(",") if s.strip()
+            ][:3] or ["Perbankan (Financials)", "Bahan Baku & Mineral (Basic Materials)"],
+            "risk_factors": [
+                "Volatilitas yield obligasi US 10Y dan indeks DXY",
+                "Fluktuasi nilai tukar Rupiah terhadap Dolar AS",
+            ],
+            "top_beneficiary_tickers": top_beneficiaries[:4],
+        }
+
         points = [
-            f"1. Makroekonomi RI & Indeks Global: Siklus ekonomi berada pada fase {macro_regime_label} dengan laju pertumbuhan {macro_growth.lower()} dan inflasi {macro_inflation.lower()}. Telemetri valuta: {currencies_line}. Arus modal pasif indeks global dan likuiditas perbankan menopang daya tahan bursa domestik.",
+            f"1. Makroekonomi RI & Arah IHSG: Siklus ekonomi berada pada fase {macro_regime_label} dengan laju pertumbuhan {macro_growth.lower()} dan inflasi {macro_inflation.lower()}. Telemetri valuta: {currencies_line}. Arus modal pasif indeks global dan likuiditas perbankan menopang daya tahan bursa domestik secara agregat.",
             f"2. Komoditas & Hilirisasi Energi: {clean_comm_synthesis}",
             f"3. Politik Spekulatif & Fenomena Situasional: Kebijakan strategis nasional termasuk akselerasi mandatori Biodiesel B40/B50 dan superholding Danantara SWF menjadi transmisi keuntungan langsung ke saham-saham pilihan pasar{beneficiary_str}.",
         ]
@@ -942,6 +959,7 @@ class IDXStockService:
             "stance_badge": stance_badge,
             "market_recommendation": market_recommendation,
             "date_wib": date_wib_formatted,
+            "ihsg_macro_summary": ihsg_macro_summary,
             "points": points,
             "thinking_process": thinking_process,
             "_created_at_ts": datetime.now(timezone.utc).timestamp(),
@@ -968,9 +986,7 @@ class IDXStockService:
         if not force_refresh and cache_key in _IN_MEMORY_BRIEFING_CACHE:
             return _IN_MEMORY_BRIEFING_CACHE[cache_key]
 
-        # ------------------------------------------------------------------ #
-        # 1. Direct Telemetry Connection via MacroService and SectorService  #
-        # ------------------------------------------------------------------ #
+        # Direct telemetry connection via MacroService and SectorService
         from app.services.macro_service import MacroService
         from app.services.sector_service import SectorIntelligenceService
         from app.services.hermes_service import HermesService
@@ -1028,9 +1044,7 @@ class IDXStockService:
         dt_wib = datetime.now(_WIB_TZ)
         date_wib_formatted = f"{_DAYS_ID[dt_wib.weekday()]}, {dt_wib.day} {_MONTHS_ID[dt_wib.month]} {dt_wib.year}"
 
-        # ------------------------------------------------------------------ #
-        # 2. Build Curated News Digest & RAG Injection                       #
-        # ------------------------------------------------------------------ #
+        # Build curated news digest and RAG context injection
         news_digest_parts = []
         for a in curated_articles[:15]:
             title_clean = a.get("title", "")
@@ -1069,21 +1083,29 @@ RAG KNOWLEDGE BASE INJECTION:
 {rag_excerpt}
 
 INSTRUKSI KELUARAN:
-1. Cantumkan proses penalaran langkah-demi-langkah Anda secara mendalam di dalam tag <think>...</think>. Analisis transmisi makro, efek ke komoditas, dan pemetaan proksi politik/situasional ke saham pemenang (beneficiary tickers).
+1. Cantumkan proses penalaran langkah-demi-langkah Anda secara mendalam di dalam tag <think>...</think>. Analisis transmisi makro ke IHSG secara agregat, arah indeks gabungan, transmisi likuiditas, efek ke komoditas, dan pemetaan proksi ke saham pemenang.
 2. Setelah penutup tag </think>, keluarkan blok JSON murni tanpa markdown pembungkus lain:
 {{
   "stance_badge": "BULLISH",
   "market_recommendation": "SELEKTIF AKUMULASI BUY ON WEAKNESS",
   "date_wib": "{date_wib_formatted}",
+  "ihsg_macro_summary": {{
+    "overall_regime": "Rezim {macro_regime_label} ({macro_growth.capitalize()})",
+    "ihsg_direction": "Konsolidasi Menguat (Bullish Bias)",
+    "macro_transmission": "Kondisi makroekonomi domestik (inflasi, BI-Rate, dan devisa) menopang likuiditas IHSG secara agregat.",
+    "leading_sectors": ["Perbankan (Financials)", "Bahan Baku & Mineral (Basic Materials)"],
+    "risk_factors": ["Volatilitas yield obligasi US 10Y", "Fluktuasi nilai tukar Rupiah"]
+  }},
   "points": [
-    "1. Makroekonomi RI & Indeks Global: [analisis transmisi suku bunga, rupiah, SWF Danantara, atau rebalancing MSCI/FTSE beserta dampaknya ke likuiditas bursa]",
-    "2. Komoditas & Hilirisasi Energi: [analisis pergerakan harga komoditas acuan minyak/emas/nikel/CPO dan saham pemenang penerima margin]",
-    "3. Politik Spekulatif & Fenomena Situasional: [analisis dinamika kekuasaan, mandat biodiesel B40/B50, proyek PSN, atau katalis situasional terkini]"
+    "1. Makroekonomi RI & Arah IHSG: [analisis menyeluruh indeks gabungan IHSG, kondisi makroekonomi domestik, likuiditas, dan aliran dana asing]",
+    "2. Komoditas & Hilirisasi Energi: [analisis pergerakan harga komoditas acuan minyak/emas/nikel/CPO dan dampaknya ke bursa]",
+    "3. Kebijakan Pemerintah & Situasional: [analisis dinamika regulasi, mandat biodiesel B40/B50, proyek PSN, atau katalis situasional terkini]"
   ]
 }}
 ATURAN MUTLAK:
 - "stance_badge" HANYA boleh bernilai baku salah satu dari: "BULLISH", "SIDEWAYS", atau "BEARISH".
-- "market_recommendation" WAJIB berupa instruksi tindakan pasar padat dan non-teknikal (contoh: "SELEKTIF AKUMULASI BUY ON WEAKNESS", "HOLD WATCH & SELEKTIF MOMENTUM", "DEFENSIVE / REDUCE EXPOSURE")."""
+- "market_recommendation" WAJIB berupa instruksi tindakan pasar padat dan non-teknikal (contoh: "SELEKTIF AKUMULASI BUY ON WEAKNESS", "HOLD WATCH & SELEKTIF MOMENTUM", "DEFENSIVE / REDUCE EXPOSURE").
+- Wajib menyertakan analisis makro menyeluruh terhadap arah indeks gabungan IHSG, bukan hanya saham satuan."""
 
         briefing: Optional[Dict[str, Any]] = None
         try:
@@ -1095,7 +1117,8 @@ ATURAN MUTLAK:
                             "content": (
                                 "Anda adalah Senior Macro & Quantitative Strategist pasar modal Indonesia. "
                                 "Tuliskan reasoning mendalam di dalam <think>...</think> diikuti blok JSON murni. "
-                                "Stance badge hanya boleh: BULLISH, SIDEWAYS, atau BEARISH."
+                                "Stance badge hanya boleh: BULLISH, SIDEWAYS, atau BEARISH. "
+                                "Wajib membahas analisis makro IHSG secara agregat."
                             ),
                         },
                         {"role": "user", "content": prompt},
@@ -1103,6 +1126,7 @@ ATURAN MUTLAK:
                     temperature=0.2,
                     max_tokens=2500,
                     timeout_seconds=22.0,
+                    router_domain="ihsg",
                 ),
                 timeout=25.0,
             )
@@ -1137,10 +1161,21 @@ ATURAN MUTLAK:
                     else:
                         raw_rec = "HOLD WATCH & SELEKTIF MOMENTUM"
 
+                raw_macro_summary = parsed.get("ihsg_macro_summary")
+                if not isinstance(raw_macro_summary, dict) or not raw_macro_summary.get("overall_regime"):
+                    raw_macro_summary = {
+                        "overall_regime": f"Rezim {macro_regime_label} ({macro_growth.capitalize()})",
+                        "ihsg_direction": "Konsolidasi Menguat (Bullish Bias)" if standard_stance == "BULLISH" else "Sideways Terkonsolidasi",
+                        "macro_transmission": f"Transmisi makroekonomi domestik dan likuiditas perbankan menopang ketahanan indeks gabungan IHSG.",
+                        "leading_sectors": ["Perbankan (Financials)", "Bahan Baku & Mineral (Basic Materials)"],
+                        "risk_factors": ["Volatilitas yield obligasi US 10Y dan fluktuasi kurs USD/IDR"],
+                    }
+
                 briefing = {
                     "stance_badge": standard_stance,
                     "market_recommendation": raw_rec,
                     "date_wib": str(parsed.get("date_wib") or date_wib_formatted),
+                    "ihsg_macro_summary": raw_macro_summary,
                     "points": [str(p) for p in parsed["points"][:3]],
                     "thinking_process": thinking_process or self._synthesize_thinking_fallback(macro_regime_label, live_comm_line),
                     "_created_at_ts": datetime.now(timezone.utc).timestamp(),

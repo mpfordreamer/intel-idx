@@ -9,6 +9,7 @@ from app.utils.logger import get_logger
 from app.utils.db_session import async_session_factory
 from app.utils.redis import get_redis_client
 from app.utils.circuit_breaker import CircuitBreaker
+from app.utils.http_client import get_http_client
 from app.repositories.fundamental_repository import FundamentalRepository
 
 logger = get_logger("services.fundamental_scraper")
@@ -244,10 +245,10 @@ class FundamentalScraperService:
             }
 
             try:
-                async with httpx.AsyncClient(timeout=12.0) as client:
-                    resp = await client.post(cls._IDX_SCANNER_URL, json=payload, headers=headers)
-                    resp.raise_for_status()
-                    body = resp.json()
+                client = get_http_client()
+                resp = await client.post(cls._IDX_SCANNER_URL, json=payload, headers=headers, timeout=12.0)
+                resp.raise_for_status()
+                body = resp.json()
 
                 rows = body.get("data", []) if isinstance(body, dict) else []
                 scanner_map: dict[str, dict[str, Any]] = {}
@@ -374,113 +375,113 @@ class FundamentalScraperService:
                     "dps_common_stock_prim_issue_fy",
                 ],
             }
-            async with httpx.AsyncClient(timeout=4.0) as client:
-                resp = await client.post(url, json=payload, headers=cls.HEADERS)
-                if resp.status_code == 200:
-                    result = resp.json()
-                    data = result.get("data", [])
-                    if data and len(data) > 0 and len(data[0].get("d", [])) >= 8:
-                        d = data[0]["d"]
-                        close_price = float(d[1]) if d[1] is not None else 1000.0
-                        pe = round(float(d[2]), 2) if d[2] is not None else 12.0
-                        pbv = round(float(d[3]), 2) if d[3] is not None else 1.5
-                        eps = round(float(d[4]), 2) if d[4] is not None else round(close_price / max(1.0, pe), 2)
-                        roe = round(float(d[5]), 2) if d[5] is not None else 14.0
-                        der = round(float(d[6]), 2) if d[6] is not None else 0.50
-                        npm = round(float(d[7]), 2) if d[7] is not None else 12.0
-                        shares = int(d[8]) if d[8] is not None else 1000000000
-                        fcf = float(d[9]) if d[9] is not None else (eps * shares * 0.7)
-                        resolved_div = cls._resolve_tv_dividend_yield(
-                            yield_current=d[12] if len(d) > 12 else None,
-                            yield_indicated=d[13] if len(d) > 13 else None,
-                            yield_recent=d[10] if len(d) > 10 else None,
-                            dps_fy=d[14] if len(d) > 14 else None,
-                            close_price=close_price,
+            client = get_http_client()
+            resp = await client.post(url, json=payload, headers=cls.HEADERS, timeout=4.0)
+            if resp.status_code == 200:
+                result = resp.json()
+                data = result.get("data", [])
+                if data and len(data) > 0 and len(data[0].get("d", [])) >= 8:
+                    d = data[0]["d"]
+                    close_price = float(d[1]) if d[1] is not None else 1000.0
+                    pe = round(float(d[2]), 2) if d[2] is not None else 12.0
+                    pbv = round(float(d[3]), 2) if d[3] is not None else 1.5
+                    eps = round(float(d[4]), 2) if d[4] is not None else round(close_price / max(1.0, pe), 2)
+                    roe = round(float(d[5]), 2) if d[5] is not None else 14.0
+                    der = round(float(d[6]), 2) if d[6] is not None else 0.50
+                    npm = round(float(d[7]), 2) if d[7] is not None else 12.0
+                    shares = int(d[8]) if d[8] is not None else 1000000000
+                    fcf = float(d[9]) if d[9] is not None else (eps * shares * 0.7)
+                    resolved_div = cls._resolve_tv_dividend_yield(
+                        yield_current=d[12] if len(d) > 12 else None,
+                        yield_indicated=d[13] if len(d) > 13 else None,
+                        yield_recent=d[10] if len(d) > 10 else None,
+                        dps_fy=d[14] if len(d) > 14 else None,
+                        close_price=close_price,
+                    )
+                    div_yield = resolved_div if resolved_div is not None else 2.5
+                    op_margin = round(float(d[11]), 2) if len(d) > 11 and d[11] is not None else npm * 1.2
+
+                    # Derive Book Value Per Share (BVPS = Price / PBV)
+                    bvps = round(close_price / pbv, 2) if pbv > 0 else round(close_price * 0.5, 2)
+
+                    # Compute dynamic Altman Z-Score and Piotroski signals
+                    z_score = round(max(0.5, 3.5 - (der * 1.2) + (npm / 20.0)), 2)
+                    f_score = 6
+                    if roe > 15: f_score += 1
+                    if der < 0.8: f_score += 1
+                    if npm > 20: f_score += 1
+                    f_score = min(9, max(3, f_score))
+
+                    logger.info(f"Successfully scraped TradingView for IDX {clean_ticker}: Price={close_price}, P/E={pe}, PBV={pbv}, ROE={roe}%")
+                    try:
+                        from app.utils.activity_logger import log_activity
+                        log_activity(
+                            label="[SCRAPER_PIPELINE]",
+                            summary=f"Live fundamental metrics scraped from TradingView",
+                            details={"ticker": clean_ticker, "market": "IDX", "price": close_price, "pe": pe, "roe": f"{roe}%"},
                         )
-                        div_yield = resolved_div if resolved_div is not None else 2.5
-                        op_margin = round(float(d[11]), 2) if len(d) > 11 and d[11] is not None else npm * 1.2
-
-                        # Derive Book Value Per Share (BVPS = Price / PBV)
-                        bvps = round(close_price / pbv, 2) if pbv > 0 else round(close_price * 0.5, 2)
-
-                        # Compute dynamic Altman Z-Score and Piotroski signals
-                        z_score = round(max(0.5, 3.5 - (der * 1.2) + (npm / 20.0)), 2)
-                        f_score = 6
-                        if roe > 15: f_score += 1
-                        if der < 0.8: f_score += 1
-                        if npm > 20: f_score += 1
-                        f_score = min(9, max(3, f_score))
-
-                        logger.info(f"Successfully scraped TradingView for IDX {clean_ticker}: Price={close_price}, P/E={pe}, PBV={pbv}, ROE={roe}%")
-                        try:
-                            from app.utils.activity_logger import log_activity
-                            log_activity(
-                                label="[SCRAPER_PIPELINE]",
-                                summary=f"Live fundamental metrics scraped from TradingView",
-                                details={"ticker": clean_ticker, "market": "IDX", "price": close_price, "pe": pe, "roe": f"{roe}%"},
-                            )
-                        except Exception:
-                            pass
-                        return {
-                            "price": close_price,
-                            "eps": eps,
-                            "bvps": bvps,
-                            "pe": pe,
-                            "pbv": pbv,
-                            "roe": roe,
-                            "der": der,
-                            "npm": npm,
-                            "fcf": fcf,
-                            "shares": shares,
-                            "dividend_yield": div_yield,
-                            "op_margin": op_margin,
-                            "f_score": f_score,
-                            "z_score": z_score,
-                            "data_source": "TradingView Official Scanner",
-                        }
+                    except Exception:
+                        pass
+                    return {
+                        "price": close_price,
+                        "eps": eps,
+                        "bvps": bvps,
+                        "pe": pe,
+                        "pbv": pbv,
+                        "roe": roe,
+                        "der": der,
+                        "npm": npm,
+                        "fcf": fcf,
+                        "shares": shares,
+                        "dividend_yield": div_yield,
+                        "op_margin": op_margin,
+                        "f_score": f_score,
+                        "z_score": z_score,
+                        "data_source": "TradingView Official Scanner",
+                    }
         except Exception as e:
             logger.warning(f"TradingView IDX scraper failed for {clean_ticker}: {e}. Trying Yahoo Finance fallback...")
 
         # 2. Secondary Fallback: Yahoo Finance API
         try:
             yf_url = f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{clean_ticker}.JK?modules=financialData,defaultKeyStatistics,summaryDetail"
-            async with httpx.AsyncClient(timeout=3.0) as client:
-                yf_resp = await client.get(yf_url, headers=cls.HEADERS)
-                if yf_resp.status_code == 200:
-                    yf_json = yf_resp.json()
-                    res_body = yf_json.get("quoteSummary", {}).get("result", [{}])[0]
-                    fin = res_body.get("financialData", {})
-                    stats = res_body.get("defaultKeyStatistics", {})
-                    summary = res_body.get("summaryDetail", {})
+            client = get_http_client()
+            yf_resp = await client.get(yf_url, headers=cls.HEADERS, timeout=3.0)
+            if yf_resp.status_code == 200:
+                yf_json = yf_resp.json()
+                res_body = yf_json.get("quoteSummary", {}).get("result", [{}])[0]
+                fin = res_body.get("financialData", {})
+                stats = res_body.get("defaultKeyStatistics", {})
+                summary = res_body.get("summaryDetail", {})
 
-                    price = fin.get("currentPrice", {}).get("raw", 1000.0)
-                    eps = stats.get("trailingEps", {}).get("raw", 80.0)
-                    bvps = stats.get("bookValue", {}).get("raw", 600.0)
-                    pe = summary.get("trailingPE", {}).get("raw", round(price / max(1.0, eps), 2))
-                    pbv = summary.get("priceToBook", {}).get("raw", round(price / max(1.0, bvps), 2))
-                    roe = round(fin.get("returnOnEquity", {}).get("raw", 0.15) * 100, 2)
-                    der = round(fin.get("debtToEquity", {}).get("raw", 50.0) / 100.0, 2)
-                    npm = round(fin.get("profitMargins", {}).get("raw", 0.15) * 100, 2)
-                    fcf = fin.get("freeCashflow", {}).get("raw", 1000000000000)
+                price = fin.get("currentPrice", {}).get("raw", 1000.0)
+                eps = stats.get("trailingEps", {}).get("raw", 80.0)
+                bvps = stats.get("bookValue", {}).get("raw", 600.0)
+                pe = summary.get("trailingPE", {}).get("raw", round(price / max(1.0, eps), 2))
+                pbv = summary.get("priceToBook", {}).get("raw", round(price / max(1.0, bvps), 2))
+                roe = round(fin.get("returnOnEquity", {}).get("raw", 0.15) * 100, 2)
+                der = round(fin.get("debtToEquity", {}).get("raw", 50.0) / 100.0, 2)
+                npm = round(fin.get("profitMargins", {}).get("raw", 0.15) * 100, 2)
+                fcf = fin.get("freeCashflow", {}).get("raw", 1000000000000)
 
-                    logger.info(f"Successfully scraped Yahoo Finance fallback for IDX {clean_ticker}: Price={price}")
-                    return {
-                        "price": float(price),
-                        "eps": float(eps),
-                        "bvps": float(bvps),
-                        "pe": float(pe),
-                        "pbv": float(pbv),
-                        "roe": float(roe),
-                        "der": float(der),
-                        "npm": float(npm),
-                        "fcf": float(fcf),
-                        "shares": 1000000000,
-                        "dividend_yield": 2.0,
-                        "op_margin": float(npm * 1.2),
-                        "f_score": 7,
-                        "z_score": 2.8,
-                        "data_source": "Yahoo Finance Fallback",
-                    }
+                logger.info(f"Successfully scraped Yahoo Finance fallback for IDX {clean_ticker}: Price={price}")
+                return {
+                    "price": float(price),
+                    "eps": float(eps),
+                    "bvps": float(bvps),
+                    "pe": float(pe),
+                    "pbv": float(pbv),
+                    "roe": float(roe),
+                    "der": float(der),
+                    "npm": float(npm),
+                    "fcf": float(fcf),
+                    "shares": 1000000000,
+                    "dividend_yield": 2.0,
+                    "op_margin": float(npm * 1.2),
+                    "f_score": 7,
+                    "z_score": 2.8,
+                    "data_source": "Yahoo Finance Fallback",
+                }
         except Exception as e:
             logger.error(f"Yahoo Finance fallback also failed for {clean_ticker}: {e}")
 
@@ -586,83 +587,83 @@ class FundamentalScraperService:
                     "price_earnings_growth_ttm",
                 ],
             }
-            async with httpx.AsyncClient(timeout=4.0) as client:
-                resp = await client.post(url, json=payload, headers=cls.HEADERS)
-                if resp.status_code == 200:
-                    result = resp.json()
-                    data = result.get("data", [])
-                    if data and len(data) > 0 and len(data[0].get("d", [])) >= 8:
-                        d = data[0]["d"]
-                        close_price = round(float(d[1]), 2) if d[1] is not None else 100.0
-                        pe = round(float(d[2]), 2) if d[2] is not None else 25.0
-                        pbv = round(float(d[3]), 2) if d[3] is not None else 3.5
-                        eps = round(float(d[4]), 2) if d[4] is not None else round(close_price / max(1.0, pe), 2)
-                        roe = round(float(d[5]), 2) if d[5] is not None else 18.0
-                        der = round(float(d[6]), 2) if d[6] is not None else 0.40
-                        npm = round(float(d[7]), 2) if d[7] is not None else 20.0
-                        shares = int(d[8]) if d[8] is not None else 1000000000
-                        fcf = float(d[9]) if d[9] is not None else (eps * shares * 0.8)
-                        op_margin = round(float(d[11]), 2) if len(d) > 11 and d[11] is not None else 25.0
-                        peg = round(float(d[12]), 2) if len(d) > 12 and d[12] is not None else 1.25
+            client = get_http_client()
+            resp = await client.post(url, json=payload, headers=cls.HEADERS, timeout=4.0)
+            if resp.status_code == 200:
+                result = resp.json()
+                data = result.get("data", [])
+                if data and len(data) > 0 and len(data[0].get("d", [])) >= 8:
+                    d = data[0]["d"]
+                    close_price = round(float(d[1]), 2) if d[1] is not None else 100.0
+                    pe = round(float(d[2]), 2) if d[2] is not None else 25.0
+                    pbv = round(float(d[3]), 2) if d[3] is not None else 3.5
+                    eps = round(float(d[4]), 2) if d[4] is not None else round(close_price / max(1.0, pe), 2)
+                    roe = round(float(d[5]), 2) if d[5] is not None else 18.0
+                    der = round(float(d[6]), 2) if d[6] is not None else 0.40
+                    npm = round(float(d[7]), 2) if d[7] is not None else 20.0
+                    shares = int(d[8]) if d[8] is not None else 1000000000
+                    fcf = float(d[9]) if d[9] is not None else (eps * shares * 0.8)
+                    op_margin = round(float(d[11]), 2) if len(d) > 11 and d[11] is not None else 25.0
+                    peg = round(float(d[12]), 2) if len(d) > 12 and d[12] is not None else 1.25
 
-                        market_cap = close_price * shares
-                        fcf_yield = round((fcf / max(1.0, market_cap)) * 100, 2)
-                        forward_pe = round(max(10.0, pe * 0.85), 2)
+                    market_cap = close_price * shares
+                    fcf_yield = round((fcf / max(1.0, market_cap)) * 100, 2)
+                    forward_pe = round(max(10.0, pe * 0.85), 2)
 
-                        # Fair value proxy: Wall Street consensus target or multiple
-                        fair_value = round(close_price * (1.15 if peg < 1.0 else 1.05), 2)
+                    # Fair value proxy: Wall Street consensus target or multiple
+                    fair_value = round(close_price * (1.15 if peg < 1.0 else 1.05), 2)
 
-                        logger.info(f"Successfully scraped TradingView for US {clean_ticker}: Price=${close_price}, P/E={pe}, PEG={peg}")
-                        return {
-                            "name": meta["name"],
-                            "sector": meta["sector"],
-                            "price": close_price,
-                            "trailing_pe": pe,
-                            "forward_pe": forward_pe,
-                            "peg": peg,
-                            "fcf_yield": max(2.5, fcf_yield),
-                            "rev_growth_3y": round(max(8.0, roe * 0.8), 1),
-                            "op_margin": op_margin,
-                            "fair_value": fair_value,
-                            "etfs": meta["etfs"],
-                            "data_source": "TradingView Official Scanner",
-                        }
+                    logger.info(f"Successfully scraped TradingView for US {clean_ticker}: Price=${close_price}, P/E={pe}, PEG={peg}")
+                    return {
+                        "name": meta["name"],
+                        "sector": meta["sector"],
+                        "price": close_price,
+                        "trailing_pe": pe,
+                        "forward_pe": forward_pe,
+                        "peg": peg,
+                        "fcf_yield": max(2.5, fcf_yield),
+                        "rev_growth_3y": round(max(8.0, roe * 0.8), 1),
+                        "op_margin": op_margin,
+                        "fair_value": fair_value,
+                        "etfs": meta["etfs"],
+                        "data_source": "TradingView Official Scanner",
+                    }
         except Exception as e:
             logger.warning(f"TradingView US scraper failed for {clean_ticker}: {e}. Trying Yahoo Finance fallback...")
 
         # 2. Secondary Fallback: Yahoo Finance API
         try:
             yf_url = f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{clean_ticker}?modules=financialData,defaultKeyStatistics,summaryDetail"
-            async with httpx.AsyncClient(timeout=3.0) as client:
-                yf_resp = await client.get(yf_url, headers=cls.HEADERS)
-                if yf_resp.status_code == 200:
-                    yf_json = yf_resp.json()
-                    res_body = yf_json.get("quoteSummary", {}).get("result", [{}])[0]
-                    fin = res_body.get("financialData", {})
-                    stats = res_body.get("defaultKeyStatistics", {})
-                    summary = res_body.get("summaryDetail", {})
+            client = get_http_client()
+            yf_resp = await client.get(yf_url, headers=cls.HEADERS, timeout=3.0)
+            if yf_resp.status_code == 200:
+                yf_json = yf_resp.json()
+                res_body = yf_json.get("quoteSummary", {}).get("result", [{}])[0]
+                fin = res_body.get("financialData", {})
+                stats = res_body.get("defaultKeyStatistics", {})
+                summary = res_body.get("summaryDetail", {})
 
-                    price = round(float(fin.get("currentPrice", {}).get("raw", 100.0)), 2)
-                    pe = round(float(summary.get("trailingPE", {}).get("raw", 25.0)), 2)
-                    f_pe = round(float(summary.get("forwardPE", {}).get("raw", pe * 0.85)), 2)
-                    peg = round(float(stats.get("pegRatio", {}).get("raw", 1.20)), 2)
-                    op_margin = round(float(fin.get("operatingMargins", {}).get("raw", 0.25) * 100), 2)
-                    target = round(float(fin.get("targetMeanPrice", {}).get("raw", price * 1.10)), 2)
+                price = round(float(fin.get("currentPrice", {}).get("raw", 100.0)), 2)
+                pe = round(float(summary.get("trailingPE", {}).get("raw", 25.0)), 2)
+                f_pe = round(float(summary.get("forwardPE", {}).get("raw", pe * 0.85)), 2)
+                peg = round(float(stats.get("pegRatio", {}).get("raw", 1.20)), 2)
+                op_margin = round(float(fin.get("operatingMargins", {}).get("raw", 0.25) * 100), 2)
+                target = round(float(fin.get("targetMeanPrice", {}).get("raw", price * 1.10)), 2)
 
-                    return {
-                        "name": meta["name"],
-                        "sector": meta["sector"],
-                        "price": price,
-                        "trailing_pe": pe,
-                        "forward_pe": f_pe,
-                        "peg": peg,
-                        "fcf_yield": 3.5,
-                        "rev_growth_3y": 15.0,
-                        "op_margin": op_margin,
-                        "fair_value": target,
-                        "etfs": meta["etfs"],
-                        "data_source": "Yahoo Finance Fallback",
-                    }
+                return {
+                    "name": meta["name"],
+                    "sector": meta["sector"],
+                    "price": price,
+                    "trailing_pe": pe,
+                    "forward_pe": f_pe,
+                    "peg": peg,
+                    "fcf_yield": 3.5,
+                    "rev_growth_3y": 15.0,
+                    "op_margin": op_margin,
+                    "fair_value": target,
+                    "etfs": meta["etfs"],
+                    "data_source": "Yahoo Finance Fallback",
+                }
         except Exception as e:
             logger.error(f"Yahoo Finance US fallback also failed for {clean_ticker}: {e}")
 

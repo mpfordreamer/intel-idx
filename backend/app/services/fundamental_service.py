@@ -1,6 +1,7 @@
 import json
 import hashlib
 from pathlib import Path
+import asyncio
 from datetime import datetime, timezone, date
 from typing import Any, Literal
 from app.config import get_settings
@@ -79,9 +80,7 @@ class FundamentalAIService:
             logger.debug(f"Redis not available for fundamental cache: {e}")
             return None
 
-    # =====================================================================
-    # 1. 🇮🇩 IDX INTELLIGENCE FUNDAMENTAL SERVICE
-    # =====================================================================
+    # IDX Intelligence Fundamental Service
 
     async def get_idx_fundamental(self, ticker: str) -> IDXFundamentalResponse:
         """
@@ -350,9 +349,7 @@ class FundamentalAIService:
 
         return resp
 
-    # =====================================================================
-    # 2. 🇺🇸 US INTELLIGENCE FUNDAMENTAL SERVICE
-    # =====================================================================
+    # US Intelligence Fundamental Service
 
     async def get_us_fundamental(self, ticker: str) -> USFundamentalResponse:
         """
@@ -545,9 +542,7 @@ class FundamentalAIService:
 
         return resp
 
-    # =====================================================================
-    # 3. 🪙 SPOT GOLD (XAU/USD) & ₿ BITCOIN DEDICATED FUNDAMENTAL SERVICES
-    # =====================================================================
+    # Spot Gold (XAU/USD) & Bitcoin Dedicated Fundamental Services
 
     async def get_xau_fundamental(self) -> XAUUSDFundamentalData:
         """
@@ -565,26 +560,80 @@ class FundamentalAIService:
             except Exception as e:
                 logger.debug(f"Redis cache check failed for XAU: {e}")
 
-        # 1. Fetch live Gold price from physical benchmark sources
+        # 1. Fetch live Gold spot and cross-asset macro drivers (DXY, US10Y) without 2024 static seeds
         comm_data = await SectorIntelligenceService.fetch_trading_economics_commodities()
-        gold_raw = comm_data.get("Emas", {"price": 3971.70, "pct": 0.05})
-        gold_price = float(gold_raw["price"])
-        gold_pct = float(gold_raw["pct"])
+        gold_raw = comm_data.get("Emas") if isinstance(comm_data, dict) else None
+        gold_price = float(gold_raw["price"]) if isinstance(gold_raw, dict) and gold_raw.get("price") else 0.0
+        gold_pct = float(gold_raw.get("pct", 0.0)) if isinstance(gold_raw, dict) else 0.0
 
-        # 2. Macro Real Yield, DXY, Central Bank Demand, & AISC Floor Benchmarks
-        tips_yield = 1.62
-        dxy = 103.20
-        cb_demand_tonnes = 42.0
+        from app.services.hermes_service import HermesService
+        hermes_hist = HermesService()
+        xau_trend, dxy_trend, us10y_trend, us_te = await asyncio.gather(
+            hermes_hist._fetch_yahoo_historical_trend("GC=F"),
+            hermes_hist._fetch_yahoo_historical_trend("DX-Y.NYB"),
+            hermes_hist._fetch_yahoo_historical_trend("^TNX"),
+            hermes_hist._scrape_te_country_indicators("united-states"),
+            return_exceptions=True,
+        )
+        if isinstance(xau_trend, Exception) or not isinstance(xau_trend, dict):
+            xau_trend = {}
+        if isinstance(dxy_trend, Exception) or not isinstance(dxy_trend, dict):
+            dxy_trend = {}
+        if isinstance(us10y_trend, Exception) or not isinstance(us10y_trend, dict):
+            us10y_trend = {}
+        if isinstance(us_te, Exception) or not isinstance(us_te, dict):
+            us_te = {}
+
+        if gold_price <= 0 and xau_trend.get("curr"):
+            gold_price = float(xau_trend["curr"])
+            gold_pct = float(xau_trend.get("pct_1d") or 0.0)
+
+        if gold_price <= 0:
+            try:
+                from app.repositories.realtime_quote_repository import RealtimeQuoteRepository
+                async with async_session_factory() as session:
+                    q_repo = RealtimeQuoteRepository(session)
+                    db_xau = await q_repo.get_by_ticker("XAU") or await q_repo.get_by_ticker("GC=F")
+                    if db_xau and db_xau.price and float(db_xau.price) > 0:
+                        gold_price = float(db_xau.price)
+                        gold_pct = float(db_xau.change_pct or 0.0)
+            except Exception as q_err:
+                logger.debug(f"PostgreSQL SSOT XAU fallback skipped: {q_err}")
+
+        dxy = float(dxy_trend["curr"]) if dxy_trend.get("curr") else 0.0
+        nominal_10y = float(us10y_trend["curr"]) if us10y_trend.get("curr") else 0.0
+        us_cpi_val = float(us_te["inflation rate"]["last"]) if isinstance(us_te.get("inflation rate"), dict) else 0.0
+        if nominal_10y > 0 and us_cpi_val > 0:
+            tips_yield = round(nominal_10y - us_cpi_val, 2)
+        elif nominal_10y > 0:
+            # Approximate breakeven ~2.3% only when live CPI indicator is unavailable
+            tips_yield = round(nominal_10y - 2.30, 2)
+        else:
+            tips_yield = 0.0
+
+        cb_demand_tonnes = 0.0
         aisc_floor = 1420.0
 
+        xau_1q = xau_trend.get("pct_1q")
+        xau_1y = xau_trend.get("pct_1y")
+        dxy_1q = dxy_trend.get("pct_1q")
+        horizon_bits = []
+        if xau_1q is not None:
+            horizon_bits.append(f"tren 1Q {xau_1q:+.1f}%")
+        if xau_1y is not None:
+            horizon_bits.append(f"tren 1Y {xau_1y:+.1f}%")
+        horizon_clause = f" ({', '.join(horizon_bits)})" if horizon_bits else ""
+        dxy_clause = f"DXY di {dxy:.2f}" + (f" (1Q {dxy_1q:+.1f}%)" if dxy_1q is not None else "") if dxy > 0 else "DXY menunggu pembaruan feed"
+        tips_clause = f"estimasi real yield {tips_yield:.2f}% (US10Y {nominal_10y:.2f}% vs inflasi {us_cpi_val:.2f}%)" if nominal_10y > 0 and us_cpi_val > 0 else (f"US10Y di {nominal_10y:.2f}%" if nominal_10y > 0 else "yield obligasi menunggu sinkronisasi")
+
         gold_thesis = (
-            f"Koreksi pada yield riil obligasi US 10-Year TIPS ({tips_yield}%) dan pelonggaran Indeks Dolar AS "
-            f"(DXY {dxy}) memperkuat daya tarik instrumen emas fisik. Pembelian cadangan emas bersih oleh bank sentral "
-            f"global ({cb_demand_tonnes} ton) memberikan bantalan support fundamental kuat jauh di atas All-In Sustaining Cost ({aisc_floor} USD/oz)."
+            f"Spot Gold berada di ${gold_price:,.2f}/oz ({gold_pct:+.2f}% harian){horizon_clause}. "
+            f"Kondisi moneter mencatat {tips_clause} dan {dxy_clause}, dengan biaya produksi tambang acuan industri (AISC) di kisaran ${aisc_floor:,.0f}/oz."
         )
 
         gold_rec: Literal["STRONG BUY AKUMULASI", "BUY", "HOLD WATCH", "AVOID"] = (
-            "STRONG BUY AKUMULASI" if gold_pct > 1.0 and tips_yield < 1.70 else ("BUY" if gold_pct >= 0 else "HOLD WATCH")
+            "STRONG BUY AKUMULASI" if gold_pct > 0.8 and (tips_yield < 1.80 or (xau_1q or 0) > 5.0)
+            else ("BUY" if gold_pct >= 0 or (xau_1y or 0) > 10.0 else "HOLD WATCH")
         )
 
         current_hash = hashlib.sha256(f"XAU_{gold_price}_{tips_yield}_{dxy}_{gold_rec}".encode()).hexdigest()
@@ -641,8 +690,8 @@ class FundamentalAIService:
                         piotroski_f_score=None,
                         altman_z_score=None,
                         altman_zone=None,
-                        fair_value=4100.0,
-                        margin_of_safety_pct=round(((4100.0 - gold_price) / 4100.0) * 100, 2),
+                        fair_value=None,
+                        margin_of_safety_pct=None,
                         recommendation=gold_rec,
                         full_response_json=resp.model_dump(mode="json"),
                         formatted_social_text=gold_thesis,
@@ -780,12 +829,12 @@ class FundamentalAIService:
 
         return resp
 
-    # =====================================================================
-    # 4. 🌐 GLOBAL MARKET & COMMODITIES INTELLIGENCE FUNDAMENTAL SERVICE
-    # =====================================================================
+    # Global Market & Commodities Intelligence Fundamental Service
 
     async def get_global_macro_fundamental(
-        self, session_name: str = "Morning Commodity Briefing"
+        self,
+        session_name: str = "Morning Commodity Briefing",
+        force_refresh: bool = False,
     ) -> GlobalMacroFundamentalResponse:
         """
         Retrieves comprehensive global macro fundamental intelligence:
@@ -796,9 +845,9 @@ class FundamentalAIService:
         """
         redis_key = "cache:fundamental:macro:overview"
 
-        # 1. Try Redis Cache (TTL 5 minutes)
+        # 1. Try Redis Cache (TTL 2 minutes) unless force_refresh is requested
         r_client = await self._get_redis()
-        if r_client:
+        if not force_refresh and r_client:
             try:
                 cached_raw = await r_client.get(redis_key)
                 if cached_raw:
@@ -808,12 +857,20 @@ class FundamentalAIService:
 
         today_str = datetime.now().strftime("%d %B %Y")
 
-        # 2. Fetch Live Standardized XAU and BTC Fundamentals (with 3-Tier Persistence)
+        # 2. Fetch Live Standardized XAU and BTC Fundamentals
         gold_obj = await self.get_xau_fundamental()
         btc_obj = await self.get_btc_fundamental()
 
         # 3. Fetch Live Physical Commodities Quotes (Including CPO)
-        comm_data = await SectorIntelligenceService.fetch_trading_economics_commodities()
+        comm_data = await SectorIntelligenceService.fetch_trading_economics_commodities(force_refresh=force_refresh)
+
+        # Synchronize XAU and BTC spot prices with latest live scraped commodities if available
+        if "Emas" in comm_data and float(comm_data["Emas"].get("price", 0)) > 0:
+            gold_obj.spot_price_usd = float(comm_data["Emas"]["price"])
+            gold_obj.change_24h_pct = float(comm_data["Emas"].get("pct", gold_obj.change_24h_pct))
+        if "Bitcoin" in comm_data and float(comm_data["Bitcoin"].get("price", 0)) > 0:
+            btc_obj.spot_price_usd = float(comm_data["Bitcoin"]["price"])
+            btc_obj.change_24h_pct = float(comm_data["Bitcoin"].get("pct", btc_obj.change_24h_pct))
 
         # 4. Top Gainers & Losers from all assets
         ranking = [
@@ -914,10 +971,10 @@ class FundamentalAIService:
             formatted_social_text=formatted_social,
         )
 
-        # Cache to Redis (TTL 5 minutes = 300s to match live market refresh cycle)
+        # Cache to Redis (TTL 2 minutes = 120s so overview stays fresh)
         if r_client:
             try:
-                await r_client.set(redis_key, resp.model_dump_json(), ex=300)
+                await r_client.set(redis_key, resp.model_dump_json(), ex=120)
             except Exception as e:
                 logger.debug(f"Failed to cache global macro overview: {e}")
 

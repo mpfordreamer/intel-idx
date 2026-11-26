@@ -19,7 +19,7 @@
         {$t("articles.badge")}
       </div>
       <h2
-        class="text-3xl md:text-5xl font-extrabold tracking-tight text-white mb-4 font-outfit"
+        class="section-title-landing mb-4"
       >
         {$t("articles.title")}
         <span class="text-emerald-400">{$t("articles.brand_title")}</span>

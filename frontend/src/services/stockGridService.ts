@@ -296,7 +296,8 @@ export const stockGridService = {
           return cached;
         }
 
-        const fresh = await apiFetch<any>(`/api/v1/macro/charts/${sym}?timeframe=${tf}`);
+        const fetchSym = (sym === 'USD/IDR' || sym === 'USDIDR') ? 'USDIDR' : encodeURIComponent(sym);
+        const fresh = await apiFetch<any>(`/api/v1/macro/charts/${fetchSym}?timeframe=${tf}`);
         if (fresh?.points?.length > 0) {
           saveAssetTimeframeChart(asset, tf, fresh);
           return fresh;
@@ -326,6 +327,14 @@ export const stockGridService = {
    */
   async getAIRecommendedStocks(): Promise<any> {
     return apiFetch<any>("/api/v1/macro/stocks/ai-recommended");
+  },
+
+  /**
+   * Get Top-Down Fundamental & Macro Analysis for Indonesia (IHSG)
+   * 3 Tiers: Macro 7 Variables -> Sectoral Condition -> Stock Picks
+   */
+  async getTopDownAnalysis(forceRefresh: boolean = false): Promise<any> {
+    return apiFetch<any>(`/api/v1/idx/top-down-analysis${forceRefresh ? "?force_refresh=true" : ""}`);
   },
 };
 
