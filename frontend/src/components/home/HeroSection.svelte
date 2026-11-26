@@ -1,41 +1,30 @@
 <script lang="ts">
   import { t } from "../../lib/i18n";
-  import { Sparkle, Users } from "phosphor-svelte";
+  import { Users } from "phosphor-svelte";
 </script>
 
 <section
   class="relative w-full isolate pt-10 md:pt-14 pb-16 px-4 md:px-8 text-center overflow-hidden"
 >
-  <!-- Atmospheric Hero Backdrop Layer (Desktop Only: Single Crisp Image, Zero Ghosting) -->
   <div
     class="pointer-events-none absolute inset-0 z-0 overflow-hidden select-none hidden md:block"
   >
     <img
       src="/assets/landingpage-hero.webp"
       alt="Index Intelligence Platform Preview"
+      width="1280"
+      height="720"
+      fetchpriority="high"
       class="w-full h-full object-cover object-right"
       loading="eager"
       decoding="async"
     />
-    <!-- Transparent Top, Subtle Bottom Blend into Canvas (#090D16) -->
     <div
-      class="absolute inset-0 bg-gradient-to-b from-transparent via-[#090D16]/20 to-[#090D16]"
-    ></div>
-    <!-- Ambient Red-Amber Glow Halo behind Headline -->
-    <div
-      class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[540px] h-[340px] bg-gradient-to-r from-[#E1242E]/20 via-purple-600/15 to-amber-500/20 rounded-full blur-3xl animate-pulse-slow pointer-events-none"
+      class="absolute inset-0 bg-gradient-to-b from-transparent via-[#090D16]/25 to-[#090D16]"
     ></div>
   </div>
 
   <div class="max-w-5xl mx-auto relative z-10">
-    <!-- Patriot Ribbon -->
-    <div
-      class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-[#E1242E]/40 bg-[#E1242E]/10 text-xs md:text-sm font-semibold text-white mb-5 backdrop-blur-sm animate-fly-in-up delay-100"
-    >
-      <Sparkle size={16} class="text-[#E1242E] animate-pulse" />
-      <span>{$t("hero.badge")}</span>
-    </div>
-
     <!-- Main Title -->
     <h1
       class="font-outfit font-extrabold text-3xl sm:text-4xl md:text-5xl lg:text-6xl text-white tracking-tight leading-[1.15] mb-5 sm:mb-6 animate-fly-in-up delay-200"
@@ -74,6 +63,9 @@
       <img
         src="/assets/landingpage-hero.webp"
         alt="Index Intelligence Platform Preview"
+        width="1280"
+        height="720"
+        fetchpriority="high"
         class="w-full h-auto object-cover object-top"
         loading="eager"
         decoding="async"

@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 import httpx
 
+from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 from app.utils.redis import get_redis_client
 
@@ -47,28 +48,28 @@ class CongressService:
         # 2. Query CongressInvests API
         url = f"{CONGRESS_BASE_URL}/trades/{clean_ticker}"
         try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                headers = {
-                    "Accept": "application/json",
-                    "User-Agent": "IDX-Intel-AI/2.0",
-                }
-                resp = await client.get(url, headers=headers)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    # Cache in Redis for 1 hour
-                    if redis:
-                        try:
-                            await redis.setex(cache_key, 3600, json.dumps(data))
-                        except Exception as se:
-                            logger.debug(f"Redis cache write error for {cache_key}: {se}")
-                    return data
-                elif resp.status_code == 404:
-                    res = {"ticker": clean_ticker, "total": 0, "trades": [], "message": "No recent congressional trades recorded."}
-                    if redis:
-                        await redis.setex(cache_key, 3600, json.dumps(res))
-                    return res
-                else:
-                    logger.warning(f"CongressInvests API returned status {resp.status_code} for {clean_ticker}")
+            client = get_http_client()
+            headers = {
+                "Accept": "application/json",
+                "User-Agent": "IDX-Intel-AI/2.0",
+            }
+            resp = await client.get(url, headers=headers, timeout=8.0)
+            if resp.status_code == 200:
+                data = resp.json()
+                # Cache in Redis for 1 hour
+                if redis:
+                    try:
+                        await redis.setex(cache_key, 3600, json.dumps(data))
+                    except Exception as se:
+                        logger.debug(f"Redis cache write error for {cache_key}: {se}")
+                return data
+            elif resp.status_code == 404:
+                res = {"ticker": clean_ticker, "total": 0, "trades": [], "message": "No recent congressional trades recorded."}
+                if redis:
+                    await redis.setex(cache_key, 3600, json.dumps(res))
+                return res
+            else:
+                logger.warning(f"CongressInvests API returned status {resp.status_code} for {clean_ticker}")
         except Exception as e:
             logger.warning(f"Failed to fetch Congress trades for {clean_ticker}: {e}")
 
@@ -92,17 +93,17 @@ class CongressService:
 
         url = f"{CONGRESS_BASE_URL}/trades/recent"
         try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                headers = {
-                    "Accept": "application/json",
-                    "User-Agent": "IDX-Intel-AI/2.0",
-                }
-                resp = await client.get(url, headers=headers)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    if redis:
-                        await redis.setex(cache_key, 1800, json.dumps(data))
-                    return data
+            client = get_http_client()
+            headers = {
+                "Accept": "application/json",
+                "User-Agent": "IDX-Intel-AI/2.0",
+            }
+            resp = await client.get(url, headers=headers, timeout=8.0)
+            if resp.status_code == 200:
+                data = resp.json()
+                if redis:
+                    await redis.setex(cache_key, 1800, json.dumps(data))
+                return data
         except Exception as e:
             logger.warning(f"Failed to fetch recent Congress trades: {e}")
 

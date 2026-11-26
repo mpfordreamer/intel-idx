@@ -39,9 +39,7 @@ macro_service = MacroService()
 council_service = TradingCouncilService()
 
 
-# =====================================================================
 # 1. 🌐 GLOBAL MACRO DASHBOARD OVERVIEW
-# =====================================================================
 
 @router.get(
     "/overview",
@@ -113,7 +111,7 @@ async def get_commodities_charts(
 
 
 @router.get(
-    "/charts/{ticker}",
+    "/charts/{ticker:path}",
     summary="Get multi-timeframe chart points (1D, 1W, 1M, YTD, 1Y, 3Y, 5Y) from open-source feeds",
     status_code=status.HTTP_200_OK,
 )
@@ -172,7 +170,7 @@ async def browse_multi_asset_stocks(
 
 @router.get(
     "/stocks/ai-recommended",
-    summary="[AI Rekomendasi Saham IDX] Kurasi saham IDX AI 3-pilar (Makro + IHSG + Komoditas) via HermesService",
+    summary="Get AI-curated 3-pillar IDX stock recommendations",
     status_code=status.HTTP_200_OK,
 )
 async def get_ai_recommended_idx_stocks(
@@ -202,9 +200,7 @@ async def get_ai_recommended_idx_stocks(
         )
 
 
-# =====================================================================
 # 2. 🌐 12 KOMODITAS FISIK GLOBAL & PROKSI ETF ACUAN
-# =====================================================================
 
 @router.get(
     "/commodities",
@@ -238,9 +234,7 @@ async def get_commodity_detail(commodity_key: str):
     return detail
 
 
-# =====================================================================
 # 3. 📰 BERITA MAKRO GLOBAL REAL-TIME
-# =====================================================================
 
 @router.get(
     "/news",
@@ -255,9 +249,7 @@ async def get_macro_news():
     return await macro_service.get_news()
 
 
-# =====================================================================
 # 4. 📢 TERNAK SAHAM NEWS BROADCASTING & FUNDAMENTAL SYNC
-# =====================================================================
 
 @router.post(
     "/fundamentals/sync",
@@ -357,9 +349,7 @@ async def broadcast_macro_report(
         }
 
 
-# =====================================================================
 # 5. 🏛️ BACKWARDS COMPATIBILITY (Hidden from Swagger /docs)
-# =====================================================================
 
 @router.get("/fundamental/overview", include_in_schema=False)
 async def get_macro_fundamental_overview_legacy(session: str = Query(default="Morning Commodity Briefing")):
@@ -419,14 +409,12 @@ async def sync_monthly_fundamentals_endpoint(force: bool = Query(default=False))
         )
 
 
-# =====================================================================
 # 6. 🏛️ 15 AI SPECIALIST TRADING COUNCIL & INSTITUTIONAL CALENDAR
-# =====================================================================
 
 @router.get(
     "/calendar",
     response_model=EconomicCalendarResponse,
-    summary="[Kalender Ekonomi] Jadwal rilis berita ekonomi 2+ tahun (Past, Today, Upcoming)",
+    summary="Get 2-year global economic release calendar",
     status_code=status.HTTP_200_OK,
 )
 async def get_macro_economic_calendar(
@@ -467,7 +455,7 @@ async def get_macro_economic_calendar(
 @router.post(
     "/calendar/sync",
     response_model=CalendarSyncResponse,
-    summary="[Sinkronisasi Kalender] Trigger pembaruan dinamis kalender ekonomi dari berita rilis TradingView",
+    summary="Sync dynamic economic calendar from TradingView",
     status_code=status.HTTP_200_OK,
 )
 async def sync_macro_economic_calendar(
@@ -489,7 +477,7 @@ async def sync_macro_economic_calendar(
 @router.get(
     "/council/arguments",
     response_model=CouncilArgumentsResponse,
-    summary="[Meja 15 Spesialis] Argumen independen 15 meja dewan AI dan bar konsensus suara",
+    summary="Get 15 specialist global macro council viewpoints",
     status_code=status.HTTP_200_OK,
 )
 async def get_macro_council_arguments(
@@ -512,7 +500,7 @@ async def get_macro_council_arguments(
 @router.post(
     "/council/what-if",
     response_model=WhatIfMatrixResponse,
-    summary="[Matriks What-If] Simulasi skenario 3-tier rilis berita (Hot Surprise, In-Line, Cool Miss)",
+    summary="Simulate 3-tier macro release What-If scenarios",
     status_code=status.HTTP_200_OK,
 )
 async def generate_macro_what_if_matrix(request: WhatIfMatrixRequest):
@@ -534,7 +522,7 @@ async def generate_macro_what_if_matrix(request: WhatIfMatrixRequest):
 @router.post(
     "/council/debate",
     response_model=CouncilDebateResponse,
-    summary="[Debat Hermes :8642] Putusan resmi Grand Master Vance dan sintesis 15 meja via AI Hermes",
+    summary="Execute global macro 15-desk consensus debate",
     status_code=status.HTTP_200_OK,
 )
 async def conduct_macro_council_debate(request: CouncilDebateRequest):
@@ -557,7 +545,7 @@ async def conduct_macro_council_debate(request: CouncilDebateRequest):
 @router.post(
     "/council/vault/analyze",
     response_model=SingleNewsVaultResponse,
-    summary="[Vault Parsial] Analisis terisolasi untuk satu berita dalam klaster berita simultan",
+    summary="Analyze single news item impact within cluster",
     status_code=status.HTTP_200_OK,
 )
 async def analyze_macro_vault_single(request: SingleNewsVaultRequest):
@@ -576,7 +564,7 @@ async def analyze_macro_vault_single(request: SingleNewsVaultRequest):
 @router.post(
     "/council/cascade",
     response_model=CascadeDebateResponse,
-    summary="[Arbitrase Multi-News] Penyelesaian konflik saat banyak berita rilis bersamaan via Hermes",
+    summary="Resolve conflicting simultaneous macro news releases",
     status_code=status.HTTP_200_OK,
 )
 async def arbitrate_macro_cascade(request: CascadeDebateRequest):
@@ -593,14 +581,12 @@ async def arbitrate_macro_cascade(request: CascadeDebateRequest):
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 
-# =====================================================================
 # 7. 🌐 COMPREHENSIVE MACRO STANCE & REGIME INTELLIGENCE
-# =====================================================================
 
 @router.post(
     "/analyze",
     response_model=MacroAnalyzeResponse,
-    summary="[Sintesis Makro Terpadu] Analisis komprehensif makro global (Yields, DXY, Komoditas) via Hermes AI",
+    summary="Get integrated global macro intelligence synthesis",
     status_code=status.HTTP_200_OK,
 )
 async def analyze_macro_stance(request: MacroAnalyzeRequest):
@@ -623,7 +609,7 @@ async def analyze_macro_stance(request: MacroAnalyzeRequest):
 @router.get(
     "/regime",
     response_model=MacroRegimeResponse,
-    summary="[Rezim Makro 4-Kuadran] Model All-Weather ekonomi global dan matriks alokasi aset institusional",
+    summary="Get 4-quadrant All-Weather global macro regime",
     status_code=status.HTTP_200_OK,
 )
 async def get_macro_regime():
@@ -643,13 +629,11 @@ async def get_macro_regime():
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
 
-# =====================================================================
 # 8. 🌐 GLOBAL MARKET DUAL TICKER STRIP (SESI BURSA & MATA UANG WITA)
-# =====================================================================
 
 @router.get(
     "/ticker/strip",
-    summary="[Dual Ticker Strip] Real-time market sessions & currency quotes in WITA",
+    summary="Get dual market session and FX ticker strip",
     status_code=status.HTTP_200_OK,
 )
 async def get_macro_ticker_strip():
@@ -667,10 +651,18 @@ async def get_macro_ticker_strip():
 
 @router.get(
     "/ticker/sessions",
-    summary="[Sesi Bursa Global] Status buka/tutup 6 bursa utama dunia dalam zona WITA",
+    summary="Get global exchange open/close status in WITA",
     status_code=status.HTTP_200_OK,
 )
 async def get_macro_ticker_sessions():
+    """Return live open, closed, or pre-market session statuses for major global stock exchanges in WITA.
+
+    Data Source & Caching:
+    - Computes deterministic exchange trading windows mapped to WITA (UTC+8).
+
+    Notes:
+    - Used by the global market header ticker to show active market sessions in real time.
+    """
     try:
         return {
             "success": True,
@@ -684,10 +676,18 @@ async def get_macro_ticker_sessions():
 
 @router.get(
     "/ticker/currencies",
-    summary="[Kurs Mata Uang & Acuan] Harga riil kurs USD dan aset acuan dunia (5m refresh)",
+    summary="Get live global currency and benchmark asset quotes",
     status_code=status.HTTP_200_OK,
 )
 async def get_macro_ticker_currencies():
+    """Fetch live global currency pairs and benchmark asset quotes synced from real-time market scrapers.
+
+    Data Source & Caching:
+    - Reads latest validated quote records from PostgreSQL and upstream market scrapers without synthetic fallback.
+
+    Notes:
+    - Returns all currency and benchmark quotes formatted with WITA (UTC+8) timestamps.
+    """
     try:
         return {
             "success": True,

@@ -9,14 +9,12 @@ from app.utils.logger import get_logger
 
 logger = get_logger("routers.btc")
 
-router = APIRouter(prefix="/api/v1/btc", tags=["Bitcoin Intelligence"])
+router = APIRouter(prefix="/api/v1/btc", tags=["Bitcoin & Crypto Intelligence"])
 fundamental_service = FundamentalAIService()
 crypto_service = CryptoIntelligenceService()
 
 
-# =====================================================================
 # 1. 🟠 BITCOIN ALL-IN-ONE & NEWS
-# =====================================================================
 
 @router.get(
     "",
@@ -112,9 +110,7 @@ async def broadcast_bitcoin_report(
     return await b_svc.broadcast_multichannel(category="btc", channels=channels, target_overrides=overrides)
 
 
-# =====================================================================
 # 3. 🏛️ BACKWARDS COMPATIBILITY (Hidden from Swagger /docs)
-# =====================================================================
 
 @router.get("/fundamental", include_in_schema=False)
 async def get_bitcoin_fundamental():

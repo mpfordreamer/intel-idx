@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t, language } from '../../lib/i18n';
   import type { StockCardItem } from '../../models/stockGrid.types';
-  import { TrendUp, TrendDown, ShieldCheck, Scales, Sparkle, ChartLineUp, Coin } from 'phosphor-svelte';
+  import { TrendUp, TrendDown, Scales, ChartLineUp, Coin } from 'phosphor-svelte';
 
   export let stock: StockCardItem;
   export let isSelected: boolean = false;
@@ -49,13 +49,6 @@
     }
   })();
 
-  // 52-Week Range position percentage
-  $: range52wPct = (() => {
-    if (!stock.low_52w || !stock.high_52w || stock.high_52w <= stock.low_52w) return null;
-    const pct = ((stock.price - stock.low_52w) / (stock.high_52w - stock.low_52w)) * 100;
-    return Math.min(100, Math.max(0, pct));
-  })();
-
   $: currPrefix = stock.currency === "IDR" ? "Rp " : "$ ";
 
   // Trading style badge config with indicator tooltip
@@ -65,19 +58,25 @@
         return {
           label: "DAILY TRADE",
           cls: "bg-rose-500/15 text-rose-400 border-rose-500/30",
-          tooltip: "Day Trade (Intraday / <1 minggu): RelVol >= 1.2x, lonjakan harga harian > +1%, di atas EMA20, RSI 45-78, likuiditas > Rp5M.",
+          tooltip: $language === "en"
+            ? "Day Trade (Intraday / <1 week): RelVol >= 1.2x, daily move > +1%, above EMA20, RSI 45-78, liquidity > Rp5B."
+            : "Day Trade (Intraday / <1 minggu): RelVol >= 1.2x, lonjakan harga harian > +1%, di atas EMA20, RSI 45-78, likuiditas > Rp5M.",
         };
       case "SWING_TRADE":
         return {
           label: "SWING TRADE",
           cls: "bg-sky-500/15 text-sky-400 border-sky-500/30",
-          tooltip: "Swing Trade (1 minggu - 3 bulan): Harga > EMA20/EMA50/EMA200, EMA20 > EMA50, RSI 45-72, plus penyelarasan rotasi sektor & rezim makro.",
+          tooltip: $language === "en"
+            ? "Swing Trade (1 week - 3 months): Price > EMA20/EMA50/EMA200, EMA20 > EMA50, RSI 45-72, plus sector rotation & macro alignment."
+            : "Swing Trade (1 minggu - 3 bulan): Harga > EMA20/EMA50/EMA200, EMA20 > EMA50, RSI 45-72, plus penyelarasan rotasi sektor & rezim makro.",
         };
       case "INVESTING":
         return {
           label: "INVESTING",
           cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
-          tooltip: "Investing (>3 bulan - tahunan): PER < 22x, PBV < 3.5x, ROE >= 12%, DER sehat, margin stabil, plus tailwind sektor & makro.",
+          tooltip: $language === "en"
+            ? "Investing (>3 months - multi-year): PER < 22x, PBV < 3.5x, ROE >= 12%, healthy DER, stable margins, plus sector & macro tailwinds."
+            : "Investing (>3 bulan - tahunan): PER < 22x, PBV < 3.5x, ROE >= 12%, DER sehat, margin stabil, plus tailwind sektor & makro.",
         };
       default:
         return null;
@@ -121,20 +120,20 @@
   ];
 </script>
 
-<div
-  role="button"
-  tabindex="0"
-  on:click={() => onOpenDetails(stock)}
-  on:keydown={(e) => (e.key === 'Enter' || e.key === ' ') && onOpenDetails(stock)}
-  class="bg-[#0A0E17] hover:bg-[#0E1422] rounded-2xl p-4 md:p-5 flex flex-col justify-between transition-all duration-200 group relative shadow-md cursor-pointer {isSelected ? 'ring-1 ring-[#E1242E] bg-[#0E1422]' : ''}"
+<article
+  class="bg-[#0A0E17] hover:bg-[#0E1422] rounded-2xl p-4 md:p-5 flex flex-col justify-between transition-all duration-200 group relative shadow-md {isSelected ? 'ring-1 ring-[#E1242E] bg-[#0E1422]' : ''}"
 >
   <!-- Top Header: Ticker, Badges & 24h Change -->
   <div>
     <div class="flex items-start justify-between gap-2 mb-2">
       <div class="flex items-center gap-2 flex-wrap">
-        <span class="font-outfit font-extrabold text-lg text-white tracking-tight group-hover:text-[#E1242E] transition-colors">
+        <button
+          type="button"
+          on:click={() => onOpenDetails(stock)}
+          class="font-outfit font-extrabold text-lg text-white tracking-tight group-hover:text-[#E1242E] hover:underline transition-colors text-left cursor-pointer"
+        >
           {stock.ticker}
-        </span>
+        </button>
         <span
           class={`text-[10px] font-bold px-2 py-0.5 rounded border uppercase tracking-wider ${marketBadge}`}
         >
@@ -218,62 +217,6 @@
         })}
       </div>
     </div>
-
-    <!-- 52-Week Range Progress Bar -->
-    {#if range52wPct !== null && stock.low_52w && stock.high_52w}
-      <div class="mb-3 bg-slate-950/60 p-2 rounded-lg">
-        <div class="flex justify-between items-center text-[10px] text-slate-400 font-mono mb-1">
-          <span>{currPrefix}{stock.low_52w.toLocaleString()}</span>
-          <span class="text-[9px] text-slate-500 uppercase font-sans tracking-wide">
-            {$t("stocks.card.range52w")}
-          </span>
-          <span>{currPrefix}{stock.high_52w.toLocaleString()}</span>
-        </div>
-        <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden relative">
-          <div
-            class="bg-gradient-to-r from-teal-500 via-blue-500 to-[#E1242E] h-full rounded-full transition-all duration-500"
-            style={`width: ${range52wPct}%;`}
-          ></div>
-        </div>
-      </div>
-    {/if}
-
-    <!-- Fundamental & Institutional Metrics Grid (6 Key Metrics, Database-Driven) -->
-    {#if stock.custom_metrics && stock.custom_metrics.length > 0}
-      <div class="grid grid-cols-3 gap-1.5 text-xs mb-3">
-        {#each stock.custom_metrics as metric}
-          <div class="bg-slate-900/60 p-1.5 rounded-lg text-center">
-            <div class="text-[9px] text-slate-500 uppercase font-medium truncate" title={metric.label}>
-              {metric.label}
-            </div>
-            <div class="font-mono font-semibold text-slate-200 text-[11px] mt-0.5 truncate" title={metric.value}>
-              {metric.value}
-            </div>
-          </div>
-        {/each}
-      </div>
-    {:else}
-      <div class="grid grid-cols-3 gap-1.5 text-xs mb-3">
-        {#each fallbackMetrics as metric}
-          <div class="bg-slate-900/60 p-1.5 rounded-lg text-center">
-            <div class="text-[9px] text-slate-500 uppercase font-medium truncate" title={metric.label}>
-              {metric.label}
-            </div>
-            <div class={`font-mono font-semibold text-[11px] mt-0.5 truncate ${metric.color}`}>
-              {metric.value}
-            </div>
-          </div>
-        {/each}
-      </div>
-    {/if}
-
-    <!-- Economic Moat -->
-    {#if stock.moat}
-      <div class="flex items-center gap-1.5 text-[11px] text-slate-400 mb-3">
-        <ShieldCheck size={14} class="text-emerald-400 shrink-0" />
-        <span class="truncate">{stock.moat.replace(/_/g, " ")}</span>
-      </div>
-    {/if}
   </div>
 
   <!-- Footer: Rule 4 Recommendation & Modal CTA -->
@@ -282,7 +225,6 @@
       <div
         class={`text-xs font-bold px-2.5 py-1.5 rounded-lg border flex items-center justify-center gap-1.5 ${recBadgeClass}`}
       >
-        <Sparkle size={13} class="shrink-0" />
         <span class="truncate">🎯 {$language === 'en' ? 'Recommendation:' : 'Rekomendasi :'} {cleanRec}</span>
       </div>
     </div>
@@ -290,10 +232,11 @@
     <button
       type="button"
       on:click|stopPropagation={() => onOpenDetails(stock)}
-      class="w-full py-2 px-3 rounded-xl bg-slate-800/90 hover:bg-[#E1242E] text-slate-200 hover:text-white text-xs font-semibold transition-all text-center cursor-pointer"
+      class="w-full py-2 px-3 rounded-xl bg-slate-800/90 hover:bg-[#E1242E] text-slate-200 hover:text-white text-xs font-semibold transition-all text-center cursor-pointer shadow-sm flex items-center justify-center gap-1.5 group"
     >
-      {$t("stocks.card.details")}
+      <ChartLineUp size={13} class="text-[#E1242E] group-hover:text-white transition-colors" />
+      <span>{$t("stocks.card.details")}</span>
     </button>
   </div>
-</div>
+</article>
 

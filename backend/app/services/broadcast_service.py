@@ -5,6 +5,7 @@ Follows Controller-Service architecture with zero business logic in routers.
 """
 
 from datetime import datetime, timezone
+import asyncio
 import json
 import re
 import uuid
@@ -38,9 +39,7 @@ class BroadcastService:
     def __init__(self):
         self.waha_client = WAHAClient()
 
-    # =========================================================================
     # 0. DYNAMIC MULTICHANNEL ROUTING REGISTRY PERSISTENCE & RESOLUTION
-    # =========================================================================
 
     @staticmethod
     def _normalize_targets(val: Any) -> List[str]:
@@ -147,6 +146,11 @@ class BroadcastService:
                 "telegram": [getattr(settings, "TELEGRAM_CHAT_ID_MACRO", None)] if getattr(settings, "TELEGRAM_CHAT_ID_MACRO", None) else [],
                 "discord": [getattr(settings, "DISCORD_WEBHOOK_URL_MACRO", None)] if getattr(settings, "DISCORD_WEBHOOK_URL_MACRO", None) else [],
             },
+            "mindset": {
+                "whatsapp": [getattr(settings, "BROADCAST_CHAT_ID_MINDSET", None)] if getattr(settings, "BROADCAST_CHAT_ID_MINDSET", None) else [],
+                "telegram": [],
+                "discord": [],
+            },
         }
         self._CHANNELS_CONFIG_CACHE = default_config
         return default_config
@@ -221,6 +225,8 @@ class BroadcastService:
             "commodities": "commodity",
             "macro_commodity": "commodity",
             "gold": "xau",
+            "mindset_macro": "mindset",
+            "macro_summary": "mindset",
         }
         canonical_cat = alias_map.get(cat_lower, cat_lower)
 
@@ -240,6 +246,9 @@ class BroadcastService:
                 return [val] if val else []
             elif canonical_cat == "commodity":
                 val = getattr(settings, "BROADCAST_CHAT_ID_COMMODITY", None)
+                return [val] if val else []
+            elif canonical_cat == "mindset":
+                val = getattr(settings, "BROADCAST_CHAT_ID_MINDSET", None)
                 return [val] if val else []
             elif canonical_cat == "us":
                 val = getattr(settings, "BROADCAST_CHAT_ID_SP500", None)
@@ -338,6 +347,125 @@ class BroadcastService:
 
         return f"{clean_text.rstrip()}\n\n{footer}"
 
+    async def _generate_ai_mindset_broadcast(
+        self, mode: Literal["mindset", "mindset_macro"] = "mindset"
+    ) -> tuple[str, str, str, Dict[str, Any]]:
+        """
+        Generates authentic Indonesian investor mindset or Sunday weekly macro summary
+        from live IDX and US macro subagent outputs with zero hardcoded fallback copy.
+        """
+        from langchain_core.messages import HumanMessage, SystemMessage
+        from app.services.hermes_service import HermesService
+        from app.services.llm_factory import LLMFactory
+
+        hermes = HermesService()
+        idx_res, us_res = await asyncio.gather(
+            hermes.get_indonesian_macro_subagent(force_refresh=False),
+            hermes.get_us_macro_subagent(force_refresh=False),
+            return_exceptions=True,
+        )
+
+        idx_data = idx_res if isinstance(idx_res, dict) else {}
+        us_data = us_res if isinstance(us_res, dict) else {}
+
+        idx_stance = str(idx_data.get("stance_badge") or "UNKNOWN").upper()
+        us_stance = str(us_data.get("stance_badge") or "UNKNOWN").upper()
+
+        market_snapshot = {
+            "idx": {
+                "stance": idx_stance,
+                "composite_score": idx_data.get("composite_macro_score"),
+                "direction": idx_data.get("ihsg_direction"),
+                "index_summary": idx_data.get("market_index_summary"),
+                "summary": idx_data.get("summary_conclusion"),
+                "leading_sectors": idx_data.get("leading_sectors", []),
+                "risk_factors": idx_data.get("risk_factors", []),
+                "variables": [
+                    {
+                        "name": v.get("variable_name"),
+                        "value": v.get("raw_display"),
+                        "previous": v.get("previous_display"),
+                        "delta": v.get("delta_display"),
+                        "status": v.get("health_status"),
+                    }
+                    for v in (idx_data.get("evaluated_variables") or [])
+                    if isinstance(v, dict)
+                ],
+            },
+            "us": {
+                "stance": us_stance,
+                "composite_score": us_data.get("composite_macro_score"),
+                "direction": us_data.get("wall_street_direction"),
+                "index_summary": us_data.get("market_index_summary"),
+                "summary": us_data.get("summary_conclusion"),
+                "risk_factors": us_data.get("risk_factors", []),
+            },
+        }
+
+        if mode == "mindset_macro":
+            system_prompt = (
+                "Kamu adalah mentor investasi pasar modal Indonesia untuk grup komunitas investor ritel. "
+                "Tulis rangkuman makroekonomi mingguan dalam Bahasa Indonesia yang alami, hangat, jujur terhadap data, "
+                "dan mudah dipahami pemula.\n"
+                "Aturan mutlak format:\n"
+                "1. Baris pertama WAJIB judul tebal WhatsApp murni (*Judul Singkat*) tanpa kata 'Tema Hari Ini'. Gunakan satu tanda bintang (*tebal*) untuk penekanan, JANGAN gunakan dua bintang (**tebal**).\n"
+                "2. Sapa pembaca secara profesional menggunakan kata 'Halo Investor' (dilarang keras menggunakan sapaan 'Saudaraku' atau 'Saudara').\n"
+                "3. Jelaskan kondisi makroekonomi Indonesia dan global/AS apa adanya sesuai data pasar aktual.\n"
+                "4. Dilarang memakai tanda kurung (), dilarang menyebut angka persen alokasi portofolio, dan hindari jargon teknis AI.\n"
+                "5. Di bagian paling akhir pesan, sertakan tepat 1 kutipan tokoh investasi/ekonomi yang maknanya BERKAITAN LANGSUNG dengan kesimpulan atau situasi makro yang baru saja dibahas pada pesan ini, format: _\"Kutipan...\"_ - Nama Tokoh."
+            )
+            human_prompt = (
+                "Buat broadcast rangkuman makroekonomi mingguan beserta 1 kutipan di bagian bawah yang berkaitan langsung dengan kondisi makro pada ringkasan tersebut "
+                f"berdasarkan data aktual berikut:\n{json.dumps(market_snapshot, ensure_ascii=False)}"
+            )
+            header = "🌍 *[RANGKUMAN MAKROEKONOMI MINGGUAN | TERNAK SAHAM COMMUNITY]*"
+            title = "🌍 Rangkuman Makroekonomi Mingguan"
+            token_budget = 1800
+        else:
+            system_prompt = (
+                "Kamu adalah mentor psikologi investasi dan strategi pasar untuk komunitas umum Ternak Saham Community. "
+                "Tulis pesan mindset investor dalam Bahasa Indonesia yang natural, membumi, dan relevan dengan situasi pasar saat ini "
+                "(apakah sedang BULLISH, SIDEWAYS, atau BEARISH).\n"
+                "Aturan mutlak format:\n"
+                "1. Baris pertama WAJIB judul tebal WhatsApp murni (*Judul Singkat*) tanpa kata 'Tema Hari Ini'. Gunakan satu tanda bintang (*tebal*), JANGAN gunakan dua bintang (**tebal**).\n"
+                "2. Sapa pembaca menggunakan kata 'Halo Investor' saja (dilarang keras menggunakan kata 'Saudaraku' atau 'Saudara').\n"
+                "3. Kaitkan refleksi mindset dengan kondisi pasar aktual secara jujur tanpa melebih-lebihkan.\n"
+                "4. Dilarang memakai tanda kurung (), dilarang menyebut angka persen alokasi portofolio, dan dilarang memakai kata klise pemasaran AI."
+            )
+            human_prompt = (
+                "Tulis pesan mindset investor hari ini untuk grup komunitas sesuai kondisi pasar aktual berikut:\n"
+                f"{json.dumps(market_snapshot, ensure_ascii=False)}"
+            )
+            header = "💡 *[MINDSET INVESTOR | TERNAK SAHAM COMMUNITY]*"
+            title = "💡 Mindset Investor Ternak Saham Community"
+            token_budget = 1400
+
+        ai_body = await LLMFactory.invoke_resilient(
+            messages=[
+                SystemMessage(content=system_prompt),
+                HumanMessage(content=human_prompt),
+            ],
+            temperature=0.55,
+            max_tokens=token_budget,
+        )
+        cleaned_body = (ai_body or "").strip()
+        if not cleaned_body:
+            raise RuntimeError("AI returned empty mindset broadcast content.")
+
+        cleaned_body = re.sub(r"\*\*([^\*\n]+)\*\*", r"*\1*", cleaned_body)
+        cleaned_body = re.sub(r"\bSaudaraku\s+([Ii]nvestor)\b", r"\1", cleaned_body)
+        cleaned_body = re.sub(r"\bSaudaraku\b,?\s*", "Investor, ", cleaned_body)
+        cleaned_body = cleaned_body.replace("—", "-")
+
+        text = f"{header}\n\n{cleaned_body}"
+        metrics = {
+            "mode": mode,
+            "idx_stance": idx_stance,
+            "us_stance": us_stance,
+            "idx_score": idx_data.get("composite_macro_score"),
+        }
+        return idx_stance, title, text, metrics
+
     async def generate_category_content(self, category: str) -> tuple[str, str, str, Dict[str, Any]]:
         """
         Generates live intelligence content for the selected domain category.
@@ -345,7 +473,13 @@ class BroadcastService:
         """
         cat_lower = category.lower().strip()
 
-        if cat_lower == "btc":
+        if cat_lower == "mindset":
+            return await self._generate_ai_mindset_broadcast(mode="mindset")
+
+        elif cat_lower in ("mindset_macro", "macro_summary"):
+            return await self._generate_ai_mindset_broadcast(mode="mindset_macro")
+
+        elif cat_lower == "btc":
             from app.services.crypto_service import CryptoIntelligenceService
             btc_svc = CryptoIntelligenceService()
             data = await btc_svc.get_bitcoin_intelligence()
@@ -391,7 +525,7 @@ class BroadcastService:
         elif cat_lower in ("commodity", "commodities", "macro_commodity"):
             from app.services.sector_service import SectorIntelligenceService
             sec_svc = SectorIntelligenceService()
-            live_comm_body = await sec_svc.get_live_commodities_movement_id()
+            live_comm_body = await sec_svc.get_live_commodities_movement_id(force_refresh=True)
             recs_resp = sec_svc.get_latest_recommendations(category="commodity")
             text = sec_svc.format_ternak_news_wa_message(
                 recs=recs_resp.recommendations,
@@ -406,7 +540,7 @@ class BroadcastService:
         elif cat_lower == "macro":
             from app.services.sector_service import SectorIntelligenceService
             sec_svc = SectorIntelligenceService()
-            live_comm_body = await sec_svc.get_live_commodities_movement_id()
+            live_comm_body = await sec_svc.get_live_commodities_movement_id(force_refresh=True)
             recs_resp = sec_svc.get_latest_recommendations(category="commodity")
             text = sec_svc.format_ternak_news_wa_message(
                 recs=recs_resp.recommendations,
@@ -440,9 +574,7 @@ class BroadcastService:
             metrics = {"sectors_count": len(recs)}
             return rec, title, text, metrics
 
-    # =========================================================================
     # 1. WHATSAPP DISPATCH (WAHA) — VECTORIZED MULTI-TARGET
-    # =========================================================================
 
     async def _send_single_whatsapp(self, dest: str, text: str, active_session: str) -> tuple[str, bool, str]:
         """Dispatches text to a single WhatsApp target via WAHA."""
@@ -515,9 +647,7 @@ class BroadcastService:
             detail=summary_detail,
         )
 
-    # =========================================================================
     # 2. TELEGRAM DISPATCH (TELEGRAM BOT API) — VECTORIZED MULTI-TARGET
-    # =========================================================================
 
     async def _send_single_telegram(self, client: httpx.AsyncClient, token: str, chat_id: str, text: str) -> tuple[str, bool, str]:
         """Dispatches message to a single Telegram chat or channel."""
@@ -564,12 +694,12 @@ class BroadcastService:
             logger.debug(msg)
             return BroadcastChannelResult(delivered=False, target=None, detail=msg)
 
-        import asyncio
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            results = await asyncio.gather(
-                *[self._send_single_telegram(client=client, token=token, chat_id=t, text=text) for t in dest_targets],
-                return_exceptions=True,
-            )
+        from app.utils.http_client import get_http_client
+        client = get_http_client()
+        results = await asyncio.gather(
+            *[self._send_single_telegram(client=client, token=token, chat_id=t, text=text) for t in dest_targets],
+            return_exceptions=True,
+        )
 
         delivered_targets: List[str] = []
         failed_targets: List[str] = []
@@ -599,9 +729,7 @@ class BroadcastService:
             detail=summary_detail,
         )
 
-    # =========================================================================
     # 3. DISCORD DISPATCH (WEBHOOKS) — VECTORIZED MULTI-TARGET
-    # =========================================================================
 
     async def _send_single_discord(self, client: httpx.AsyncClient, webhook_url: str, text: str) -> tuple[str, bool, str]:
         """Dispatches message chunks to a single Discord webhook."""
@@ -633,12 +761,12 @@ class BroadcastService:
             logger.debug(msg)
             return BroadcastChannelResult(delivered=False, target=None, detail=msg)
 
-        import asyncio
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            results = await asyncio.gather(
-                *[self._send_single_discord(client=client, webhook_url=t, text=text) for t in dest_targets],
-                return_exceptions=True,
-            )
+        from app.utils.http_client import get_http_client
+        client = get_http_client()
+        results = await asyncio.gather(
+            *[self._send_single_discord(client=client, webhook_url=t, text=text) for t in dest_targets],
+            return_exceptions=True,
+        )
 
         delivered_targets: List[str] = []
         failed_targets: List[str] = []
@@ -668,9 +796,7 @@ class BroadcastService:
             detail=summary_detail,
         )
 
-    # =========================================================================
     # 4. WEBSITE FEED DISPATCH (JSON SCHEMA FOR FRONTEND)
-    # =========================================================================
 
     async def publish_website(
         self,
@@ -785,9 +911,7 @@ class BroadcastService:
             items = [item for item in items if item.category == cat_clean]
         return items[:limit]
 
-    # =========================================================================
     # 5. UNIFIED MULTI-CHANNEL DISPATCH GATEWAY
-    # =========================================================================
 
     async def broadcast_multichannel(
         self,

@@ -23,6 +23,8 @@ services:
     image: redis:7-alpine
     container_name: idx_intel_redis
     restart: unless-stopped
+    command: redis-server --maxmemory 320mb --maxmemory-policy allkeys-lru --save ""
+    mem_limit: 512m
     ports:
       - "6380:6379"
     volumes:
@@ -57,9 +59,11 @@ services:
     image: idx_intel_backend:latest
     container_name: idx_intel_backend
     restart: unless-stopped
+    mem_limit: 1024m
     environment:
       ENVIRONMENT: production
       DEBUG: "False"
+      ENABLE_BACKGROUND_WORKER: "false"
       REDIS_URL: redis://redis:6379/0
       HERMES_GATEWAY_URL: ${HERMES_GATEWAY_URL:-http://host.docker.internal:8642}
       DEFAULT_ANALYSIS_ENGINE: ${DEFAULT_ANALYSIS_ENGINE:-hermes}
@@ -84,8 +88,49 @@ services:
         condition: service_healthy
     volumes:
       - ./backend:/app
-      - ./frontend:/frontend:ro
     stop_grace_period: 3s
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8002/api/v1/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  worker:
+    image: idx_intel_backend:latest
+    container_name: idx_intel_worker
+    restart: unless-stopped
+    mem_limit: 1024m
+    command: python -m app.worker
+    environment:
+      ENVIRONMENT: production
+      DEBUG: "False"
+      ENABLE_BACKGROUND_WORKER: "true"
+      REDIS_URL: redis://redis:6379/0
+      HERMES_GATEWAY_URL: ${HERMES_GATEWAY_URL:-http://host.docker.internal:8642}
+      DEFAULT_ANALYSIS_ENGINE: ${DEFAULT_ANALYSIS_ENGINE:-hermes}
+      WAHA_SESSION_ID: Ternak-Automation
+      WAHA_BASE_URL: ${WAHA_BASE_URL:-http://waha:3000}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      HERMES_BASE_URL: ${HERMES_BASE_URL:-http://host.docker.internal:8642/v1}
+      HERMES_CHAT_ENDPOINT: ${HERMES_CHAT_ENDPOINT:-http://host.docker.internal:8642/v1/chat/completions}
+      HERMES_API_KEY: ${HERMES_API_KEY:-hermes-secret-api-key-2026}
+      HERMES_MODEL: ${HERMES_MODEL:-hermes}
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - .dockerenv
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+    stop_grace_period: 5s
 
   qdrant:
     image: qdrant/qdrant:latest

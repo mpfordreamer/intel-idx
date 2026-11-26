@@ -48,4 +48,52 @@ pytest tests/ -v
 - **[Structured Entity Dossier RAG (PRD-RAG)](file:///c:/Users/dewam/Dokumen/Project%20AI%20and%20Website/Ternak-AI/Invest-Automation/docs/PRD-RAG.md)**: Spesifikasi memori profil emiten BEI & Redis microsecond cache.
 - **[Database Schema Documentation](file:///c:/Users/dewam/Dokumen/Project%20AI%20and%20Website/Ternak-AI/Invest-Automation/docs/table.md)**: Skema PostgreSQL relasional (`corporate_events`, `users`, `user_subscriptions`, `alert_logs`, `emiten_profiles`).
 
+## AI Router & Model Configuration (`default` / `bifrost` / `9router`)
+
+Sistem mendukung 3 mode routing AI yang dapat diganti oleh programmer untuk **`/gold-analysis` (XAU)** dan **`/ihsg` (IDX)** tanpa mengubah kode inti:
+
+1. **`default` (Aktif Saat Ini):** Memakai link & chain bawaan (`Hermes Gateway :8642` -> failover `LLMFactory` 3-tier Google AI Studio Gemini, Groq, dan Local Qwen).
+2. **`bifrost`:** Merutekan request ke Bifrost Gateway (`BIFROST_BASE_URL` / `OPENAI_BASE_URL`, `BIFROST_API_KEY`, dan `LLM_MODEL_NAME`) dengan failover aman ke chain `default` jika gateway tidak terjangkau.
+3. **`9router`:** Merutekan request ke 9Router Gateway (`NINE_ROUTER_BASE_URL`, `NINE_ROUTER_API_KEY`, `NINE_ROUTER_MODEL`) dengan failover aman ke chain `default`.
+
+### Cara Mengganti Router atau Model lewat `.env`
+Buka file `.env` pada root proyek, lalu ubah variabel berikut sesuai kebutuhan:
+
+```env
+# Pilih salah satu: default | bifrost | 9router
+AI_ROUTER_MODE=default
+XAU_AI_ROUTER_MODE=default
+IHSG_AI_ROUTER_MODE=default
+
+# Konfigurasi model & endpoint Bifrost
+BIFROST_BASE_URL=http://43.156.248.9:8080/v1
+BIFROST_API_KEY=<BIFROST_API_KEY_ANDA>
+LLM_MODEL_NAME=gemini/gemini-3.5-flash
+
+# Konfigurasi model & endpoint 9Router
+NINE_ROUTER_BASE_URL=http://127.0.0.1:20128/v1
+NINE_ROUTER_API_KEY=<NINE_ROUTER_API_KEY_ANDA>
+NINE_ROUTER_MODEL=gemini-2.5-flash
+
+# Konfigurasi model chain default (LLMFactory)
+GEMINI_MODEL=gemini-3.8-flash
+GROQ_MODEL=openai/gpt-oss-120b
+LOCAL_QWEN_MODEL=qwen2.5:7b
+```
+
+Setelah menyimpan `.env`, jalankan restart container backend agar konfigurasi baru aktif:
+
+```powershell
+docker compose restart backend worker
+```
+
+### Cara Override Per-Request lewat API Query Parameter
+Untuk menguji router tertentu tanpa mengubah `.env`, tambahkan parameter query `?router=` pada endpoint XAU (`/gold-analysis`) maupun IDX (`/ihsg`):
+- `GET /api/v1/xau/forensics?router=bifrost`
+- `GET /api/v1/xau/forensics?router=9router`
+- `GET /api/v1/xau/council/arguments?catalyst=CPI&router=bifrost`
+- `GET /api/v1/idx/stocks/BBCA/forensics?router=bifrost`
+- `GET /api/v1/idx/ihsg/top-down?router=bifrost`
+
+
 

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { t } from '../../lib/i18n';
+  import { t, language } from '../../lib/i18n';
   import type { StockCardItem } from '../../models/stockGrid.types';
   import StockCard from './StockCard.svelte';
-  import { WarningCircle, CircleNotch } from 'phosphor-svelte';
+  import { WarningCircle, CircleNotch, Buildings } from 'phosphor-svelte';
 
   export let stocks: StockCardItem[] = [];
   export let isLoading: boolean = false;
@@ -17,6 +17,7 @@
   export let onPageChange: (newPage: number) => void = () => {};
   void onPageChange;
   export let onOpenDetails: (stock: StockCardItem) => void = () => {};
+  export let onOpenTopDown: () => void = () => {};
 </script>
 
 <div class="w-full relative">
@@ -45,25 +46,36 @@
       <h3 class="text-lg font-bold text-slate-300 mb-1">
         {$t("stocks.empty")}
       </h3>
-      <p class="text-sm text-slate-500 max-w-md mx-auto">
-        Coba ganti filter pasar atau gunakan kata kunci pencarian lain.
+      <p class="text-sm text-slate-400 max-w-md mx-auto">
+        {$language === 'en' ? 'Try changing the market filter or use a different search keyword.' : 'Coba ganti filter pasar atau gunakan kata kunci pencarian lain.'}
       </p>
     </div>
   {:else if !stocks.some(s => s.market?.toLowerCase() === 'us')}
     <!-- AI Recommendation Header -->
-    <div class="flex items-center justify-between mb-4 px-1">
+    <div class="flex items-center justify-between mb-4 px-1 gap-2 flex-wrap">
       <div class="flex items-center gap-2">
-        <h2 class="text-sm font-bold text-white flex items-center gap-1.5">
-          <span class="text-[#E1242E]">✦</span>
-          Saham Pilihan Rekomendasi AI
-          <span class="ml-1 px-2 py-0.5 rounded-full bg-[#E1242E]/15 border border-[#E1242E]/30 text-[#E1242E] text-[10px] font-bold tracking-wider">
-            {stocks.length} terpilih
+        <h2 class="section-title-dashboard flex items-center gap-2">
+          <span class="text-[#E1242E]" aria-hidden="true">✦</span>
+          {$language === 'en' ? 'AI Recommended Stock Picks' : 'Saham Pilihan Rekomendasi AI'}
+          <span class="ml-1 px-2.5 py-0.5 rounded-full bg-[#E1242E]/15 border border-[#E1242E]/30 text-[#E1242E] text-[10px] font-bold tracking-wider">
+            {stocks.length} {$language === 'en' ? 'selected' : 'terpilih'}
           </span>
         </h2>
         {#if isLoading}
           <CircleNotch size={14} class="animate-spin text-[#E1242E]" />
         {/if}
       </div>
+
+      <!-- Top-Down Macro Analysis Trigger Button -->
+      <button
+        type="button"
+        on:click={onOpenTopDown}
+        class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-850 text-slate-200 border border-white/10 hover:border-white/20 transition-all flex items-center gap-1.5 shadow-sm active:scale-95 min-h-[44px] sm:min-h-[34px]"
+        title={$language === 'en' ? 'View 3-tier fundamental analysis (RI Macro, IDX Sectors & Issuers)' : 'Lihat analisis fundamental 3 tingkat (Makroekonomi RI, Sektor BEI & Emiten)'}
+      >
+        <Buildings size={14} class="text-blue-400" aria-hidden="true" />
+        <span>{$language === 'en' ? 'Top-Down Analysis' : 'Analisis Top-Down'}</span>
+      </button>
     </div>
 
     <!-- Grid Container with smooth opacity transition -->

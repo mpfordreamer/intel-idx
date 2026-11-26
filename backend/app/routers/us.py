@@ -6,6 +6,7 @@ from app.schemas.sector_schema import (
     SectorDetailResponse,
 )
 from app.schemas.fundamental_schema import USFundamentalResponse
+from app.schemas.top_down_schema import USMacroSubagentOutput
 from app.services.sector_service import SectorIntelligenceService
 from app.services.fundamental_service import FundamentalAIService
 from app.services.us_stock_service import USStockService
@@ -19,9 +20,36 @@ fundamental_service = FundamentalAIService()
 us_stock_service = USStockService()
 
 
-# =====================================================================
+# 0. 🇺🇸 US MACRO SUBAGENT & WALL STREET HEALTH ANALYSIS (S&P 500)
+
+@router.get(
+    "/macro-subagent",
+    response_model=USMacroSubagentOutput,
+    summary="Get US macroeconomic analysis and Wall Street outlook",
+    status_code=status.HTTP_200_OK,
+)
+async def get_us_macro_subagent(
+    force_refresh: bool = Query(default=False, description="Force live refresh bypassing cached US macro analysis"),
+):
+    """
+    Evaluate US macroeconomic indicators and generate an objective Wall Street stance.
+
+    **Data Source & Caching:** Trading Economics & Yahoo Finance persisted in Redis and `backend/cache/us/macro_subagent_latest.json`.
+    **Notes:** Pass `force_refresh=true` to recompute immediately.
+    """
+    from app.services.hermes_service import HermesService
+    hermes_svc = HermesService()
+    try:
+        return await hermes_svc.get_us_macro_subagent(force_refresh=force_refresh)
+    except Exception as e:
+        logger.error(f"Error executing USMacroSubagent: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to execute USMacroSubagent: {str(e)}",
+        )
+
+
 # 1. 🇺🇸 SEKTOR PASAR MODAL US & BENCHMARK ETFS (S&P 500, NASDAQ, SEMIS)
-# =====================================================================
 
 @router.get(
     "/sectors",
@@ -55,9 +83,7 @@ async def get_us_sector_detail(sector_key: str):
     return detail
 
 
-# =====================================================================
 # 2. 🏛️ SAHAM US, VALUASI ALL-IN-ONE & PENCARIAN S&P 500
-# =====================================================================
 
 @router.get(
     "/stocks/{ticker}",
@@ -152,9 +178,7 @@ async def suggest_us_stocks(
     }
 
 
-# =====================================================================
 # 3. 👑 KONGLOMERASI & STRUKTUR KEPEMILIKAN (Top 20 US Richest Persons)
-# =====================================================================
 
 @router.get(
     "/conglomerates",
@@ -295,9 +319,7 @@ async def get_us_news():
     return await us_stock_service.get_news()
 
 
-# =====================================================================
-# 4. ⚡ SCRAPER PIPELINE & ALERTING
-# =====================================================================
+# Scraper pipeline and alerting
 
 @router.post(
     "/scrapers/run",
@@ -359,9 +381,7 @@ async def broadcast_us_report(
         }
 
 
-# =====================================================================
 # 5. 🏛️ BACKWARDS COMPATIBILITY (Hidden from Swagger /docs)
-# =====================================================================
 
 @router.get(
     "/stocks/{ticker}/fundamental",
@@ -371,5 +391,13 @@ async def broadcast_us_report(
 )
 @router.get("/fundamental/{ticker}", include_in_schema=False)
 async def get_us_stock_fundamental(ticker: str):
+    """Retrieve official Yahoo Finance Wall Street fundamental valuation ratios for a US equity ticker.
+
+    Data Source & Caching:
+    - Aggregates profitability, multiples, solvency, and cash flow metrics via fundamental_service.
+
+    Notes:
+    - Normalizes ticker symbols by stripping `$` prefixes and converting to uppercase before lookup.
+    """
     clean_ticker = ticker.upper().replace("$", "").strip()
     return await fundamental_service.get_us_fundamental(clean_ticker)

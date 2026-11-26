@@ -17,6 +17,7 @@ from typing import Any, Dict, Optional
 import httpx
 
 from app.config import get_settings
+from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 from app.utils.redis import get_redis_client
 
@@ -102,25 +103,25 @@ class FinnhubService:
         }
 
         try:
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                url = f"{BASE_URL}{endpoint}"
-                resp = await client.get(url, headers=headers, params=clean_params)
+            client = get_http_client()
+            url = f"{BASE_URL}{endpoint}"
+            resp = await client.get(url, headers=headers, params=clean_params, timeout=15.0)
 
-                if resp.status_code == 429:
-                    logger.warning("Finnhub rate limit exceeded (HTTP 429). Falling back to cached/demo data.")
-                    return self._generate_fallback(endpoint, clean_params)
+            if resp.status_code == 429:
+                logger.warning("Finnhub rate limit exceeded (HTTP 429). Falling back to cached/demo data.")
+                return self._generate_fallback(endpoint, clean_params)
 
-                resp.raise_for_status()
-                data = resp.json()
+            resp.raise_for_status()
+            data = resp.json()
 
-                # Save to Redis Cache if successful
-                if redis and cache_ttl:
-                    try:
-                        await redis.setex(cache_key, cache_ttl, json.dumps(data))
-                    except Exception as se:
-                        logger.debug(f"Redis cache write error for {cache_key}: {se}")
+            # Save to Redis Cache if successful
+            if redis and cache_ttl:
+                try:
+                    await redis.setex(cache_key, cache_ttl, json.dumps(data))
+                except Exception as se:
+                    logger.debug(f"Redis cache write error for {cache_key}: {se}")
 
-                return data
+            return data
 
         except Exception as e:
             logger.warning(f"Finnhub API request failed ({endpoint}): {e}. Serving fallback.")

@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from app.scrapers.base_scraper import is_retail_broker_noise
+from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 from app.utils.redis import get_redis_client
 from app.utils.yahoo_rate_limiter import YahooRateLimiterAndCache
@@ -438,26 +439,26 @@ class MarketScraperService:
                     logger.debug(f"Redis get news failed: {e}")
 
         # Parallel Fetching for missing sections
-        async with httpx.AsyncClient(headers=BROWSER_HEADERS, timeout=6.0, follow_redirects=True) as client:
-            tasks = []
-            need_quotes = cached_quotes is None
-            need_news = cached_news is None
+        client = get_http_client()
+        tasks = []
+        need_quotes = cached_quotes is None
+        need_news = cached_news is None
 
-            if need_quotes:
-                tasks.extend([
-                    cls._fetch_yahoo_quote("^JKSE", client),
-                    cls._fetch_yahoo_quote("^GSPC", client),
-                    cls._fetch_yahoo_quote("^IXIC", client),
-                    cls._get_btc_telemetry(),
-                    cls._get_commodities_telemetry(),
-                ])
-            if need_news:
-                tasks.extend([
-                    cls._get_curated_ihsg_news(limit=5),
-                    cls._get_curated_global_news(limit=4),
-                ])
+        if need_quotes:
+            tasks.extend([
+                cls._fetch_yahoo_quote("^JKSE", client),
+                cls._fetch_yahoo_quote("^GSPC", client),
+                cls._fetch_yahoo_quote("^IXIC", client),
+                cls._get_btc_telemetry(),
+                cls._get_commodities_telemetry(),
+            ])
+        if need_news:
+            tasks.extend([
+                cls._get_curated_ihsg_news(limit=5),
+                cls._get_curated_global_news(limit=4),
+            ])
 
-            results = await asyncio.gather(*tasks, return_exceptions=True)
+        results = await asyncio.gather(*tasks, return_exceptions=True)
 
         res_idx = 0
         if need_quotes:

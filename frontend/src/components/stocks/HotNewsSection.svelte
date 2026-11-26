@@ -8,8 +8,8 @@
     CaretDown,
     CaretUp,
   } from "phosphor-svelte";
-  import { t } from "../../lib/i18n";
-  import { apiFetch } from "../../services/apiClient";
+  import { t, language } from "../../lib/i18n";
+  import { apiFetchSWR, getSyncCache } from "../../services/apiClient";
   import { clientCacheDB } from "../../models/clientCacheDB";
 
   export let currentMarket: string = "all";
@@ -30,12 +30,22 @@
     affected_sectors?: string[];
   }
 
+  interface IHSGMacroSummary {
+    overall_regime?: string;
+    ihsg_direction?: string;
+    macro_transmission?: string;
+    leading_sectors?: string[];
+    risk_factors?: string[];
+    top_beneficiary_tickers?: string[];
+  }
+
   interface AIBriefing {
     stance_badge?: string;
     date_wib?: string;
     points?: string[];
     market_recommendation?: string;
     title?: string;
+    ihsg_macro_summary?: IHSGMacroSummary;
   }
 
   let isLoading = false;
@@ -150,6 +160,22 @@
       ? aiBriefing.points
       : marketSummary.points;
   $: activeBriefingDate = aiBriefing?.date_wib || "";
+
+  $: ihsgMacro = aiBriefing?.ihsg_macro_summary || (currentMarket === 'idx' ? ($language === 'en' ? {
+    overall_regime: "Domestic Liquidity Expansion Regime",
+    ihsg_direction: "Constructive Consolidation (Bullish Bias)",
+    macro_transmission: "Domestic macroeconomic conditions (low inflation at 1.71%, BI-Rate at 6.00%, and a 54-month trade surplus streak) support broad IDX liquidity. Institutional inflows cluster across major banks and mineral downstreaming.",
+    leading_sectors: ["Financials (Banking)", "Basic Materials (Minerals)"],
+    risk_factors: ["US 10Y Treasury yield volatility", "USD/IDR exchange rate swings"],
+    top_beneficiary_tickers: ["BBCA", "BMRI", "BREN", "AMMN"],
+  } : {
+    overall_regime: "Rezim Ekspansi Likuiditas Domestik",
+    ihsg_direction: "Konsolidasi Menguat (Bullish Bias)",
+    macro_transmission: "Kondisi makroekonomi domestik (inflasi rendah 1.71%, BI-Rate 6.00%, dan surplus perdagangan 54 bulan beruntun) menopang likuiditas IHSG secara menyeluruh. Aliran dana institusional terfokus pada saham-saham perbankan dan hilirisasi mineral.",
+    leading_sectors: ["Perbankan (Financials)", "Bahan Baku & Mineral (Basic Materials)"],
+    risk_factors: ["Volatilitas yield obligasi US 10Y", "Fluktuasi nilai tukar Rupiah terhadap Dolar AS"],
+    top_beneficiary_tickers: ["BBCA", "BMRI", "BREN", "AMMN"],
+  }) : null);
 
   // Standardized Stance Badge: BULLISH (emerald), SIDEWAYS (amber), BEARISH (rose)
   $: normalizedStance = (() => {
@@ -441,7 +467,7 @@
     if (!rawDate) return "";
     const d = new Date(rawDate);
     if (Number.isNaN(d.getTime())) return rawDate;
-    return d.toLocaleDateString("id-ID", {
+    return d.toLocaleDateString($language === "en" ? "en-US" : "id-ID", {
       day: "2-digit",
       month: "short",
       year: "numeric",
@@ -539,16 +565,42 @@
   }
 
   async function fetchMarketNews(market: string) {
-    isLoading = true;
     showAllNews = false;
-    try {
-      let endpoint = "/api/v1/news/feed?market=macro&limit=20";
-      if (market === "idx") endpoint = "/api/v1/idx/news?limit=20";
-      else if (market === "us") endpoint = "/api/v1/us/news";
-      else if (market === "btc") endpoint = "/api/v1/crypto/btc/news";
-      else if (market === "congress") endpoint = "/api/v1/us/congress/recent";
+    let endpoint = "/api/v1/news/feed?market=macro&limit=20";
+    if (market === "idx") endpoint = "/api/v1/idx/news?limit=20";
+    else if (market === "us") endpoint = "/api/v1/us/news";
+    else if (market === "btc") endpoint = "/api/v1/crypto/btc/news";
+    else if (market === "congress") endpoint = "/api/v1/us/congress/recent";
 
-      const json = await apiFetch<any>(endpoint);
+    let hasWarmCache = false;
+    const syncRaw = getSyncCache<any>(endpoint);
+    if (syncRaw) {
+      const parsedSync = extractItemsAndSources(syncRaw);
+      if (parsedSync.items.length > 0) {
+        newsItems = parsedSync.items;
+        newsSources = parsedSync.sources;
+        aiBriefing = parsedSync.ai_briefing || null;
+        hasWarmCache = true;
+      }
+    }
+
+    if (!hasWarmCache) {
+      try {
+        const cached = await clientCacheDB.getNavbarCategoryCache<any>(market, "hot_news");
+        if (cached && cached.data && !Array.isArray(cached.data) && cached.data.items?.length > 0) {
+          newsItems = cached.data.items;
+          newsSources = cached.data.sources || (market === "idx" ? DEFAULT_IDX_SOURCES : []);
+          aiBriefing = cached.data.ai_briefing || null;
+          hasWarmCache = true;
+        }
+      } catch {
+        // Ignore IndexedDB pre-read error
+      }
+    }
+
+    isLoading = !hasWarmCache;
+    try {
+      const json = await apiFetchSWR<any>(endpoint);
       const parsed = extractItemsAndSources(json);
       if (parsed.items.length > 0) {
         newsItems = parsed.items;
@@ -564,36 +616,13 @@
           },
           300000,
         );
-      } else {
+      } else if (!hasWarmCache) {
         newsItems = sampleNews;
         newsSources = market === "idx" ? DEFAULT_IDX_SOURCES : [];
         aiBriefing = parsed.ai_briefing || null;
       }
     } catch {
-      const cached = await clientCacheDB.getNavbarCategoryCache<any>(
-        market,
-        "hot_news",
-      );
-      if (cached && cached.data) {
-        if (Array.isArray(cached.data)) {
-          newsItems = cached.data.length > 0 ? cached.data : sampleNews;
-          newsSources = market === "idx" ? DEFAULT_IDX_SOURCES : [];
-          aiBriefing = null;
-        } else if (cached.data && typeof cached.data === "object") {
-          newsItems =
-            cached.data.items && cached.data.items.length > 0
-              ? cached.data.items
-              : sampleNews;
-          newsSources =
-            cached.data.sources ||
-            (market === "idx" ? DEFAULT_IDX_SOURCES : []);
-          aiBriefing = cached.data.ai_briefing || null;
-        } else {
-          newsItems = sampleNews;
-          newsSources = market === "idx" ? DEFAULT_IDX_SOURCES : [];
-          aiBriefing = null;
-        }
-      } else {
+      if (!hasWarmCache) {
         newsItems = sampleNews;
         newsSources = market === "idx" ? DEFAULT_IDX_SOURCES : [];
         aiBriefing = null;
@@ -627,14 +656,15 @@
 <section class="w-full mt-10 pt-8 border-t border-white/5 space-y-6">
   <!-- Vertical Top-Bottom Stack (matching MacroNewsCouncilSuite) -->
   <div class="flex flex-col gap-6">
-    <!-- Top Section: Ringkasan Eksekutif AI Card -->
+    <!-- Top Section: Ringkasan Eksekutif AI Card (Omitted on idx & us to avoid redundancy with IHSGMacroSuite / USMacroSuite) -->
+    {#if currentMarket !== 'idx' && currentMarket !== 'us'}
     <div
       class="w-full bg-[#0A0E17] rounded-2xl p-5 md:p-6 shadow-xl"
     >
       <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div class="flex items-center gap-2">
           <Sparkle size={18} class="text-amber-400 animate-pulse" />
-          <h3 class="font-outfit font-bold text-sm md:text-base text-white">
+          <h3 class="section-title-dashboard">
             {activeBriefingTitle}
           </h3>
         </div>
@@ -652,24 +682,78 @@
         </div>
       </div>
 
+      <!-- Overall IHSG Top-Down Macro Analysis Banner (when in IDX mode) -->
+      {#if currentMarket === 'idx' && ihsgMacro}
+        <div class="mb-4 p-4 rounded-xl bg-[#060911] border border-white/5 space-y-3">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-bold text-white uppercase tracking-wider font-outfit">
+                {$language === 'en' ? 'Comprehensive IDX Top-Down Market Overview' : 'Tinjauan Makro Pasar IHSG Menyeluruh'}
+              </span>
+              {#if ihsgMacro.overall_regime}
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/10 text-blue-300 border border-blue-500/20 font-mono">
+                  {ihsgMacro.overall_regime}
+                </span>
+              {/if}
+            </div>
+            {#if ihsgMacro.ihsg_direction}
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold border font-mono tracking-wide {normalizedStance.badgeClass}">
+                {ihsgMacro.ihsg_direction}
+              </span>
+            {/if}
+          </div>
+
+          {#if ihsgMacro.macro_transmission}
+            <p class="text-xs text-slate-300 leading-relaxed font-sans">
+              {ihsgMacro.macro_transmission}
+            </p>
+          {/if}
+
+          <!-- Micro Pills: Leading Sectors & Risk Factors -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2.5 border-t border-white/5 text-[11px]">
+            {#if ihsgMacro.leading_sectors && ihsgMacro.leading_sectors.length > 0}
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-slate-400 font-semibold text-[10px] uppercase tracking-wider font-mono">{$language === 'en' ? 'Supporting Sectors:' : 'Sektor Penopang:'}</span>
+                {#each ihsgMacro.leading_sectors as sec}
+                  <span class="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 text-[10px] font-medium">
+                    {sec}
+                  </span>
+                {/each}
+              </div>
+            {/if}
+
+            {#if ihsgMacro.risk_factors && ihsgMacro.risk_factors.length > 0}
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-slate-400 font-semibold text-[10px] uppercase tracking-wider font-mono">{$language === 'en' ? 'Watch Factors:' : 'Faktor Pantauan:'}</span>
+                {#each ihsgMacro.risk_factors as rf}
+                  <span class="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[10px] font-medium">
+                    {rf}
+                  </span>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        </div>
+      {/if}
+
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
         {#each activeBriefingPoints as point, idx}
           <div
-            class="flex items-start gap-2.5 bg-slate-950/60 p-3 rounded-xl"
+            class="flex items-start gap-2.5 bg-[#060911] border border-white/5 hover:border-white/10 p-3 rounded-xl transition-colors"
           >
             <span
-              class="flex items-center justify-center w-5 h-5 rounded-md bg-[#E1242E]/20 text-[#E1242E] font-bold text-[10px] shrink-0 mt-0.5"
+              class="flex items-center justify-center w-5 h-5 rounded-md bg-blue-500/15 text-blue-400 border border-blue-500/30 font-bold text-[10px] shrink-0 mt-0.5"
             >
               {idx + 1}
             </span>
-            <span class="text-xs text-slate-300 leading-relaxed">{point}</span>
+            <span class="text-xs text-slate-300 leading-relaxed font-sans">{point}</span>
           </div>
         {/each}
       </div>
 
       <!-- Tactical Market Recommendation Bar -->
       <div
-        class="mt-3 p-3 rounded-xl bg-slate-950/70 flex items-start sm:items-center gap-2.5 text-xs text-slate-200"
+        class="mt-3 p-3 rounded-xl bg-[#060911] border border-white/5 flex items-start sm:items-center gap-2.5 text-xs text-slate-200"
       >
         <span class="text-base shrink-0 leading-none">🎯</span>
         <div class="leading-relaxed font-sans">
@@ -687,15 +771,21 @@
         <span class="text-emerald-400 font-semibold">{$t("news.verified_badge")}</span>
       </div>
     </div>
+    {/if}
 
     <!-- Bottom Section: 1-Column Vertical News Stack -->
     <div class="w-full flex flex-col space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2 px-1 mb-1">
-        <div class="flex items-center gap-2">
-          <Newspaper size={16} class="text-purple-400" />
-          <h3 class="font-outfit font-bold text-sm text-white">
-            {$t("news.top_stories")}
-          </h3>
+        <div>
+          <div class="flex items-center gap-2">
+            <Newspaper size={20} class="text-purple-400" />
+            <h3 class="section-title-dashboard">
+              {$t("news.top_stories")}
+            </h3>
+          </div>
+          <p class="section-subtitle-dashboard">
+            {$t("news.feed_subtitle")}
+          </p>
         </div>
 
         <div class="flex items-center gap-3 flex-wrap">

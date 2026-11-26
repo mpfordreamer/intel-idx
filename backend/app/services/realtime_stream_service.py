@@ -6,15 +6,16 @@ and broadcasts live sub-second/1-second market ticks to all active WebSocket cli
 
 import asyncio
 import json
-import random
 import time
 from typing import Any, Dict, List, Set
 from fastapi import WebSocket
 import httpx
+import websockets
 
 from app.utils.db_session import async_session_factory
 from app.repositories.realtime_quote_repository import RealtimeQuoteRepository
-from app.utils.yahoo_rate_limiter import YahooRateLimiterAndCache
+from app.utils.http_client import get_http_client
+from app.utils.yahoo_rate_limiter import YahooCrumbManager, YahooRateLimiterAndCache
 from app.utils.logger import get_logger
 
 logger = get_logger("services.realtime_stream")
@@ -145,10 +146,10 @@ async def hydrate_live_prices_from_db():
                 # Sanity check: Reject corrupted/stale out-of-bounds DB quotes (e.g. IHSG=5100, SPX=7583)
                 is_corrupted = False
                 if q and q.price and q.price > 0:
-                    if ticker == "IHSG" and (q.price <= 5200.0 or q.price > 9500.0):
+                    if ticker == "IHSG" and (q.price <= 2500.0 or q.price > 15000.0):
                         is_corrupted = True
                         logger.warning(f"Corrupt IHSG price in DB ({q.price}), bypassing DB hydration to probe fresh live quote.")
-                    elif ticker == "SPX" and (q.price >= 7000.0 or q.price < 4000.0):
+                    elif ticker == "SPX" and (q.price >= 12000.0 or q.price < 2500.0):
                         is_corrupted = True
                         logger.warning(f"Corrupt SPX price in DB ({q.price}), bypassing DB hydration to probe fresh live quote.")
 
@@ -198,59 +199,53 @@ BROWSER_HEADERS = {
 
 
 async def fetch_live_binance_btc_price() -> float | None:
-    """Fetches live public BTC/USDT price from Binance Public REST API (100% Free, zero-auth, zero Cloudflare)."""
+    """Fetch live public BTC/USDT price from Binance Public REST API."""
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
-            resp = await client.get("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT")
-            if resp.status_code == 200:
-                data = resp.json()
-                return float(data.get("price", 0.0))
+        client = get_http_client()
+        resp = await client.get("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT", timeout=2.0)
+        if resp.status_code == 200:
+            data = resp.json()
+            return float(data.get("price", 0.0))
     except Exception as e:
         logger.debug(f"Binance public tick fetch exception: {e}")
     return None
 
 
 async def fetch_live_binance_paxg_price() -> float | None:
-    """
-    Fetches live public PAXG/USDT (Gold spot physically backed 1:1) price from Binance Public REST API.
-    Provides true real-time 1s Gold spot ticks without 15-minute futures delay.
-    """
+    """Fetch live public PAXG/USDT spot gold proxy price from Binance Public REST API."""
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
-            resp = await client.get("https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT")
-            if resp.status_code == 200:
-                data = resp.json()
-                return float(data.get("price", 0.0))
+        client = get_http_client()
+        resp = await client.get("https://api.binance.com/api/v3/ticker/price?symbol=PAXGUSDT", timeout=2.0)
+        if resp.status_code == 200:
+            data = resp.json()
+            return float(data.get("price", 0.0))
     except Exception as e:
         logger.debug(f"Binance PAXG public tick fetch exception: {e}")
     return None
 
 
 async def fetch_live_binance_ticker_24h(symbol: str = "BTCUSDT") -> Dict[str, Any] | None:
-    """
-    Fetches full 24h ticker metrics from Binance Public REST API.
-    100% Free, zero-auth, and completely immune to Cloudflare / anti-bot challenges.
-    """
+    """Fetch 24h ticker metrics from Binance Public REST API."""
     try:
-        async with httpx.AsyncClient(timeout=3.0) as client:
-            resp = await client.get(f"https://api.binance.com/api/v3/ticker/24hr?symbol={symbol}")
-            if resp.status_code == 200:
-                data = resp.json()
-                price = float(data.get("lastPrice", 0.0))
-                prev_c = float(data.get("prevClosePrice", 0.0))
-                chg_pct = float(data.get("priceChangePercent", 0.0))
-                chg_val = float(data.get("priceChange", 0.0))
-                high_24 = float(data.get("highPrice", 0.0))
-                low_24 = float(data.get("lowPrice", 0.0))
-                if price > 0:
-                    return {
-                        "price": round(price, 2),
-                        "previous_close": round(prev_c, 2) if prev_c > 0 else None,
-                        "change_pct": round(chg_pct, 2),
-                        "change_value": round(chg_val, 2),
-                        "high_24h": round(high_24, 2) if high_24 > 0 else None,
-                        "low_24h": round(low_24, 2) if low_24 > 0 else None,
-                    }
+        client = get_http_client()
+        resp = await client.get(f"https://api.binance.com/api/v3/ticker/24hr?symbol={symbol}", timeout=3.0)
+        if resp.status_code == 200:
+            data = resp.json()
+            price = float(data.get("lastPrice", 0.0))
+            prev_c = float(data.get("prevClosePrice", 0.0))
+            chg_pct = float(data.get("priceChangePercent", 0.0))
+            chg_val = float(data.get("priceChange", 0.0))
+            high_24 = float(data.get("highPrice", 0.0))
+            low_24 = float(data.get("lowPrice", 0.0))
+            if price > 0:
+                return {
+                    "price": round(price, 2),
+                    "previous_close": round(prev_c, 2) if prev_c > 0 else None,
+                    "change_pct": round(chg_pct, 2),
+                    "change_value": round(chg_val, 2),
+                    "high_24h": round(high_24, 2) if high_24 > 0 else None,
+                    "low_24h": round(low_24, 2) if low_24 > 0 else None,
+                }
     except Exception as e:
         logger.debug(f"Binance 24hr ticker fetch exception for {symbol}: {e}")
     return None
@@ -299,9 +294,9 @@ async def fetch_stooq_macro_quote(symbol: str) -> Dict[str, Any] | None:
     stooq_sym = STOOQ_SYMBOL_MAP.get(symbol, symbol.lower().replace("^", ""))
     url = f"https://stooq.com/q/l/?s={stooq_sym}&f=sd2t2ohlcv&h&e=csv"
     try:
-        async with httpx.AsyncClient(timeout=4.0, follow_redirects=True) as client:
-            resp = await client.get(url, headers={"User-Agent": BROWSER_HEADERS["User-Agent"]})
-            if resp.status_code == 200 and resp.text:
+        client = get_http_client()
+        resp = await client.get(url, headers={"User-Agent": BROWSER_HEADERS["User-Agent"]}, timeout=4.0)
+        if resp.status_code == 200 and resp.text:
                 import csv
                 import io
                 reader = csv.DictReader(io.StringIO(resp.text.strip()))
@@ -351,9 +346,9 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
         c_price = float(cached["price"])
         # Sanity check cached quote: reject corrupt stale entries
         is_corrupt_cache = False
-        if ("^JKSE" in symbol or "IHSG" in symbol) and (c_price <= 5200.0 or c_price > 9500.0):
+        if ("^JKSE" in symbol or "IHSG" in symbol) and (c_price <= 2500.0 or c_price > 15000.0):
             is_corrupt_cache = True
-        elif ("^GSPC" in symbol or "SPX" in symbol) and (c_price >= 7000.0 or c_price < 4000.0):
+        elif ("^GSPC" in symbol or "SPX" in symbol) and (c_price >= 12000.0 or c_price < 2500.0):
             is_corrupt_cache = True
 
         if not is_corrupt_cache:
@@ -367,46 +362,45 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
         got_429 = False
         for base_url in mirrors:
             try:
-                from app.services.macro_service import YahooCrumbManager
-                async with httpx.AsyncClient(timeout=4.5, follow_redirects=True) as client:
-                    crumb, cookies = await YahooCrumbManager.get_crumb_and_cookies(client)
-                    params = {"interval": "5m", "range": "1d"}
-                    if crumb:
-                        params["crumb"] = crumb
-                    url = f"{base_url}/v8/finance/chart/{symbol}"
-                    resp = await client.get(url, params=params, cookies=cookies, headers=BROWSER_HEADERS)
-                    if resp.status_code == 200:
-                        YahooRateLimiterAndCache.record_success()
-                        result = resp.json().get("chart", {}).get("result", [])
-                        if result:
-                            meta = result[0].get("meta", {})
-                            price = meta.get("regularMarketPrice")
-                            prev_close = meta.get("chartPreviousClose") or meta.get("previousClose")
-                            high_24 = meta.get("regularMarketDayHigh")
-                            low_24 = meta.get("regularMarketDayLow")
-                            if price and float(price) > 0:
-                                chg_pct = 0.0
-                                chg_val = 0.0
-                                if prev_close and float(prev_close) > 0:
-                                    chg_val = round(float(price) - float(prev_close), 2)
-                                    chg_pct = round((chg_val / float(prev_close)) * 100, 2)
-                                quote_payload = {
-                                    "price": round(float(price), 2),
-                                    "previous_close": round(float(prev_close), 2) if prev_close else None,
-                                    "change_pct": chg_pct,
-                                    "change_value": chg_val,
-                                    "high_24h": round(float(high_24), 2) if high_24 else None,
-                                    "low_24h": round(float(low_24), 2) if low_24 else None,
-                                    "source": "yahoo_v8_live",
-                                }
-                                await YahooRateLimiterAndCache.set_cached(cache_key, quote_payload, ttl_seconds=30)
-                                return quote_payload
-                    elif resp.status_code in (429, 403):
-                        got_429 = True
-                        logger.warning(
-                            f"Yahoo mirror {base_url} returned HTTP {resp.status_code} for {symbol}. Tripping Circuit Breaker."
-                        )
-                        break
+                client = get_http_client()
+                crumb, cookies = await YahooCrumbManager.get_crumb_and_cookies(client)
+                params = {"interval": "5m", "range": "1d"}
+                if crumb:
+                    params["crumb"] = crumb
+                url = f"{base_url}/v8/finance/chart/{symbol}"
+                resp = await client.get(url, params=params, cookies=cookies, headers=BROWSER_HEADERS, timeout=4.5)
+                if resp.status_code == 200:
+                    YahooRateLimiterAndCache.record_success()
+                    result = resp.json().get("chart", {}).get("result", [])
+                    if result:
+                        meta = result[0].get("meta", {})
+                        price = meta.get("regularMarketPrice")
+                        prev_close = meta.get("chartPreviousClose") or meta.get("previousClose")
+                        high_24 = meta.get("regularMarketDayHigh")
+                        low_24 = meta.get("regularMarketDayLow")
+                        if price and float(price) > 0:
+                            chg_pct = 0.0
+                            chg_val = 0.0
+                            if prev_close and float(prev_close) > 0:
+                                chg_val = round(float(price) - float(prev_close), 2)
+                                chg_pct = round((chg_val / float(prev_close)) * 100, 2)
+                            quote_payload = {
+                                "price": round(float(price), 2),
+                                "previous_close": round(float(prev_close), 2) if prev_close else None,
+                                "change_pct": chg_pct,
+                                "change_value": chg_val,
+                                "high_24h": round(float(high_24), 2) if high_24 else None,
+                                "low_24h": round(float(low_24), 2) if low_24 else None,
+                                "source": "yahoo_v8_live",
+                            }
+                            await YahooRateLimiterAndCache.set_cached(cache_key, quote_payload, ttl_seconds=30)
+                            return quote_payload
+                elif resp.status_code in (429, 403):
+                    got_429 = True
+                    logger.warning(
+                        f"Yahoo mirror {base_url} returned HTTP {resp.status_code} for {symbol}. Tripping Circuit Breaker."
+                    )
+                    break
             except Exception as e:
                 logger.debug(f"Yahoo public quote fetch error for {symbol} via {base_url}: {e}")
 
@@ -416,132 +410,49 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
         rem = YahooRateLimiterAndCache.get_cooldown_remaining()
         logger.debug(f"Yahoo Circuit Breaker is OPEN ({rem:.1f}s cooldown remaining). Skipping Yahoo for {symbol}.")
 
-    # 2. Resilient Failover Tier 1: TradingView Public Scanner (Broad Indices & FX, Zero 429, <350ms)
-    if "^JKSE" in symbol or "IHSG" in symbol:
+    # TradingView public scanner failover for primary global barometers
+    tv_targets = {
+        "^JKSE": ("https://scanner.tradingview.com/indonesia/scan", ["IDX:COMPOSITE"], 2500.0, "tradingview_idx_live"),
+        "IHSG": ("https://scanner.tradingview.com/indonesia/scan", ["IDX:COMPOSITE"], 2500.0, "tradingview_idx_live"),
+        "^GSPC": ("https://scanner.tradingview.com/america/scan", ["SP:SPX"], 2500.0, "tradingview_spx_live"),
+        "SPX": ("https://scanner.tradingview.com/america/scan", ["SP:SPX"], 2500.0, "tradingview_spx_live"),
+        "DX-Y.NYB": ("https://scanner.tradingview.com/cfd/scan", ["TVC:DXY", "INDEX:DXY", "CAPITALCOM:DXY"], 0.0, "tradingview_dxy_live"),
+        "DXY": ("https://scanner.tradingview.com/cfd/scan", ["TVC:DXY", "INDEX:DXY", "CAPITALCOM:DXY"], 0.0, "tradingview_dxy_live"),
+        "^TNX": ("https://scanner.tradingview.com/cfd/scan", ["TVC:US10Y", "INDEX:US10Y", "FRED:DGS10"], 0.0, "tradingview_us10y_live"),
+        "US10Y": ("https://scanner.tradingview.com/cfd/scan", ["TVC:US10Y", "INDEX:US10Y", "FRED:DGS10"], 0.0, "tradingview_us10y_live"),
+    }
+    matched_tv = next((cfg for key, cfg in tv_targets.items() if key in symbol), None)
+    if matched_tv:
+        scan_url, tickers, min_floor, source_label = matched_tv
         try:
-            async with httpx.AsyncClient(timeout=4.0) as tv_client:
-                tv_p = {
-                    "symbols": {"tickers": ["IDX:COMPOSITE"]},
-                    "columns": ["close", "change", "change_abs", "high", "low", "open"]
-                }
-                tv_res = await tv_client.post("https://scanner.tradingview.com/indonesia/scan", json=tv_p)
-                if tv_res.status_code == 200:
-                    tv_d = tv_res.json().get("data", [])
-                    if tv_d and len(tv_d[0].get("d", [])) >= 3:
-                        vals = tv_d[0]["d"]
-                        tv_px = float(vals[0]) if vals[0] else 0.0
-                        if tv_px > 5200.0:
-                            tv_chg_val = float(vals[2] or 0.0)
-                            tv_quote = {
-                                "price": round(tv_px, 2),
-                                "change_pct": round(float(vals[1] or 0.0), 2),
-                                "change_value": round(tv_chg_val, 2),
-                                "previous_close": round(tv_px - tv_chg_val, 2),
-                                "high_24h": round(float(vals[3]), 2) if len(vals) > 3 and vals[3] else None,
-                                "low_24h": round(float(vals[4]), 2) if len(vals) > 4 and vals[4] else None,
-                                "source": "tradingview_idx_live",
-                            }
-                            logger.info(f"Retrieved live IHSG via TradingView IDX Scanner: price={tv_quote['price']}")
-                            await YahooRateLimiterAndCache.set_cached(cache_key, tv_quote, ttl_seconds=60)
-                            return tv_quote
+            tv_client = get_http_client()
+            tv_p = {
+                "symbols": {"tickers": tickers},
+                "columns": ["close", "change", "change_abs", "high", "low", "open"],
+            }
+            tv_res = await tv_client.post(scan_url, json=tv_p, timeout=4.0)
+            if tv_res.status_code == 200:
+                tv_d = tv_res.json().get("data", [])
+                if tv_d and len(tv_d[0].get("d", [])) >= 3:
+                    vals = tv_d[0]["d"]
+                    tv_px = float(vals[0]) if vals[0] else 0.0
+                    if tv_px > min_floor:
+                        tv_chg_val = float(vals[2] or 0.0)
+                        tv_quote = {
+                            "price": round(tv_px, 2),
+                            "change_pct": round(float(vals[1] or 0.0), 2),
+                            "change_value": round(tv_chg_val, 2),
+                            "previous_close": round(tv_px - tv_chg_val, 2),
+                            "high_24h": round(float(vals[3]), 2) if len(vals) > 3 and vals[3] else None,
+                            "low_24h": round(float(vals[4]), 2) if len(vals) > 4 and vals[4] else None,
+                            "source": source_label,
+                        }
+                        await YahooRateLimiterAndCache.set_cached(cache_key, tv_quote, ttl_seconds=60)
+                        return tv_quote
         except Exception as tve:
-            logger.warning(f"[FAILOVER_WARNING] TradingView IHSG scanner failed for {symbol}: {tve}", symbol=symbol, error=str(tve))
-    elif "^GSPC" in symbol or "SPX" in symbol:
-        try:
-            async with httpx.AsyncClient(timeout=4.0) as tv_client:
-                tv_p = {
-                    "symbols": {"tickers": ["SP:SPX"]},
-                    "columns": ["close", "change", "change_abs", "high", "low", "open"]
-                }
-                tv_res = await tv_client.post("https://scanner.tradingview.com/america/scan", json=tv_p)
-                if tv_res.status_code == 200:
-                    tv_d = tv_res.json().get("data", [])
-                    if tv_d and len(tv_d[0].get("d", [])) >= 3:
-                        vals = tv_d[0]["d"]
-                        tv_px = float(vals[0]) if vals[0] else 0.0
-                        if tv_px > 4000.0:
-                            tv_chg_val = float(vals[2] or 0.0)
-                            tv_quote = {
-                                "price": round(tv_px, 2),
-                                "change_pct": round(float(vals[1] or 0.0), 2),
-                                "change_value": round(tv_chg_val, 2),
-                                "previous_close": round(tv_px - tv_chg_val, 2),
-                                "high_24h": round(float(vals[3]), 2) if len(vals) > 3 and vals[3] else None,
-                                "low_24h": round(float(vals[4]), 2) if len(vals) > 4 and vals[4] else None,
-                                "source": "tradingview_spx_live",
-                            }
-                            logger.info(f"Retrieved live SPX via TradingView America Scanner: price={tv_quote['price']}")
-                            await YahooRateLimiterAndCache.set_cached(cache_key, tv_quote, ttl_seconds=60)
-                            return tv_quote
-        except Exception as tve:
-            logger.warning(f"[FAILOVER_WARNING] TradingView SPX scanner failed for {symbol}: {tve}", symbol=symbol, error=str(tve))
-    elif "DX-Y.NYB" in symbol or "DXY" in symbol:
-        try:
-            async with httpx.AsyncClient(timeout=4.0) as tv_client:
-                tv_p = {
-                    "symbols": {"tickers": ["TVC:DXY", "INDEX:DXY", "CAPITALCOM:DXY"]},
-                    "columns": ["close", "change", "change_abs", "high", "low", "open"]
-                }
-                tv_res = await tv_client.post("https://scanner.tradingview.com/cfd/scan", json=tv_p)
-                if tv_res.status_code == 200:
-                    tv_d = tv_res.json().get("data", [])
-                    if tv_d and len(tv_d[0].get("d", [])) >= 3:
-                        vals = tv_d[0]["d"]
-                        tv_px = float(vals[0]) if vals[0] else 0.0
-                        if tv_px > 0:
-                            tv_chg_val = float(vals[2] or 0.0)
-                            tv_quote = {
-                                "price": round(tv_px, 2),
-                                "change_pct": round(float(vals[1] or 0.0), 2),
-                                "change_value": round(tv_chg_val, 2),
-                                "previous_close": round(tv_px - tv_chg_val, 2),
-                                "high_24h": round(float(vals[3]), 2) if len(vals) > 3 and vals[3] else None,
-                                "low_24h": round(float(vals[4]), 2) if len(vals) > 4 and vals[4] else None,
-                                "source": "tradingview_dxy_live",
-                            }
-                            logger.info(f"Retrieved live DXY via TradingView CFD Scanner: price={tv_quote['price']}")
-                            await YahooRateLimiterAndCache.set_cached(cache_key, tv_quote, ttl_seconds=60)
-                            return tv_quote
-        except Exception as tve:
-            logger.warning(f"[FAILOVER_WARNING] TradingView DXY scanner failed for {symbol}: {tve}", symbol=symbol, error=str(tve))
-    elif "^TNX" in symbol or "US10Y" in symbol:
-        try:
-            async with httpx.AsyncClient(timeout=4.0) as tv_client:
-                tv_p = {
-                    "symbols": {"tickers": ["TVC:US10Y", "INDEX:US10Y", "FRED:DGS10"]},
-                    "columns": ["close", "change", "change_abs", "high", "low", "open"]
-                }
-                tv_res = await tv_client.post("https://scanner.tradingview.com/cfd/scan", json=tv_p)
-                if tv_res.status_code == 200:
-                    tv_d = tv_res.json().get("data", [])
-                    if tv_d and len(tv_d[0].get("d", [])) >= 3:
-                        vals = tv_d[0]["d"]
-                        tv_px = float(vals[0]) if vals[0] else 0.0
-                        if tv_px > 0:
-                            tv_chg_val = float(vals[2] or 0.0)
-                            tv_quote = {
-                                "price": round(tv_px, 2),
-                                "change_pct": round(float(vals[1] or 0.0), 2),
-                                "change_value": round(tv_chg_val, 2),
-                                "previous_close": round(tv_px - tv_chg_val, 2),
-                                "high_24h": round(float(vals[3]), 2) if len(vals) > 3 and vals[3] else None,
-                                "low_24h": round(float(vals[4]), 2) if len(vals) > 4 and vals[4] else None,
-                                "source": "tradingview_us10y_live",
-                            }
-                            logger.info(f"Retrieved live US10Y via TradingView CFD Scanner: price={tv_quote['price']}")
-                            await YahooRateLimiterAndCache.set_cached(cache_key, tv_quote, ttl_seconds=60)
-                            return tv_quote
-        except Exception as tve:
-            logger.warning(f"[FAILOVER_WARNING] TradingView US10Y scanner failed for {symbol}: {tve}", symbol=symbol, error=str(tve))
+            logger.warning(f"[FAILOVER_WARNING] TradingView scanner failed for {symbol}: {tve}", symbol=symbol, error=str(tve))
 
-    # 3. Resilient Failover Tier 2: Stooq Public API (kebal blokir IP datacenter)
-    stooq_quote = await fetch_stooq_macro_quote(symbol)
-    if stooq_quote and stooq_quote.get("price"):
-        logger.info(f"Retrieved quote for {symbol} via resilient Stooq failover: price={stooq_quote['price']}")
-        await YahooRateLimiterAndCache.set_cached(cache_key, stooq_quote, ttl_seconds=60)
-        return stooq_quote
-
-    # 3. Resilient Failover Tier 2: Stooq Public API (kebal blokir IP datacenter)
+    # Stooq CSV failover (single attempt)
     stooq_quote = await fetch_stooq_macro_quote(symbol)
     if stooq_quote and stooq_quote.get("price"):
         logger.info(f"Retrieved quote for {symbol} via resilient Stooq failover: price={stooq_quote['price']}")
@@ -564,9 +475,9 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
             if db_q and db_q.price and float(db_q.price) > 0:
                 p_val = float(db_q.price)
                 # Sanity guard: reject corrupt feedback loop prices
-                if ticker_clean == "IHSG" and (p_val <= 5200.0 or p_val > 9500.0):
+                if ticker_clean == "IHSG" and (p_val <= 2500.0 or p_val > 15000.0):
                     logger.warning(f"Rejecting corrupt DB SSOT IHSG price: {p_val}")
-                elif ticker_clean == "SPX" and (p_val >= 7000.0 or p_val < 4000.0):
+                elif ticker_clean == "SPX" and (p_val >= 12000.0 or p_val < 2500.0):
                     logger.warning(f"Rejecting corrupt DB SPX price: {p_val}")
                 else:
                     return {
@@ -611,75 +522,130 @@ async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
     return None
 
 
+_BINANCE_WS_URL = (
+    "wss://stream.binance.com:9443/stream?streams=btcusdt@miniTicker/paxgusdt@miniTicker"
+)
+_binance_ws_last_tick_ts: Dict[str, float] = {}
+
+
+def _update_live_asset_price(ticker: str, raw_price: float) -> None:
+    """Update price and derived change metrics for a live asset state entry."""
+    rounded = round(float(raw_price), 2)
+    LIVE_PRICES_STATE[ticker]["price"] = rounded
+    prev_c = LIVE_PRICES_STATE[ticker].get("previous_close")
+    if prev_c and prev_c > 0:
+        LIVE_PRICES_STATE[ticker]["change_value"] = round(float(raw_price) - prev_c, 2)
+        LIVE_PRICES_STATE[ticker]["change_pct"] = round(
+            ((float(raw_price) - prev_c) / prev_c) * 100, 2
+        )
+
+
+async def _run_binance_ws_stream() -> None:
+    """Stream BTC and PAXG miniTicker updates over WebSocket while clients are subscribed."""
+    backoff = 1.0
+    while manager.active_connections:
+        try:
+            async with websockets.connect(
+                _BINANCE_WS_URL,
+                ping_interval=20,
+                ping_timeout=10,
+                open_timeout=10,
+            ) as ws:
+                backoff = 1.0
+                logger.info("Connected to Binance combined WebSocket miniTicker stream.")
+                while manager.active_connections:
+                    raw = await asyncio.wait_for(ws.recv(), timeout=15.0)
+                    msg = json.loads(raw)
+                    stream_name = msg.get("stream", "")
+                    payload = msg.get("data", {})
+                    last_px = payload.get("c")
+                    if not last_px:
+                        continue
+                    price = float(last_px)
+                    if price <= 0:
+                        continue
+                    if stream_name.startswith("btcusdt"):
+                        _update_live_asset_price("BTC", price)
+                        _binance_ws_last_tick_ts["BTC"] = time.time()
+                    elif stream_name.startswith("paxgusdt"):
+                        _update_live_asset_price("XAU", price)
+                        _binance_ws_last_tick_ts["XAU"] = time.time()
+        except asyncio.CancelledError:
+            raise
+        except Exception as ws_err:
+            logger.debug(f"Binance WS stream reconnect scheduled after error: {ws_err}")
+            if not manager.active_connections:
+                break
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2.0, 30.0)
+
+
 async def start_1s_broadcaster_loop():
-    """
-    Background continuous loop running strictly every 1 second.
-    Broadcasts true authentic exchange ticks for BTC, IHSG, SPX, and XAU.
-    Zero synthetic drift, zero fake fraction step-rounding.
-    Decoupled: Binance BTC ticks sync every 1-2s; Macro ticks sync every 30s.
-    """
-    logger.info("Starting Real-Time 1-Second Market Broadcaster Loop (Pure Exchange Feed)...")
+    """Broadcast live market ticks at 1s cadence when clients are connected, sleeping on idle 60s refresh otherwise."""
+    logger.info("Starting Real-Time Market Broadcaster Loop (Demand-Aware Feed)...")
     await hydrate_live_prices_from_db()
     counter = 0
+    binance_ws_task: asyncio.Task | None = None
 
     while True:
         try:
             start_ts = time.time()
             counter += 1
+            has_clients = bool(manager.active_connections)
 
-            # 1. Fetch live Binance ticks for BTC and XAU (Pax Gold Spot) every second (free, fast, unthrottled)
-            try:
-                btc_price, paxg_price = await asyncio.gather(
-                    fetch_live_binance_btc_price(),
-                    fetch_live_binance_paxg_price(),
-                    return_exceptions=True,
-                )
+            # Maintain persistent Binance WS stream only while subscribers exist
+            if has_clients and (binance_ws_task is None or binance_ws_task.done()):
+                binance_ws_task = asyncio.create_task(_run_binance_ws_stream())
+            elif not has_clients and binance_ws_task is not None and not binance_ws_task.done():
+                binance_ws_task.cancel()
+                binance_ws_task = None
 
-                if isinstance(btc_price, (int, float)) and btc_price > 0:
-                    LIVE_PRICES_STATE["BTC"]["price"] = round(float(btc_price), 2)
-                    prev_c = LIVE_PRICES_STATE["BTC"].get("previous_close")
-                    if prev_c and prev_c > 0:
-                        LIVE_PRICES_STATE["BTC"]["change_value"] = round(float(btc_price) - prev_c, 2)
-                        LIVE_PRICES_STATE["BTC"]["change_pct"] = round(
-                            ((float(btc_price) - prev_c) / prev_c) * 100, 2
-                        )
+            now_poll = time.time()
+            ws_fresh = (
+                has_clients
+                and (now_poll - _binance_ws_last_tick_ts.get("BTC", 0.0) < 5.0)
+                and (now_poll - _binance_ws_last_tick_ts.get("XAU", 0.0) < 5.0)
+            )
 
-                if isinstance(paxg_price, (int, float)) and paxg_price > 0:
-                    LIVE_PRICES_STATE["XAU"]["price"] = round(float(paxg_price), 2)
-                    prev_c = LIVE_PRICES_STATE["XAU"].get("previous_close")
-                    if prev_c and prev_c > 0:
-                        LIVE_PRICES_STATE["XAU"]["change_value"] = round(float(paxg_price) - prev_c, 2)
-                        LIVE_PRICES_STATE["XAU"]["change_pct"] = round(
-                            ((float(paxg_price) - prev_c) / prev_c) * 100, 2
-                        )
-            except Exception as b_err:
-                logger.debug(f"Binance 1s tick poll error: {b_err}")
-
-            # 2. Ingest Macro Quotes (IHSG, SPX, XAU) on a decoupled 30-second cadence
-            if counter == 1 or counter % 30 == 0:
+            # Poll Binance REST ticks only as fallback when WS stream is idle/stale or on 60s baseline cadence
+            if not ws_fresh and (has_clients or counter == 1 or counter % 60 == 0):
                 try:
-                    macro_tasks = [
+                    btc_price, paxg_price = await asyncio.gather(
+                        fetch_live_binance_btc_price(),
+                        fetch_live_binance_paxg_price(),
+                        return_exceptions=True,
+                    )
+
+                    if isinstance(btc_price, (int, float)) and btc_price > 0:
+                        _update_live_asset_price("BTC", float(btc_price))
+
+                    if isinstance(paxg_price, (int, float)) and paxg_price > 0:
+                        _update_live_asset_price("XAU", float(paxg_price))
+                except Exception as b_err:
+                    logger.debug(f"Binance tick poll error: {b_err}")
+
+            # Refresh macro quotes once every 60s (unified cadence)
+            if counter == 1 or counter % 60 == 0:
+                try:
+                    macro_results = await asyncio.gather(
                         fetch_live_yahoo_macro_quote("^JKSE"),
                         fetch_live_yahoo_macro_quote("^GSPC"),
                         fetch_live_yahoo_macro_quote("GC=F"),
-                    ]
-                    macro_results = await asyncio.gather(*macro_tasks, return_exceptions=True)
+                        return_exceptions=True,
+                    )
 
-                    # Update IHSG (^JKSE)
                     ihsg_res = macro_results[0]
                     if isinstance(ihsg_res, dict) and ihsg_res.get("price"):
                         for k, v in ihsg_res.items():
                             if v is not None:
                                 LIVE_PRICES_STATE["IHSG"][k] = v
 
-                    # Update SPX (^GSPC)
                     spx_res = macro_results[1]
                     if isinstance(spx_res, dict) and spx_res.get("price"):
                         for k, v in spx_res.items():
                             if v is not None:
                                 LIVE_PRICES_STATE["SPX"][k] = v
 
-                    # Update XAU supplementary metrics (GC=F)
                     xau_res = macro_results[2]
                     if isinstance(xau_res, dict):
                         if LIVE_PRICES_STATE["XAU"]["price"] <= 0 and xau_res.get("price"):
@@ -690,46 +656,46 @@ async def start_1s_broadcaster_loop():
                 except Exception as me:
                     logger.debug(f"Macro quotes cadence sync error: {me}")
 
-            # 2. Emit clean, authentic ticks every 1 second
-            now_ts = int(time.time())
-            for ticker, item in LIVE_PRICES_STATE.items():
-                if item["price"] <= 0:
-                    continue
+            # Broadcast live WebSocket ticks only when clients are connected
+            if has_clients:
+                now_ts = int(time.time())
+                for ticker, item in LIVE_PRICES_STATE.items():
+                    if item["price"] <= 0:
+                        continue
 
-                tick_payload = {
-                    "type": "tick",
-                    "ticker": ticker,
-                    "name": item["name"],
-                    "market": item["market"],
-                    "price": item["price"],
-                    "change_pct": item["change_pct"],
-                    "change_value": item["change_value"],
-                    "currency": item["currency"],
-                    "high_24h": item["high_24h"],
-                    "low_24h": item["low_24h"],
-                    "volume_24h": item["volume_24h"],
-                    "sparkline_point": item["price"],
-                    "timestamp": now_ts,
-                }
-                await manager.broadcast(tick_payload)
+                    tick_payload = {
+                        "type": "tick",
+                        "ticker": ticker,
+                        "name": item["name"],
+                        "market": item["market"],
+                        "price": item["price"],
+                        "change_pct": item["change_pct"],
+                        "change_value": item["change_value"],
+                        "currency": item["currency"],
+                        "high_24h": item["high_24h"],
+                        "low_24h": item["low_24h"],
+                        "volume_24h": item["volume_24h"],
+                        "sparkline_point": item["price"],
+                        "timestamp": now_ts,
+                    }
+                    await manager.broadcast(tick_payload)
 
-            # 3. Persist authentic state to PostgreSQL every 30 seconds
-            if counter % 30 == 0:
+            # Persist authentic state to PostgreSQL every 60 seconds with a single batch query
+            if counter % 60 == 0:
                 try:
                     async with async_session_factory() as session:
-                        repo = RealtimeQuoteRepository(session)
-                        for ticker, item in LIVE_PRICES_STATE.items():
-                            if item["price"] > 0:
-                                existing = await repo.get_by_ticker(ticker)
-                                if existing:
+                        async with session.begin():
+                            repo = RealtimeQuoteRepository(session)
+                            existing_map = {q.ticker.upper(): q for q in await repo.get_all(limit=20)}
+                            for ticker, item in LIVE_PRICES_STATE.items():
+                                if item["price"] > 0 and ticker in existing_map:
+                                    existing = existing_map[ticker]
                                     existing.price = item["price"]
                                     existing.change_pct = item["change_pct"]
                                     existing.change_value = item.get("change_value")
-                        await session.commit()
                 except Exception as dbe:
                     logger.debug(f"Periodic PG tick sync error: {dbe}")
 
-            # Maintain exact 1-second interval
             elapsed = time.time() - start_ts
             sleep_duration = max(0.05, 1.0 - elapsed)
             await asyncio.sleep(sleep_duration)

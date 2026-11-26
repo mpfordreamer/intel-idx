@@ -1,7 +1,7 @@
 <script lang="ts">
   import Navbar from '../../../components/layout/Navbar.svelte';
   import Footer from '../../../components/layout/Footer.svelte';
-  import { t } from '../../../lib/i18n';
+  import { t, language } from '../../../lib/i18n';
   import {
     CaretLeft,
     CheckCircle,
@@ -14,10 +14,12 @@
 </script>
 
 <svelte:head>
-  <title>Warren Buffett Mindset | IDX-Intel AI</title>
+  <title>{$language === 'en' ? 'Warren Buffett Mindset | IDX-Intel AI' : 'Warren Buffett Mindset | IDX-Intel AI'}</title>
   <meta
     name="description"
-    content="Prinsip dasar investasi ala Warren Buffett: Circle of Competence, analogi kartu 20 pukulan, dan cara menyikapi volatilitas Mr. Market."
+    content={$language === 'en'
+      ? "Core Warren Buffett investing principles: Circle of Competence, the 20-Slot Punch Card analogy, and handling Mr. Market's emotional swings."
+      : "Prinsip dasar investasi ala Warren Buffett: Circle of Competence, analogi kartu 20 pukulan, dan cara menyikapi volatilitas Mr. Market."}
   />
 </svelte:head>
 
@@ -71,61 +73,91 @@
 
       <section class="space-y-4">
         <h2 class="font-outfit font-bold text-2xl text-white">
-          Lingkaran Kompetensi (Circle of Competence)
+          {$language === 'en' ? 'Circle of Competence' : 'Lingkaran Kompetensi (Circle of Competence)'}
         </h2>
-        <p>
-          Di pasar modal Indonesia terdapat lebih dari 900 saham tercatat. Sebagian besar investor pemula terjebak mencoba menganalisis semuanya: hari ini membaca saham perbankan, besok mengejar emiten teknologi yang sedang reli, lusa membeli saham tambang mineral yang sedang viral di media sosial.
-        </p>
-        <p>
-          Warren Buffett dan mitranya Charlie Munger mengajarkan pendekatan sebaliknya. Ukuran lingkaran pengetahuan Anda tidak menjadi penentu hasil investasi; yang menentukan adalah kejujuran Anda dalam mengenali batas lingkaran tersebut. Mengetahui apa yang tidak Anda pahami sama berharganya dengan apa yang Anda kuasai.
-        </p>
-        <p>
-          Bila pekerjaan harian Anda di sektor ritel atau logistik, Anda memiliki pemahaman langsung tentang bagaimana barang bergerak dan merek apa yang selalu dicari konsumen. Jadikan pemahaman nyata tersebut sebagai dasar memilih perusahaan, bukan rumor dari grup obrolan.
-        </p>
+        {#if $language === 'en'}
+          <p>
+            Over 900 stocks trade on the Indonesia Stock Exchange. Most retail investors fall into the trap of trying to track every single one: reading bank financials today, chasing rallying tech counters tomorrow, and buying speculative mineral miners trending on social media the day after.
+          </p>
+          <p>
+            Warren Buffett and Charlie Munger taught the opposite approach. The size of your knowledge circle rarely determines returns; what matters is honesty about where its boundaries lie. Knowing what you do not understand is just as valuable as mastering what you do.
+          </p>
+          <p>
+            If your daily work sits in retail or logistics, you already have first-hand intuition on inventory turnover and enduring consumer brands. Use that lived domain understanding to evaluate businesses instead of chasing chat-group rumors.
+          </p>
+        {:else}
+          <p>
+            Di pasar modal Indonesia terdapat lebih dari 900 saham tercatat. Sebagian besar investor pemula terjebak mencoba menganalisis semuanya: hari ini membaca saham perbankan, besok mengejar emiten teknologi yang sedang reli, lusa membeli saham tambang mineral yang sedang viral di media sosial.
+          </p>
+          <p>
+            Warren Buffett dan mitranya Charlie Munger mengajarkan pendekatan sebaliknya. Ukuran lingkaran pengetahuan Anda tidak menjadi penentu hasil investasi; yang menentukan adalah kejujuran Anda dalam mengenali batas lingkaran tersebut. Mengetahui apa yang tidak Anda pahami sama berharganya dengan apa yang Anda kuasai.
+          </p>
+          <p>
+            Bila pekerjaan harian Anda di sektor ritel atau logistik, Anda memiliki pemahaman langsung tentang bagaimana barang bergerak dan merek apa yang selalu dicari konsumen. Jadikan pemahaman nyata tersebut sebagai dasar memilih perusahaan, bukan rumor dari grup obrolan.
+          </p>
+        {/if}
       </section>
 
       <section class="space-y-4">
         <h2 class="font-outfit font-bold text-2xl text-white">
-          Analogi Kartu 20 Pukulan (The 20-Slot Punch Card)
+          {$language === 'en' ? 'The 20-Slot Punch Card Analogy' : 'Analogi Kartu 20 Pukulan (The 20-Slot Punch Card)'}
         </h2>
-        <p>
-          Buffett sering memberikan ilustrasi sederhana kepada mahasiswa bisnis: bayangkan jika Anda hanya diberi satu kartu tiket dengan 20 lubang untuk seumur hidup. Setiap kali Anda membeli satu saham, satu lubang dicoblos. Setelah 20 lubang habis, Anda tidak boleh lagi membeli saham lain selamanya.
-        </p>
-        <p>
-          Aturan mental ini secara instan mengubah cara pandang investor. Anda tidak akan lagi mempertaruhkan modal pada saham gorengan berisiko tinggi demi keuntungan cepat beberapa persen. Anda akan menunggu dengan sabar sampai menemukan bisnis berkualitas tinggi yang dijual pada harga wajar.
-        </p>
+        {#if $language === 'en'}
+          <p>
+            Buffett often gave business students a simple mental exercise: imagine receiving a single ticket card with only 20 lifetime punches. Each time you buy a stock, one slot is punched. Once all 20 slots are used, you may never buy another share again.
+          </p>
+          <p>
+            That constraint immediately sharpens discipline. You stop risking capital on speculative momentum plays for minor short-term gains, and patiently wait until an exceptional business trades at a sensible price.
+          </p>
+        {:else}
+          <p>
+            Buffett sering memberikan ilustrasi sederhana kepada mahasiswa bisnis: bayangkan jika Anda hanya diberi satu kartu tiket dengan 20 lubang untuk seumur hidup. Setiap kali Anda membeli satu saham, satu lubang dicoblos. Setelah 20 lubang habis, Anda tidak boleh lagi membeli saham lain selamanya.
+          </p>
+          <p>
+            Aturan mental ini secara instan mengubah cara pandang investor. Anda tidak akan lagi mempertaruhkan modal pada saham gorengan berisiko tinggi demi keuntungan cepat beberapa persen. Anda akan menunggu dengan sabar sampai menemukan bisnis berkualitas tinggi yang dijual pada harga wajar.
+          </p>
+        {/if}
       </section>
 
       <section class="space-y-4">
         <h2 class="font-outfit font-bold text-2xl text-white">
-          Menyikapi Emosi Pasar (Mr. Market)
+          {$language === 'en' ? 'Handling Market Emotion (Mr. Market)' : 'Menyikapi Emosi Pasar (Mr. Market)'}
         </h2>
-        <p>
-          Pasar saham adalah mekanisme lelang harian yang digerakkan oleh persepsi manusia. Benjamin Graham mengibaratkannya sebagai seorang rekan bisnis bernama <em>Mr. Market</em> yang setiap hari datang menawarkan harga untuk membeli atau menjual porsi bisnis Anda.
-        </p>
-        <p>
-          Ketika suasana hatinya ceria, dia menawarkan harga beli yang terlampau tinggi. Namun saat panik melanda ekonomi, dia menjual saham emiten hebat dengan diskon besar-besaran. Investor yang memiliki mindset kokoh tidak ikut terombang-ambing kepanikan Mr. Market; mereka memanfaatkannya untuk mengakumulasi saham berkualitas dengan batas aman nilai (<em>Margin of Safety</em>).
-        </p>
+        {#if $language === 'en'}
+          <p>
+            The stock market is a daily auction driven by human sentiment. Benjamin Graham pictured it as a business partner named <em>Mr. Market</em> who knocks every day offering to buy your stake or sell you his at quoted prices.
+          </p>
+          <p>
+            When he is euphoric, he quotes steep valuations. During macro panic, he puts durable businesses on deep clearance. Grounded investors do not take cues from Mr. Market's mood; they use his fear to accumulate strong enterprises with a wide <em>Margin of Safety</em>.
+          </p>
+        {:else}
+          <p>
+            Pasar saham adalah mekanisme lelang harian yang digerakkan oleh persepsi manusia. Benjamin Graham mengibaratkannya sebagai seorang rekan bisnis bernama <em>Mr. Market</em> yang setiap hari datang menawarkan harga untuk membeli atau menjual porsi bisnis Anda.
+          </p>
+          <p>
+            Ketika suasana hatinya ceria, dia menawarkan harga beli yang terlampau tinggi. Namun saat panik melanda ekonomi, dia menjual saham emiten hebat dengan diskon besar-besaran. Investor yang memiliki mindset kokoh tidak ikut terombang-ambing kepanikan Mr. Market; mereka memanfaatkannya untuk mengakumulasi saham berkualitas dengan batas aman nilai (<em>Margin of Safety</em>).
+          </p>
+        {/if}
       </section>
 
       <!-- Key Takeaways Box -->
       <div class="p-6 sm:p-8 rounded-2xl bg-emerald-950/20 border border-emerald-500/30">
         <h3 class="font-outfit font-bold text-emerald-400 text-lg sm:text-xl flex items-center gap-2 mb-4">
           <CheckCircle size={22} weight="fill" />
-          Prinsip Utama:
+          {$language === 'en' ? 'Core Takeaways:' : 'Prinsip Utama:'}
         </h3>
         <ul class="space-y-2.5 text-sm sm:text-base text-slate-300">
           <li class="flex items-start gap-2">
             <span class="text-emerald-400 font-bold">•</span>
-            <span>Batasi investasi hanya pada model bisnis yang alur kas dan penjualannya Anda pahami secara logis.</span>
+            <span>{$language === 'en' ? 'Restrict investments to business models whose revenue drivers and cash flows you logically understand.' : 'Batasi investasi hanya pada model bisnis yang alur kas dan penjualannya Anda pahami secara logis.'}</span>
           </li>
           <li class="flex items-start gap-2">
             <span class="text-emerald-400 font-bold">•</span>
-            <span>Fluktuasi harga jangka pendek di layar bursa bukanlah cerminan langsung nilai riil suatu perusahaan.</span>
+            <span>{$language === 'en' ? "Daily screen price fluctuations do not directly mirror a company's intrinsic business value." : 'Fluktuasi harga jangka pendek di layar bursa bukanlah cerminan langsung nilai riil suatu perusahaan.'}</span>
           </li>
           <li class="flex items-start gap-2">
             <span class="text-emerald-400 font-bold">•</span>
-            <span>Kesabaran menunggu momentum harga diskon adalah keunggulan terbesar pemodal individu.</span>
+            <span>{$language === 'en' ? 'Patience to wait for discounted valuations is the individual investor’s single greatest edge.' : 'Kesabaran menunggu momentum harga diskon adalah keunggulan terbesar pemodal individu.'}</span>
           </li>
         </ul>
       </div>

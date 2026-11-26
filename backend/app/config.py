@@ -115,16 +115,40 @@ class Settings(BaseSettings):
     # Finnhub Financial API Configuration
     FINNHUB_API_KEY: str | None = Field(default=None, description="Finnhub Financial API Key for US market data")
 
-    # ==============================================================================
     # [CONFIG] DEFAULT AI ANALYSIS ENGINE SELECTION
     # Options:
     #   - "hermes"    : Nous Hermes Agent (:8642) for deep cognitive forensics & dossiers
     #   - "langgraph" : LangGraph / LLMFactory for fast quantitative & deterministic logic
-    # ==============================================================================
     DEFAULT_ANALYSIS_ENGINE: str = Field(
         default="hermes",
         description="Default engine for market intelligence and forensics ('hermes' or 'langgraph')"
     )
+
+    # AI Router Mode Switcher ("default" | "bifrost" | "9router")
+    AI_ROUTER_MODE: str = Field(
+        default="default",
+        description="Global AI router default ('default', 'bifrost', or '9router')",
+    )
+    XAU_AI_ROUTER_MODE: str = Field(
+        default="default",
+        description="AI router mode for /gold-analysis (XAU): 'default', 'bifrost', or '9router'",
+    )
+    IHSG_AI_ROUTER_MODE: str = Field(
+        default="default",
+        description="AI router mode for /ihsg (IDX): 'default', 'bifrost', or '9router'",
+    )
+
+    # Bifrost Gateway (opt-in via .env)
+    BIFROST_BASE_URL: str | None = Field(default=None, description="Bifrost OpenAI-compatible gateway URL")
+    BIFROST_API_KEY: str | None = Field(default=None, description="Bifrost Virtual API Key")
+    LLM_MODEL_NAME: str = Field(default="gemini/gemini-3.5-flash", description="Target model identifier for Bifrost gateway")
+    OPENAI_BASE_URL: str | None = Field(default=None, description="Optional OpenAI-compatible base URL override")
+    OPENAI_API_KEY: str | None = Field(default=None, description="Optional OpenAI-compatible API key override")
+
+    # 9Router Gateway (opt-in via .env)
+    NINE_ROUTER_BASE_URL: str = Field(default="http://127.0.0.1:20128/v1", description="9Router OpenAI-compatible gateway URL")
+    NINE_ROUTER_API_KEY: str | None = Field(default=None, description="9Router API Key")
+    NINE_ROUTER_MODEL: str = Field(default="gemini-2.5-flash", description="Target model identifier for 9Router gateway")
 
     # WAHA (WhatsApp HTTP API) Configuration
     WAHA_BASE_URL: str = Field(
@@ -141,6 +165,7 @@ class Settings(BaseSettings):
     BROADCAST_CHAT_ID_CRYPTO: str | None = Field(default=None, description="Dedicated Target WhatsApp Group ID for Crypto & WhaleAlpha alerts")
     BROADCAST_CHAT_ID_XAU: str | None = Field(default=None, description="Dedicated Target WhatsApp Group ID for Gold / Bullion alerts")
     BROADCAST_CHAT_ID_COMMODITY: str | None = Field(default=None, description="Dedicated Target WhatsApp Group ID for Global Commodity alerts (separate from Ternak News)")
+    BROADCAST_CHAT_ID_MINDSET: str | None = Field(default="120363430810440986@g.us", description="Target WhatsApp Group ID for General Group Ternak Saham Community Mindset & Weekly Macro Summary")
     BROADCAST_CHANNELS_CONFIG: str | None = Field(default=None, description="JSON string mapping categories to multi-target platforms (WhatsApp, Telegram, Discord)")
     ALWAYS_NOTIFY_WA: bool = Field(default=False, description="Send all events to WA regardless of category for testing")
 
@@ -151,6 +176,7 @@ class Settings(BaseSettings):
         "BROADCAST_CHAT_ID_CRYPTO",
         "BROADCAST_CHAT_ID_XAU",
         "BROADCAST_CHAT_ID_COMMODITY",
+        "BROADCAST_CHAT_ID_MINDSET",
         mode="before",
     )
     @classmethod
@@ -188,6 +214,10 @@ class Settings(BaseSettings):
     TERNAK_NEWS_STARTUP_DELAY_SECONDS: int = Field(default=15, description="Delay in seconds after boot before checking catch-up to ensure WAHA socket is ready")
 
     # Scheduler & Throttling
+    ENABLE_BACKGROUND_WORKER: bool = Field(
+        default=True,
+        description="Run APScheduler cron jobs, Redis stream consumers, and Playwright scrapers inside this process",
+    )
     SCRAPE_INTERVAL_MINUTES: int = Field(default=5, description="Interval for RSS and announcement scraping")
     RATE_LIMIT_COMMANDS_PER_MINUTE: int = Field(
         default=10, description="Max interactive WA commands per minute per phone number"

@@ -256,7 +256,7 @@ print("Notifikasi Terkirim:", res.status_code == 200)`,
 </script>
 
 <svelte:head>
-  <title>API Documentation & Developer Reference — Index Intelligence</title>
+  <title>API Documentation & Developer Reference - Index Intelligence</title>
   <meta
     name="description"
     content="Official API Documentation and Reference for Index Intelligence platform. Complete guides, parameters, cURL examples, and endpoints."
@@ -278,8 +278,8 @@ print("Notifikasi Terkirim:", res.status_code == 200)`,
             }
           }}
           type="button"
-          class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-semibold text-slate-200 hover:text-white transition-all shadow-sm cursor-pointer"
-          aria-label="Kembali ke halaman sebelumnya"
+          class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-semibold text-slate-200 hover:text-white transition-all shadow-sm cursor-pointer min-h-[44px] sm:min-h-0"
+          aria-label={$language === 'en' ? 'Back to previous page' : 'Kembali ke halaman sebelumnya'}
         >
           <CaretLeft size={16} class="text-[#E1242E]" />
           <span>{$language === 'en' ? 'Back' : 'Kembali'}</span>

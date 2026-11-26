@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from app.config import get_settings
 from app.routers import (
     health_router,
@@ -22,6 +22,8 @@ from app.routers import (
 )
 from app.routers.websocket_router import router as websocket_router
 from app.utils.db_session import engine
+from app.utils.http_client import init_http_client, close_http_client
+from app.utils.redis import close_redis_pool
 
 from app.utils.logger import get_logger, setup_logging
 from app.scheduler import scheduler
@@ -42,6 +44,7 @@ async def lifespan(app: FastAPI):
         environment=settings.ENVIRONMENT,
         debug=settings.DEBUG,
     )
+    await init_http_client()
     
     # Ensure database schema is up-to-date
     try:
@@ -62,71 +65,99 @@ async def lifespan(app: FastAPI):
     except Exception as dbe:
         logger.warning(f"Database schema patch check: {dbe}")
 
-    # Seed/sync real-time quotes to PostgreSQL SSOT, then start 1-second WebSocket broadcaster
-    async def _init_realtime_data_pipeline():
-        try:
-            from app.services.realtime_market_sync_service import RealtimeMarketSyncService
-            svc = RealtimeMarketSyncService()
-            count = await svc.sync_all_quotes()
-            logger.info(f"Initial real-time quotes sync to PostgreSQL SSOT completed ({count} records).")
-        except Exception as se:
-            logger.warning(f"Initial real-time sync failed: {se}")
+    if settings.ENABLE_BACKGROUND_WORKER:
+        async def _init_realtime_data_pipeline():
+            try:
+                from app.services.realtime_market_sync_service import RealtimeMarketSyncService
+                svc = RealtimeMarketSyncService()
+                count = await svc.sync_all_quotes()
+                logger.info(f"Initial real-time quotes sync to PostgreSQL SSOT completed ({count} records).")
+            except Exception as se:
+                logger.warning(f"Initial real-time sync failed: {se}")
 
-        # Start 1-second WebSocket real-time market broadcaster loop after DB is hydrated
+            from app.services.realtime_stream_service import start_1s_broadcaster_loop
+            app.state.broadcaster_task = asyncio.create_task(start_1s_broadcaster_loop())
+            logger.info("Real-time WebSocket market broadcaster started.")
+
+            async def _startup_fundamental_check():
+                await asyncio.sleep(5)
+                try:
+                    root_cache = Path(__file__).resolve().parent.parent / "cache"
+                    us_cache = list((root_cache / "us" / "fundamental").glob("*.json")) if (root_cache / "us" / "fundamental").exists() else []
+                    idx_cache = list((root_cache / "idx" / "fundamental").glob("*.json")) if (root_cache / "idx" / "fundamental").exists() else []
+                    if len(us_cache) == 0 or len(idx_cache) == 0:
+                        logger.info("Stock fundamental cache is empty on startup. Triggering initial boot background sync...")
+                        from app.services.yahoo_fundamental_service import YahooFundamentalService
+                        yfs = YahooFundamentalService()
+                        await yfs.sync_all_stock_fundamentals()
+                        logger.info("Initial boot stock fundamentals sync completed.")
+                except Exception as fe:
+                    logger.warning(f"Initial boot fundamental sync failed: {fe}")
+
+            asyncio.create_task(_startup_fundamental_check())
+
+            async def _startup_macro_cache_warmup():
+                await asyncio.sleep(3)
+                try:
+                    root_cache = Path(__file__).resolve().parent.parent / "cache"
+                    idx_macro_file = root_cache / "idx" / "macro_subagent_latest.json"
+                    us_macro_file = root_cache / "us" / "macro_subagent_latest.json"
+                    comm_proxy_file = root_cache / "commodity" / "commodity_proxies_latest.json"
+
+                    from app.services.hermes_service import HermesService
+                    hermes = HermesService()
+
+                    tasks = []
+                    if not idx_macro_file.exists():
+                        tasks.append(hermes.get_indonesian_macro_subagent(force_refresh=False))
+                    if not us_macro_file.exists():
+                        tasks.append(hermes.get_us_macro_subagent(force_refresh=False))
+                    if not comm_proxy_file.exists():
+                        tasks.append(hermes.get_commodity_equity_proxies(force_refresh=False))
+
+                    if tasks:
+                        logger.info(f"Pre-warming {len(tasks)} missing macro intelligence cache files on startup...")
+                        await asyncio.gather(*tasks, return_exceptions=True)
+                        logger.info("Macro intelligence startup cache warmup completed.")
+                except Exception as mw_err:
+                    logger.warning(f"Startup macro cache warmup check: {mw_err}")
+
+            asyncio.create_task(_startup_macro_cache_warmup())
+
+        asyncio.create_task(_init_realtime_data_pipeline())
+
+        from app.scheduler import _document_queue_worker
+        app.state.queue_worker_task = asyncio.create_task(_document_queue_worker())
+
+        scheduler.start()
+        logger.info("Background scheduler started (cron */5)")
+
+        async def _startup_catchup_wrapper():
+            delay = getattr(settings, "TERNAK_NEWS_STARTUP_DELAY_SECONDS", 15)
+            logger.info(f"Local device catch-up worker will check in {delay}s after WAHA socket initializes...")
+            await asyncio.sleep(delay)
+            try:
+                from app.services.sector_service import SectorIntelligenceService
+                sec_svc = SectorIntelligenceService()
+                res = await sec_svc.check_and_run_daily_ternak_news_catchup()
+                logger.info(f"Local device catch-up check completed: {res}")
+            except Exception as e:
+                logger.error(f"Error during startup catch-up execution: {e}")
+
+        app.state.catchup_task = asyncio.create_task(_startup_catchup_wrapper())
+    else:
         from app.services.realtime_stream_service import start_1s_broadcaster_loop
         app.state.broadcaster_task = asyncio.create_task(start_1s_broadcaster_loop())
-        logger.info("1-Second WebSocket market broadcaster started.")
-
-        # Initial boot fundamental cache check: if disk cache has 0 files, trigger async background sync
-        async def _startup_fundamental_check():
-            await asyncio.sleep(5)  # Wait for main event loop & DB connection pool stabilization
-            try:
-                from pathlib import Path
-                root_cache = Path(__file__).resolve().parent.parent / "cache"
-                us_cache = list((root_cache / "us" / "fundamental").glob("*.json")) if (root_cache / "us" / "fundamental").exists() else []
-                idx_cache = list((root_cache / "idx" / "fundamental").glob("*.json")) if (root_cache / "idx" / "fundamental").exists() else []
-                if len(us_cache) == 0 or len(idx_cache) == 0:
-                    logger.info("Stock fundamental cache is empty on startup. Triggering initial boot background sync...")
-                    from app.services.yahoo_fundamental_service import YahooFundamentalService
-                    yfs = YahooFundamentalService()
-                    await yfs.sync_all_stock_fundamentals()
-                    logger.info("Initial boot stock fundamentals sync completed.")
-            except Exception as fe:
-                logger.warning(f"Initial boot fundamental sync failed: {fe}")
-
-        asyncio.create_task(_startup_fundamental_check())
-
-    asyncio.create_task(_init_realtime_data_pipeline())
-
-    # Start the dedicated queue worker
-    from app.scheduler import _document_queue_worker
-    app.state.queue_worker_task = asyncio.create_task(_document_queue_worker())
-    
-    scheduler.start()
-    logger.info("Background scheduler started (cron */5)")
-    
-    # Startup catch-up background task for Local Device
-    async def _startup_catchup_wrapper():
-        delay = getattr(settings, "TERNAK_NEWS_STARTUP_DELAY_SECONDS", 15)
-        logger.info(f"Local device catch-up worker will check in {delay}s after WAHA socket initializes...")
-        await asyncio.sleep(delay)
-        try:
-            from app.services.sector_service import SectorIntelligenceService
-            sec_svc = SectorIntelligenceService()
-            res = await sec_svc.check_and_run_daily_ternak_news_catchup()
-            logger.info(f"Local device catch-up check completed: {res}")
-        except Exception as e:
-            logger.error(f"Error during startup catch-up execution: {e}")
-
-    app.state.catchup_task = asyncio.create_task(_startup_catchup_wrapper())
+        logger.info("API-only mode active (ENABLE_BACKGROUND_WORKER=false); WebSocket broadcaster started.")
 
     yield
-    
+
     logger.info("Shutting down IDX-Intel AI Service... Closing database pool")
-    try:
-        scheduler.shutdown(wait=False)
-    except Exception as se:
-        logger.warning(f"Error during fast scheduler shutdown: {se}")
+    if settings.ENABLE_BACKGROUND_WORKER:
+        try:
+            scheduler.shutdown(wait=False)
+        except Exception as se:
+            logger.warning(f"Error during fast scheduler shutdown: {se}")
     if hasattr(app.state, "queue_worker_task"):
         app.state.queue_worker_task.cancel()
     if hasattr(app.state, "broadcaster_task"):
@@ -134,8 +165,27 @@ async def lifespan(app: FastAPI):
     if hasattr(app.state, "catchup_task"):
         app.state.catchup_task.cancel()
     logger.info("Background scheduler stopped")
+    await close_http_client()
+    await close_redis_pool()
     await engine.dispose()
     logger.info("Database pool closed gracefully")
+
+
+OPENAPI_TAGS = [
+    {"name": "Health", "description": "Service liveness, PostgreSQL connectivity, Redis queues, and runtime metrics."},
+    {"name": "IDX Intelligence", "description": "Indonesia Stock Exchange (BEI) macro analysis, commodity proxies, conglomerates, and equity forensics."},
+    {"name": "US Intelligence", "description": "Wall Street (S&P 500 & NASDAQ) macro indicators, sector rotations, congressional trades, and equity forensics."},
+    {"name": "Global Macro and Commodities", "description": "Global market barometer, 12 physical commodities charts, macroeconomic regime, and session ticker feeds."},
+    {"name": "Gold & Precious Metals Intelligence", "description": "Spot Gold (XAU/USD) fundamental drivers, simultaneous data arbitrage, and specialist council."},
+    {"name": "Bitcoin & Crypto Intelligence", "description": "Bitcoin halving cycle, institutional ETF flows, macro-to-crypto sensitivity, and WhaleAlpha signals."},
+    {"name": "News and Trading Council", "description": "Multi-asset financial news feeds, 2-year TradingView calendar, and automated What-If trading council."},
+    {"name": "Broadcast & Multi-Channel Alerting", "description": "Outbound intelligence alerts, community mindset broadcasts, website feeds, and dynamic channel routing."},
+    {"name": "AI Chatbot & Expert Personas", "description": "Interactive multi-persona AI advisory and Qdrant RAG knowledge base diagnostics."},
+    {"name": "WhatsApp HTTP API (WAHA) Controller", "description": "WhatsApp session lifecycle, QR pairing, group discovery, and outbound text dispatch."},
+    {"name": "WAHA Webhook", "description": "Inbound WhatsApp webhook handler for interactive bot commands."},
+    {"name": "Monitoring & Scraping", "description": "Manual scraper triggers, distributed circuit breakers, DLQ inspection, and LLM tier health checks."},
+    {"name": "Real-Time WebSocket", "description": "1-second full-duplex WebSocket streaming endpoint for live market ticks."},
+]
 
 
 def create_app() -> FastAPI:
@@ -143,9 +193,13 @@ def create_app() -> FastAPI:
     Factory function for FastAPI application instance.
     """
     application = FastAPI(
-        title="IDX-Intel AI Enterprise Corporate Action Intelligence Bot",
-        description="Autonomous AI Agent Backend for IDX Corporate Action Intelligence & WhatsApp Alerting",
-        version="1.0.0",
+        title="IDX-Intel AI & US-Intel AI Enterprise API",
+        description=(
+            "Multi-asset capital market intelligence REST & WebSocket API covering IDX (BEI), "
+            "Wall Street, Global Macro, Precious Metals, Crypto, and automated multi-channel alerts."
+        ),
+        version="2.0.0",
+        openapi_tags=OPENAPI_TAGS,
         lifespan=lifespan,
     )
 
@@ -253,111 +307,18 @@ def create_app() -> FastAPI:
     application.include_router(news_router)
     application.include_router(websocket_router)
 
-    # Resolve robust absolute path for frontend directory
-    FRONTEND_DIR = Path("/frontend")
-    if not FRONTEND_DIR.exists():
-        FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent / "frontend"
-
-    NO_CACHE_HEADERS = {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache", "Expires": "0"}
-
-    # UI Pages (include_in_schema=False so they do not pollute OpenAPI /docs)
-    @application.get("/", summary="IDX-Intel AI Home (Next.js)", include_in_schema=False)
-    async def root_index(request: Request):
-        out_index = FRONTEND_DIR / "out" / "index.html"
-        if out_index.exists():
-            return FileResponse(out_index, headers=NO_CACHE_HEADERS)
-        legacy_index = FRONTEND_DIR / "index.html"
-        if legacy_index.exists():
-            return FileResponse(legacy_index, headers=NO_CACHE_HEADERS)
+    @application.get("/", summary="IDX-Intel AI API Root", include_in_schema=False)
+    async def root_index():
         return JSONResponse(
             status_code=200,
             content={
-                "service": "IDX-Intel AI Enterprise Corporate Action Intelligence Bot",
+                "service": "IDX-Intel AI Enterprise Corporate Action Intelligence API",
                 "version": "2.0.0",
-                "edition": "Merah Putih Edition 🇮🇩",
-                "docs_url": "http://localhost:8045/docs",
-                "health_url": "http://localhost:8045/health",
+                "edition": "Merah Putih Edition",
+                "docs_url": "/docs",
+                "health_url": "/health",
             },
         )
-
-    @application.get("/chat", include_in_schema=False)
-    async def serve_chat():
-        for p in [FRONTEND_DIR / "out" / "chat.html", FRONTEND_DIR / "out" / "chat" / "index.html"]:
-            if p.exists():
-                return FileResponse(p, headers=NO_CACHE_HEADERS)
-        out_index = FRONTEND_DIR / "out" / "index.html"
-        if out_index.exists():
-            return FileResponse(out_index, headers=NO_CACHE_HEADERS)
-        return JSONResponse(status_code=404, content={"detail": "Chat page building or not found"})
-
-    @application.get("/demo", include_in_schema=False)
-    async def serve_demo():
-        for p in [FRONTEND_DIR / "out" / "demo.html", FRONTEND_DIR / "out" / "demo" / "index.html"]:
-            if p.exists():
-                return FileResponse(p, headers=NO_CACHE_HEADERS)
-        out_index = FRONTEND_DIR / "out" / "index.html"
-        if out_index.exists():
-            return FileResponse(out_index, headers=NO_CACHE_HEADERS)
-        return JSONResponse(status_code=404, content={"detail": "Demo page building or not found"})
-
-    @application.get("/stocks", include_in_schema=False)
-    async def serve_stocks():
-        for p in [FRONTEND_DIR / "out" / "stocks.html", FRONTEND_DIR / "out" / "stocks" / "index.html"]:
-            if p.exists():
-                return FileResponse(p, headers=NO_CACHE_HEADERS)
-        for p in [FRONTEND_DIR / "out" / "market-system.html", FRONTEND_DIR / "out" / "market-system" / "index.html"]:
-            if p.exists():
-                return FileResponse(p, headers=NO_CACHE_HEADERS)
-        out_index = FRONTEND_DIR / "out" / "index.html"
-        if out_index.exists():
-            return FileResponse(out_index, headers=NO_CACHE_HEADERS)
-        return JSONResponse(status_code=404, content={"detail": "Stocks page building or not found"})
-
-    @application.get("/connect", include_in_schema=False)
-    async def serve_connect():
-        for p in [FRONTEND_DIR / "out" / "connect.html", FRONTEND_DIR / "out" / "connect" / "index.html"]:
-            if p.exists():
-                return FileResponse(p, headers=NO_CACHE_HEADERS)
-        out_index = FRONTEND_DIR / "out" / "index.html"
-        if out_index.exists():
-            return FileResponse(out_index, headers=NO_CACHE_HEADERS)
-        return JSONResponse(status_code=404, content={"detail": "Connect page building or not found"})
-
-    @application.get("/market-system", include_in_schema=False)
-    async def serve_market_system():
-        for p in [FRONTEND_DIR / "out" / "market-system.html", FRONTEND_DIR / "out" / "market-system" / "index.html"]:
-            if p.exists():
-                return FileResponse(p, headers=NO_CACHE_HEADERS)
-        out_index = FRONTEND_DIR / "out" / "index.html"
-        if out_index.exists():
-            return FileResponse(out_index, headers=NO_CACHE_HEADERS)
-        return JSONResponse(status_code=404, content={"detail": "Market System page building or not found"})
-
-    @application.get("/favicon.ico", include_in_schema=False)
-    async def serve_favicon():
-        fav = FRONTEND_DIR / "favicon.ico"
-        if fav.exists():
-            return FileResponse(fav, headers=NO_CACHE_HEADERS)
-        svg_favicon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">💸</text></svg>'
-        from fastapi.responses import Response
-        return Response(content=svg_favicon, media_type="image/svg+xml", headers=NO_CACHE_HEADERS)
-
-    # Static Assets Mounting (Direct filesystem mount without Swagger clutter)
-    if FRONTEND_DIR.exists():
-        from fastapi.staticfiles import StaticFiles
-        out_dir = FRONTEND_DIR / "out"
-        if (out_dir / "_app").exists():
-            application.mount("/_app", StaticFiles(directory=str(out_dir / "_app")), name="svelte_static")
-        if (out_dir / "_next").exists():
-            application.mount("/_next", StaticFiles(directory=str(out_dir / "_next")), name="next_static")
-        if (FRONTEND_DIR / "static" / "assets").exists():
-            application.mount("/assets", StaticFiles(directory=str(FRONTEND_DIR / "static" / "assets")), name="assets_static")
-        elif (FRONTEND_DIR / "public" / "assets").exists():
-            application.mount("/assets", StaticFiles(directory=str(FRONTEND_DIR / "public" / "assets")), name="assets_public")
-        elif (FRONTEND_DIR / "assets").exists():
-            application.mount("/assets", StaticFiles(directory=str(FRONTEND_DIR / "assets")), name="assets_legacy")
-    else:
-        print(f"WARNING: Frontend directory not found at {FRONTEND_DIR}")
 
     return application
 

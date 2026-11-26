@@ -11,6 +11,7 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 from app.schemas.event_schema import ScrapedRawDocument
 from app.scrapers.base_scraper import BaseScraper
 from app.services.sector_mapping import extract_idx_ticker_from_text
+from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 
 logger = get_logger("scraper.idxchannel")
@@ -40,20 +41,20 @@ class IDXChannelScraper(BaseScraper):
     )
     async def _fetch_html(self, url: str) -> str:
         """
-        Asynchronously fetches HTML content using httpx with desktop User-Agent.
+        Asynchronously fetches HTML content using shared pooled httpx client with desktop User-Agent.
         """
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-            headers = {
-                "User-Agent": (
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-                ),
-                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                "Accept-Language": "id,en-US;q=0.9,en;q=0.8",
-            }
-            response = await client.get(url, headers=headers)
-            response.raise_for_status()
-            return response.text
+        client = get_http_client()
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+            ),
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "id,en-US;q=0.9,en;q=0.8",
+        }
+        response = await client.get(url, headers=headers, timeout=15.0)
+        response.raise_for_status()
+        return response.text
 
     def _parse_wib_datetime(self, raw_date: str) -> datetime:
         """
@@ -139,14 +140,18 @@ class IDXChannelScraper(BaseScraper):
         return items
 
     async def _hydrate_amp_article(
-        self, client: httpx.AsyncClient, slug: str, fallback_title: str
+        self,
+        client: httpx.AsyncClient,
+        slug: str,
+        fallback_title: str,
+        headers: dict[str, str] | None = None,
     ) -> str:
         """
         Fetches AMP version of article for clean paragraph extraction without ads or JS scripts.
         """
         amp_url = f"{self.AMP_BASE_URL}/{slug}"
         try:
-            response = await client.get(amp_url, timeout=10.0)
+            response = await client.get(amp_url, headers=headers, timeout=10.0)
             if response.status_code != 200:
                 logger.warning(f"AMP returned status {response.status_code} for slug {slug}")
                 return fallback_title
@@ -194,24 +199,25 @@ class IDXChannelScraper(BaseScraper):
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             }
 
-            async with httpx.AsyncClient(headers=headers, follow_redirects=True) as client:
-                async def _hydrate_item(it: dict[str, Any]) -> ScrapedRawDocument:
-                    async with semaphore:
-                        raw_text = await self._hydrate_amp_article(
-                            client, it["slug"], it["title"]
-                        )
-                        ticker = extract_idx_ticker_from_text(title=it["title"], text=raw_text)
-                        return ScrapedRawDocument(
-                            ticker=ticker,
-                            title=it["title"],
-                            source_url=it["url"],
-                            publication_date=it["publication_date"],
-                            raw_text=raw_text,
-                            source_name=self.SOURCE_NAME,
-                        )
+            client = get_http_client()
 
-                tasks = [_hydrate_item(it) for it in items]
-                documents = await asyncio.gather(*tasks)
+            async def _hydrate_item(it: dict[str, Any]) -> ScrapedRawDocument:
+                async with semaphore:
+                    raw_text = await self._hydrate_amp_article(
+                        client, it["slug"], it["title"], headers=headers
+                    )
+                    ticker = extract_idx_ticker_from_text(title=it["title"], text=raw_text)
+                    return ScrapedRawDocument(
+                        ticker=ticker,
+                        title=it["title"],
+                        source_url=it["url"],
+                        publication_date=it["publication_date"],
+                        raw_text=raw_text,
+                        source_name=self.SOURCE_NAME,
+                    )
+
+            tasks = [_hydrate_item(it) for it in items]
+            documents = await asyncio.gather(*tasks)
 
             # Persist scraped results to cache
             self.save_to_cache(documents)

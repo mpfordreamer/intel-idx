@@ -9,9 +9,7 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 
-# ============================================================================
-# 1. TradingView News & Scraped Sentiment
-# ============================================================================
+# TradingView News & Scraped Sentiment
 
 class TradingViewNewsItem(BaseModel):
     id: Optional[str] = None
@@ -23,9 +21,7 @@ class TradingViewNewsItem(BaseModel):
     symbols: List[str] = Field(default_factory=list)
 
 
-# ============================================================================
-# 2. Economic Calendar (2+ Years)
-# ============================================================================
+# Economic Calendar (2+ Years)
 
 class EconomicEventItem(BaseModel):
     id: str
@@ -80,9 +76,7 @@ class CalendarSyncResponse(BaseModel):
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
 
-# ============================================================================
-# 3. 15 Specialist Arguments & Consensus Stance
-# ============================================================================
+# Specialist Arguments & Consensus Stance
 
 class KeyMetricItem(BaseModel):
     label: str
@@ -126,9 +120,7 @@ class CouncilArgumentsResponse(BaseModel):
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
 
-# ============================================================================
-# 4. What-If Scenario Matrix (3-Tier Institutional Pips & SMC)
-# ============================================================================
+# What-If Scenario Matrix (3-Tier Institutional Pips & SMC)
 
 class WhatIfScenarioItem(BaseModel):
     scenario_id: str = Field(description="HOT_SURPRISE, IN_LINE_CHOPPY, COOL_MISS")
@@ -155,9 +147,7 @@ class WhatIfMatrixResponse(BaseModel):
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
 
-# ============================================================================
-# 5. Hermes-Powered Council Debate & Grand Master Vance Ruling
-# ============================================================================
+# Hermes-Powered Council Debate & Grand Master Vance Ruling
 
 class CouncilDebateRequest(BaseModel):
     catalyst: str
@@ -184,9 +174,7 @@ class CouncilDebateResponse(BaseModel):
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
 
-# ============================================================================
-# 6. Multi-News Vault & Cascade Conflict Arbitration
-# ============================================================================
+# Multi-News Vault & Cascade Conflict Arbitration
 
 class SingleNewsVaultRequest(BaseModel):
     news_name: str
@@ -229,9 +217,7 @@ class CascadeDebateResponse(BaseModel):
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
 
-# ============================================================================
-# 7. Comprehensive Macro Stance & Regime Intelligence
-# ============================================================================
+# Comprehensive Macro Stance & Regime Intelligence
 
 class MacroAnalyzeRequest(BaseModel):
     focus_theme: str = Field(default="Federal Reserve Rate Cycle & Inflation Trajectory", description="Topik / fokus riset makro")
@@ -264,9 +250,7 @@ class MacroRegimeResponse(BaseModel):
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
 
-# ============================================================================
-# 8. Crypto Intelligence & Multi-Token Forensic Schemas
-# ============================================================================
+# Crypto Intelligence & Multi-Token Forensic Schemas
 
 class CryptoAnalyzeRequest(BaseModel):
     symbol: str = Field(default="BTC", description="Ticker kripto (BTC, ETH, SOL, atau custom token)")
@@ -294,9 +278,7 @@ class CryptoAnalyzeResponse(BaseModel):
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
 
-# ============================================================================
-# 9. 15 AI Specialist Trading Council for Crypto & Macro Transmission
-# ============================================================================
+# AI Specialist Trading Council for Crypto & Macro Transmission
 
 class CryptoCouncilArgumentsResponse(BaseModel):
     success: bool = True

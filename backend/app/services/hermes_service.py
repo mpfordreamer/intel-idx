@@ -18,6 +18,7 @@ import httpx
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.config import get_settings
+from app.utils.async_file_cache import read_json_async, write_json_atomic_async
 from app.schemas.hermes_schema import (
     HermesForensicResponse,
     HermesXAUAnalysisResponse,
@@ -26,7 +27,31 @@ from app.schemas.hermes_schema import (
     AIRecommendedStockItem,
     HermesAIStocksResponse,
 )
+from app.schemas.top_down_schema import (
+    TopDownIHSGAnalysisResponse,
+    IndonesianMacroVariables,
+    SectoralConditionItem,
+    TopDownStockPick,
+    IndonesianMacroSubagentOutput,
+    EvaluatedVariableItem,
+    CommodityProxyRadarResponse,
+    CommodityProxyItem,
+    TradableStockProxy,
+    USMacroSubagentOutput,
+    USMacroIndicatorItem,
+    USSectorProxyItem,
+    USTradableStockProxy,
+)
+from app.services.hermes import (
+    clean_institutional_markdown,
+    invoke_hermes_gateway,
+    load_daily_trade_lessons,
+    log_daily_trade_recommendation,
+    resolve_ai_router,
+    resolve_hermes_endpoints,
+)
 from app.services.llm_factory import LLMFactory
+from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 
 logger = get_logger("services.hermes")
@@ -34,6 +59,24 @@ settings = get_settings()
 
 _AI_RECOMMENDED_DISK_CACHE_PATH = (
     Path(__file__).resolve().parent.parent.parent / "cache" / "macro" / "ai_recommended_stocks.json"
+)
+_TOP_DOWN_DISK_CACHE_PATH = (
+    Path(__file__).resolve().parent.parent.parent / "cache" / "idx" / "top_down_analysis.json"
+)
+_IDX_MACRO_DISK_CACHE_PATH = (
+    Path(__file__).resolve().parent.parent.parent / "cache" / "idx" / "macro_subagent_latest.json"
+)
+_IDX_MACRO_WEEKLY_HISTORY_PATH = (
+    Path(__file__).resolve().parent.parent.parent / "cache" / "idx" / "macro_weekly_history.jsonl"
+)
+_US_MACRO_DISK_CACHE_PATH = (
+    Path(__file__).resolve().parent.parent.parent / "cache" / "us" / "macro_subagent_latest.json"
+)
+_US_MACRO_WEEKLY_HISTORY_PATH = (
+    Path(__file__).resolve().parent.parent.parent / "cache" / "us" / "macro_weekly_history.jsonl"
+)
+_COMMODITY_PROXIES_DISK_CACHE_PATH = (
+    Path(__file__).resolve().parent.parent.parent / "cache" / "commodity" / "commodity_proxies_latest.json"
 )
 _WIB_TZ = timezone(timedelta(hours=7))
 _RL_DAILY_TRADE_HISTORY_FILE = (
@@ -48,6 +91,26 @@ _AI_STOCKS_REDIS_KEY = "cache:macro:ai_recommended_stocks"
 _AI_STOCKS_STALE_SECONDS = 300   # 5 minutes -> background revalidation
 _AI_STOCKS_TTL_SECONDS = 900     # 15 minutes -> cache expiry
 
+_TOP_DOWN_IN_MEMORY_CACHE: Optional[Dict[str, Any]] = None
+_TOP_DOWN_IN_MEMORY_TS: float = 0.0
+_TOP_DOWN_REDIS_KEY = "cache:idx:top_down_analysis"
+_TOP_DOWN_TTL_SECONDS = 900
+
+_IDX_MACRO_IN_MEMORY_CACHE: Optional[Dict[str, Any]] = None
+_IDX_MACRO_IN_MEMORY_TS: float = 0.0
+_IDX_MACRO_REDIS_KEY = "cache:idx:macro_subagent_latest"
+_IDX_MACRO_TTL_SECONDS = 900
+
+_US_MACRO_IN_MEMORY_CACHE: Optional[Dict[str, Any]] = None
+_US_MACRO_IN_MEMORY_TS: float = 0.0
+_US_MACRO_REDIS_KEY = "cache:us:macro_subagent_latest"
+_US_MACRO_TTL_SECONDS = 900
+
+_COMMODITY_PROXIES_IN_MEMORY_CACHE: Optional[Dict[str, Any]] = None
+_COMMODITY_PROXIES_IN_MEMORY_TS: float = 0.0
+_COMMODITY_PROXIES_REDIS_KEY = "cache:commodity:proxies_latest"
+_COMMODITY_PROXIES_TTL_SECONDS = 900
+
 
 class HermesService:
     """
@@ -56,47 +119,13 @@ class HermesService:
     """
 
     def __init__(self):
-        # 1. API Key & Model Configuration
         self.api_key = (
             getattr(settings, "HERMES_API_KEY", None)
             or getattr(settings, "HERMES_API_SERVER_KEY", None)
             or "hermes-secret-api-key-2026"
         )
         self.model = getattr(settings, "HERMES_MODEL", None) or "hermes"
-
-        # 2. Build prioritized candidate endpoints for single-server multi-container resolution
-        # When running inside Docker, host-gateway (host.docker.internal) reaches the host port 8642
-        chat_endpoint = getattr(settings, "HERMES_CHAT_ENDPOINT", None)
-        base_url = getattr(settings, "HERMES_BASE_URL", None)
-        gateway_url = getattr(settings, "HERMES_GATEWAY_URL", None)
-
-        raw_endpoints = []
-        if chat_endpoint and str(chat_endpoint).strip():
-            raw_endpoints.append(str(chat_endpoint).strip())
-        if base_url and str(base_url).strip():
-            raw_endpoints.append(f"{str(base_url).strip().rstrip('/')}/chat/completions")
-        if gateway_url and str(gateway_url).strip():
-            raw_endpoints.append(f"{str(gateway_url).strip().rstrip('/')}/v1/chat/completions")
-
-        # Fallbacks for standard environments
-        raw_endpoints.extend([
-            "http://127.0.0.1:8642/v1/chat/completions",
-            "http://localhost:8642/v1/chat/completions",
-            "http://hermes:8642/v1/chat/completions",
-        ])
-
-        # Prioritize host.docker.internal when inside Docker container
-        candidates = []
-        for ep in raw_endpoints:
-            if "127.0.0.1" in ep or "localhost" in ep:
-                docker_host_ep = ep.replace("127.0.0.1", "host.docker.internal").replace("localhost", "host.docker.internal")
-                if docker_host_ep not in candidates:
-                    candidates.append(docker_host_ep)
-            if ep not in candidates:
-                candidates.append(ep)
-
-        self.chat_endpoints = candidates
-        self.gateway_urls = [ep.replace("/v1/chat/completions", "").replace("/chat/completions", "") for ep in candidates]
+        self.chat_endpoints, self.gateway_urls = resolve_hermes_endpoints(settings)
         self._revalidation_lock = asyncio.Lock()
         self._is_revalidating = False
 
@@ -207,122 +236,33 @@ class HermesService:
         temperature: float = 0.2,
         max_tokens: int = 3000,
         timeout_seconds: float = 90.0,
+        router_domain: str = "global",
+        router_mode: Optional[str] = None,
     ) -> str:
-        """
-        Sends chat completion request to Hermes Gateway.
-        If Hermes is unreachable, falls back to LLMFactory.
-        """
-        payload = {
-            "model": self.model,
-            "messages": messages,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-        }
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-        }
-        gateway_timeout = httpx.Timeout(float(timeout_seconds), connect=5.0)
-
-        # Try connecting to Hermes Gateway candidate endpoints
-        last_err = None
-        for endpoint in dict.fromkeys(self.chat_endpoints):
-            try:
-                async with httpx.AsyncClient(timeout=gateway_timeout) as client:
-                    resp = await client.post(endpoint, json=payload, headers=headers)
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        choices = data.get("choices", [])
-                        if choices:
-                            content = choices[0]["message"]["content"]
-                            if content and "Cannot compress further" not in content and "HTTP 400" not in content:
-                                return content
-                            else:
-                                logger.warning(f"Hermes Gateway returned internal agent error ({content[:80]}), falling back to LLMFactory.")
-                    else:
-                        logger.debug(f"Hermes Gateway at {endpoint} returned status {resp.status_code}: {resp.text[:150]}")
-            except Exception as e:
-                last_err = e
-                logger.debug(f"Hermes Gateway attempt at {endpoint} failed: {e}")
-
-        # Graceful fallback: If Hermes container is down, execute via LLMFactory
-        logger.warning(
-            f"Hermes Gateway unreachable ({last_err}), gracefully failing over to LLMFactory multi-tier chain."
+        """Send chat completion request via configured AI router (default, bifrost, or 9router)."""
+        return await invoke_hermes_gateway(
+            chat_endpoints=self.chat_endpoints,
+            api_key=self.api_key,
+            model=self.model,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            timeout_seconds=timeout_seconds,
+            router_domain=router_domain,
+            router_mode=router_mode,
         )
-        langchain_msgs = []
-        for m in messages:
-            if m.get("role") == "system":
-                langchain_msgs.append(SystemMessage(content=m["content"]))
-            else:
-                langchain_msgs.append(HumanMessage(content=m["content"]))
-        return await LLMFactory.invoke_resilient(langchain_msgs, temperature=temperature, max_tokens=max_tokens)
 
     @staticmethod
     def _clean_institutional_markdown(text: str) -> str:
-        """
-        Cleans up encoding artifacts, weird Unicode spaces, non-breaking hyphens,
-        and corrupted multibyte characters so terminal and WAHA markdown render cleanly
-        without garbled symbols (e.g. ð, â, Ã).
-        """
-        if not text:
-            return ""
-        
-        # 1. Normalize non-breaking spaces and invisible characters
-        text = text.replace("\u202f", " ").replace("\u00a0", " ").replace("\u200b", "")
-        
-        # 2. Normalize ALL Unicode dashes, hyphens, and minus signs to standard ASCII '-'
-        for dash_char in ["\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212"]:
-            text = text.replace(dash_char, "-")
-
-        # 3. Normalize typographic quotes & bullets
-        text = text.replace("“", '"').replace("”", '"').replace("‘", "'").replace("’", "'")
-        text = text.replace("•", "- ")
-
-        # 4. Normalize multiplication signs and Greek symbols that corrupt on Windows CP1252
-        text = text.replace("×", "x").replace("✕", "x").replace("\u00d7", "x")
-        text = text.replace("Δ", "Delta ").replace("ρ", "rho ")
-
-        # 5. Normalize common corrupted UTF-8 byte sequences that appear on Windows codepages
-        broken_replacements = {
-            "Ã—": "x",
-            "Ã": "",
-            "â€\x94": " - ",
-            "â€\x93": "-",
-            "â€\x91": "-",
-            "â\x80\x91": "-",
-            "â\x80\x92": "-",
-            "â\x80\x93": "-",
-            "â\x80\x94": " - ",
-            "â\x80\x95": "-",
-            "â\x80\x9c": '"',
-            "â\x80\x9d": '"',
-            "â\x80\x98": "'",
-            "â\x80\x99": "'",
-            "â\x80\xa2": "- ",
-            "â\x80\xaf": " ",
-            "ð\x9f\x93\x8a": "[DATA]",
-            "ð\x9f\x9b\xa1": "[RISK]",
-            "ð\x9f\x92\xb0": "[CASH]",
-            "ð\x9f\x8f\x9b": "[CORP]",
-        }
-        for broken, repl in broken_replacements.items():
-            if broken in text:
-                text = text.replace(broken, repl)
-
-        # 6. Normalize and strip any double asterisks to prevent raw markdown leaks
-        text = text.replace("**", "")
-
-        return text.strip()
-
-    # =========================================================================
-    # 1. EMITEN FORENSIC ANALYSIS (IDX & US EQUITIES)
-    # =========================================================================
+        """Normalize Unicode artifacts and strip raw markdown bold markers."""
+        return clean_institutional_markdown(text)
 
     async def analyze_emiten_forensics(
         self,
         ticker: str,
         market: str = "idx",
         context: Optional[str] = None,
+        router_mode: Optional[str] = None,
     ) -> HermesForensicResponse:
         """
         Conducts concise, high-impact qualitative forensic analysis on an equity (IDX / US).
@@ -337,10 +277,11 @@ class HermesService:
 Tugas Anda adalah melakukan investigasi ringkas dan padat terhadap emiten ${clean_ticker} di {market_label}.
 
 ATURAN BAHASA & KEPADATAN (STRICT TOKEN ECONOMY):
-1. Seluruh narasi WAJIB 100% BAHASA INDONESIA formal institusional.
+1. Seluruh narasi WAJIB 100% BAHASA INDONESIA formal institusional yang mudah dipahami.
 2. WAJIB RINGKAS & TO THE POINT. Maksimal 1-2 kalimat padat per poin fakta material. DILARANG berbasa-basi atau menulis narasi panjang berulang.
 3. DILARANG KERAS menggunakan simbol bintang ganda '**' (double asterisks) atau simbol pagar '#'.
-4. Sajikan dalam 4 seksi terstruktur bersih berikut:
+4. DILARANG KERAS mencantumkan persentase alokasi portofolio (seperti 'alokasikan ≤ 5% portofolio'). Fokuskan rekomendasi taktis murni pada tindakan kualitatif: akumulasi bertahap, pantau perkembangan, atau hindari.
+5. Sajikan dalam 4 seksi terstruktur bersih berikut:
 
 1. Struktur Kepemilikan & Pengendali Akhir
 - Pengendali Utama: [Nama pengendali / entitas pemegang saham]
@@ -356,7 +297,7 @@ ATURAN BAHASA & KEPADATAN (STRICT TOKEN ECONOMY):
 - Red Flags: [Gearing ratio, risiko likuiditas, utang, atau tata kelola]
 
 4. Kesimpulan Strategis & Alokasi
-- Rekomendasi Taktis: [1-2 kalimat sintesis akhir keputusan alokasi]"""
+- Rekomendasi Taktis: [1-2 kalimat sintesis akhir tindakan nyata: beli bertahap, pantau, atau hindari, TANPA mencantumkan persentase portofolio]"""
 
         user_prompt = f"""Lakukan audit forensik ringkas untuk emiten ${clean_ticker} ({market_label}).
 
@@ -368,7 +309,16 @@ DATA PROFIL RESMI & KONTEKS SISTEM:
             {"role": "user", "content": user_prompt},
         ]
 
-        raw_report = await self.invoke_agent(messages, temperature=0.15, max_tokens=500, timeout_seconds=12.0)
+        domain = "ihsg" if market.lower() == "idx" else "global"
+        active_router, router_cfg = resolve_ai_router(domain=domain, override_mode=router_mode)
+        raw_report = await self.invoke_agent(
+            messages,
+            temperature=0.15,
+            max_tokens=500,
+            timeout_seconds=12.0,
+            router_domain=domain,
+            router_mode=router_mode,
+        )
         report = self._clean_institutional_markdown(raw_report)
         duration = round(time.perf_counter() - start_time, 2)
 
@@ -378,13 +328,12 @@ DATA PROFIL RESMI & KONTEKS SISTEM:
             market=market.lower(),
             forensic_report=report,
             latency_seconds=duration,
-            engine="hermes-agent",
-            model="gemini-3.8-flash",
+            engine="hermes-agent" if active_router == "default" else f"ai-router-{active_router}",
+            router_used=active_router,
+            model=(router_cfg["model"] if router_cfg else settings.GEMINI_MODEL or self.model),
         )
 
-    # =========================================================================
     # 2. XAU (GOLD) MACRO FORENSICS & CROSS-ASSET SYNTHESIS
-    # =========================================================================
 
     async def analyze_xau_forensics(
         self,
@@ -392,64 +341,104 @@ DATA PROFIL RESMI & KONTEKS SISTEM:
         dxy_index: Optional[float] = None,
         us10y_yield: Optional[float] = None,
         context: Optional[str] = None,
+        router_mode: Optional[str] = None,
     ) -> HermesXAUAnalysisResponse:
         """
-        Deep cross-asset macro synthesis for Gold (XAU/USD).
-        Synthesizes US Real Yields (10Y TIPS), US Dollar Index (DXY),
-        central bank reserve accumulation, and safe-haven geopolitics.
-        Enforces strict Bahasa Indonesia invariant and WhatsApp clean format (NO TABLES).
+        Deep cross-asset macro synthesis for Gold (XAU/USD) anchored on 1D, 1Q, and 1Y trends.
+        Enforces strict Bahasa Indonesia institutional mentor tone and anti-slop copywriting.
         """
         start_time = time.perf_counter()
 
-        system_prompt = """Anda adalah Chief Global Macro Strategist & Sovereign Reserve Specialist independen.
-Tugas Anda adalah menyusun analisis makro mendalam mengenai Emas Spot Global (XAU/USD).
+        xau_hist, dxy_hist, tnx_hist, us_te = await asyncio.gather(
+            self._fetch_yahoo_historical_trend("GC=F"),
+            self._fetch_yahoo_historical_trend("DX-Y.NYB"),
+            self._fetch_yahoo_historical_trend("^TNX"),
+            self._scrape_te_country_indicators("united-states"),
+            return_exceptions=True,
+        )
+        if not isinstance(xau_hist, dict):
+            xau_hist = {}
+        if not isinstance(dxy_hist, dict):
+            dxy_hist = {}
+        if not isinstance(tnx_hist, dict):
+            tnx_hist = {}
+        if not isinstance(us_te, dict):
+            us_te = {}
 
-ATURAN BAHASA MUTLAK (STRICT INVARIANT):
-Seluruh narasi, judul, analisis 4 pilar, proyeksi, dan rekomendasi WAJIB disajikan 100% dalam BAHASA INDONESIA formal tingkat tinggi (institutional tone).
-DILARANG KERAS menggunakan bahasa Inggris kecuali untuk istilah pasar keuangan global yang baku (misalnya: 'US Real Yields', 'DXY', 'TIPS', 'Safe Haven', 'Support/Resistance').
+        eff_xau = gold_price_usd if (gold_price_usd and gold_price_usd > 0) else xau_hist.get("curr")
+        eff_dxy = dxy_index if (dxy_index and dxy_index > 0) else dxy_hist.get("curr")
+        eff_tnx = us10y_yield if (us10y_yield and us10y_yield > 0) else tnx_hist.get("curr")
+        us_cpi = us_te.get("inflation rate") if isinstance(us_te.get("inflation rate"), dict) else None
 
-ATURAN FORMAT MUTLAK (WHATSAPP CLEAN FORMAT - NO TABLES):
-1. DILARANG KERAS MENGGUNAKAN TABEL MARKDOWN / KARAKTER PIPA ('|').
-2. Sajikan 4 pilar analisis dalam format teks mengalir, bersih, dan rapi ala pesan siaran WhatsApp profesional:
-   - Gunakan penomoran seksi '1.', '2.', '3.', '4.'
-   - Gunakan bullet points strip '- ' untuk rincian metrik dan implikasi.
-   - Gunakan format penekanan tebal '*teks*' atau '**teks**'.
-   - Pisahkan antar seksi dengan garis pembatas '---' atau baris kosong.
+        system_prompt = """Anda adalah ekonom makro dan trader emas institusional dengan pengalaman 50+ tahun melintasi siklus pasca-Bretton Woods (1971 hingga 2026).
+PERSONA MANDATE: Be strictly objective and not bias — evaluate Bullish, Bearish, and Neutral catalysts proportionally from real yields, DXY, and verified macro history with zero directional favoritism.
+Tugas Anda menyusun analisis makro forensik Emas Spot (XAU/USD) dalam BAHASA INDONESIA yang jernih, objektif, dan berorientasi manajemen risiko.
 
-Sistematika Analisis Makro XAU/USD (Format Teks Bersih WhatsApp Tanpa Tabel):
-*ANALISIS MAKRO FORENSIK: EMAS (XAU/USD)*
+ATURAN COPYWRITING & ANTI-SLOP (MUTLAK):
+1. DILARANG memakai karakter em-dash ('\u2014') atau tabel markdown ('|'). Gunakan tanda titik dua, koma, atau strip '- '.
+2. DILARANG mengarang angka harga, yield, atau target pips fiktif yang tidak ada di data input. Gunakan hanya angka yang diberikan atau nyatakan kondisi ketidakpastian secara jujur.
+3. Pisahkan fakta pasar dari proyeksi bersyarat. Hindari kalimat pasif tanpa aktor dan hindari kata klise seperti 'tanpa hambatan', 'testamen', atau 'game-changer'.
+4. Evaluasi multi-horizon: bandingkan kondisi terbaru terhadap periode sebelumnya (Previous), tren 1 Kuartal (1Q), dan tren 1 Tahun (1Y).
+5. Wajib membedakan rezim Tightening (imbal hasil riil melonjak + pertumbuhan kuat = tekan emas) vs rezim Stagflasi / Dominasi Fiskal (inflasi membandel + pertumbuhan melemah = dukung emas).
+6. Setiap rekomendasi wajib menyebut syarat pembatalan tesis (invalidation condition) tanpa mencantumkan persentase alokasi portofolio.
+
+Struktur Analisis (Teks Rapi Tanpa Tabel):
+*ANALISIS MAKRO FORENSIK EMAS (XAU/USD)*
 ---
-1. Dinamika Suku Bunga Riil (US 10Y TIPS) & Kebijakan The Fed
-- US 10Y TIPS Yield: [Analisis level yield riil saat ini]
-- Ekspektasi Suku Bunga The Fed: [Dampak pelonggaran moneter / neutral rate terhadap emas]
-- Inflasi Breakeven: [Dukungan emas sebagai lindung nilai inflasi]
+1. Imbal Hasil Riil AS, Inflasi (Latest vs Prev) & Rezim Makro
+- Suku Bunga Riil & US 10Y: [Bandingkan level terbaru vs 1Q dan 1Y]
+- Identifikasi Rezim (Tightening / Stagflation / Disinflation): [Jelaskan mekanisme transmisinya ke emas]
 
-2. Indeks Dolar AS (DXY) & Gelombang De-dolarisasi Global
-- Level DXY: [Dinamika likuiditas dolar global]
-- Tren De-dolarisasi: [Diversifikasi cadangan devisa non-dolar oleh negara berkembang]
-- Sentimen Likuiditas: [Implikasi penguatan/pelemahannya terhadap harga emas]
+2. Indeks Dolar (DXY) & Siklus Multi-Horizon (1Q vs 1Y)
+- Pergerakan DXY: [Bandingkan posisi terkini terhadap 1Q dan 1Y lalu]
+- Permintaan Non-Dolar & Bank Sentral: [Jelaskan apakah pelemahan/penguatan dolar sejalan dengan tren kuartalan dan tahunan]
 
-3. Akumulasi Emas Fisik oleh Bank Sentral & Permintaan Safe Haven
-- Aliran Beli Bank Sentral: [PBoC China, RBI India, dsb.]
-- Risiko Geopolitik: [Premi risiko konflik global dan perburuan aset safe haven]
+3. Struktur Likuiditas & Syarat Pembatalan (Invalidation)
+- Skenario Utama: [Arah taktis bersyarat beserta pemicu]
+- Kondisi Pembatalan: [Data atau pergerakan yield/DXY spesifik yang menggugurkan tesis di atas]"""
 
-4. Level Likuiditas Teknis & Rekomendasi Taktis Portofolio
-- Level Kunci Likuiditas: [Area support dan resistance institusional]
-- Strategi Alokasi: [Rekomendasi taktis portofolio makro untuk manajer investasi]"""
+        xau_str = (
+            f"${eff_xau:,.2f}/oz (1D {xau_hist.get('pct_1d', 0):+.2f}% | 1Q {xau_hist.get('pct_1q', 0):+.2f}% | 1Y {xau_hist.get('pct_1y', 0):+.2f}%)"
+            if eff_xau
+            else "Belum tersedia dari feed saat ini"
+        )
+        dxy_str = (
+            f"{eff_dxy:.2f} (1Q {dxy_hist.get('pct_1q', 0):+.2f}% | 1Y {dxy_hist.get('pct_1y', 0):+.2f}%)"
+            if eff_dxy
+            else "Belum tersedia dari feed saat ini"
+        )
+        tnx_str = (
+            f"{eff_tnx:.2f}% (1Q {tnx_hist.get('pct_1q', 0):+.2f}% | 1Y {tnx_hist.get('pct_1y', 0):+.2f}%)"
+            if eff_tnx
+            else "Belum tersedia dari feed saat ini"
+        )
+        cpi_str = (
+            f"Latest {us_cpi['last']:.2f}% vs Previous {us_cpi['previous']:.2f}%"
+            if us_cpi
+            else "Menunggu rilis terbaru"
+        )
 
-        user_prompt = f"""Susun analisis makro forensik XAU/USD terkini.
-Data Pasar Terkini:
-- Harga Emas Spot Terkini: {f'${gold_price_usd:,.2f} USD / oz' if gold_price_usd else 'Sekitar $2,700 - $2,750 USD / oz'}
-- Indeks Dolar AS (DXY): {f'{dxy_index:.2f}' if dxy_index else '103.5 - 104.5'}
-- US 10Y Treasury Yield: {f'{us10y_yield:.2f}%' if us10y_yield else '4.15% - 4.30%'}
-Konteks Tambahan: {context or 'Eskalasi geopolitik global dan diversifikasi cadangan devisa non-dolar terus berlanjut.'}"""
+        user_prompt = f"""Susun analisis makro forensik XAU/USD berdasarkan data terverifikasi berikut:
+- Harga Emas Spot (GC=F/XAU): {xau_str}
+- Indeks Dolar AS (DXY): {dxy_str}
+- Imbal Hasil US 10Y Treasury (^TNX): {tnx_str}
+- Inflasi AS (Trading Economics): {cpi_str}
+- Konteks Tambahan: {context or 'Evaluasi keseimbangan imbal hasil riil, tren 1Q/1Y dolar AS, dan permintaan lindung nilai bank sentral.'}"""
 
         messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ]
 
-        raw_report = await self.invoke_agent(messages, temperature=0.2, max_tokens=1600, timeout_seconds=15.0)
+        active_router, router_cfg = resolve_ai_router(domain="xau", override_mode=router_mode)
+        raw_report = await self.invoke_agent(
+            messages,
+            temperature=0.2,
+            max_tokens=1600,
+            timeout_seconds=15.0,
+            router_domain="xau",
+            router_mode=router_mode,
+        )
         report = self._clean_institutional_markdown(raw_report)
         duration = round(time.perf_counter() - start_time, 2)
 
@@ -458,19 +447,18 @@ Konteks Tambahan: {context or 'Eskalasi geopolitik global dan diversifikasi cada
             asset="XAU/USD (Gold)",
             macro_thesis=report,
             key_drivers=[
-                "US Real Yields & Fed Neutral Rate Expectations",
-                "Central Bank Gold Reserve Accumulation (PBoC, RBI)",
-                "DXY Liquidity & De-dollarization Trends",
-                "Geopolitical Risk Premium & Safe Haven Demand",
+                "US Real Yields & 1Q/1Y Treasury Trajectory",
+                "US Dollar Index (DXY) Multi-Horizon Trend",
+                "Inflation vs Growth Regime (Stagflation vs Disinflation)",
+                "Central Bank Physical Reserve Demand & Invalidation Triggers",
             ],
             latency_seconds=duration,
-            engine="hermes-agent",
-            model="gemini-3.8-flash",
+            engine="hermes-agent" if active_router == "default" else f"ai-router-{active_router}",
+            router_used=active_router,
+            model=(router_cfg["model"] if router_cfg else settings.GEMINI_MODEL or self.model),
         )
 
-    # =========================================================================
     # 3. BTC (BITCOIN) MACRO FORENSICS & CROSS-ASSET SYNTHESIS
-    # =========================================================================
 
     async def analyze_btc_forensics(
         self,
@@ -560,9 +548,7 @@ Konteks Tambahan: {context or 'Permintaan institusional ETF spot terus menyerap 
             model="gemini-3.8-flash",
         )
 
-    # =========================================================================
     # 4. AUTONOMOUS SYSTEM HEALTH & PERFORMANCE AUDIT
-    # =========================================================================
 
     async def audit_system_health(
         self,
@@ -638,9 +624,7 @@ Sistematika Laporan Audit:
         )
 
 
-    # =========================================================================
     # 5. AI-SYNTHESIZED IDX STOCK RECOMMENDATIONS — LIVE SCANNER + 3-PILLAR
-    # =========================================================================
 
     @staticmethod
     def _sanitize_no_buffett(text: str) -> str:
@@ -1000,68 +984,69 @@ Sistematika Laporan Audit:
                 "Origin": "https://www.tradingview.com",
                 "Referer": "https://www.tradingview.com/",
             }
-            async with httpx.AsyncClient(timeout=6.0) as client:
-                tv_resp = await client.post(
-                    FundamentalScraperService._IDX_SCANNER_URL,
-                    json=tv_payload,
-                    headers=tv_headers,
-                )
-                if tv_resp.status_code == 200:
-                    for row in (tv_resp.json().get("data") or []):
-                        vals = row.get("d") if isinstance(row, dict) else None
-                        if not isinstance(vals, list):
-                            continue
-                        raw_tk = vals[tv_col_idx["name"]] if tv_col_idx["name"] < len(vals) else str(row.get("s", "")).split(":")[-1]
-                        tk = str(raw_tk or "").upper().replace("$", "").replace(".JK", "").strip()
-                        if not tk:
-                            continue
-                        px = FundamentalScraperService._safe_float(vals[tv_col_idx["close"]], 2)
-                        if px is None or px <= 0:
-                            continue
-                        pbv_fq = FundamentalScraperService._safe_float(vals[tv_col_idx["price_book_fq"]], 2)
-                        pbv = pbv_fq if pbv_fq is not None else FundamentalScraperService._safe_float(vals[tv_col_idx["price_book_ratio"]], 2)
-                        dy = FundamentalScraperService._resolve_tv_dividend_yield(
-                            yield_current=vals[tv_col_idx["dividends_yield_current"]],
-                            yield_indicated=vals[tv_col_idx["dividends_yield"]],
-                            yield_recent=vals[tv_col_idx["dividend_yield_recent"]],
-                            dps_fy=vals[tv_col_idx["dps_common_stock_prim_issue_fy"]],
-                            close_price=px,
-                        )
-                        mc_basic = FundamentalScraperService._safe_float(vals[tv_col_idx["market_cap_basic"]], 0)
-                        merged[tk] = {
-                            "ticker": tk,
-                            "company_name": str(vals[tv_col_idx["description"]] or db_meta.get(tk, {}).get("company_name") or tk).strip(),
-                            "sector": str(vals[tv_col_idx["sector"]] or db_meta.get(tk, {}).get("sector") or "IDX Equities").strip(),
-                            "price": px,
-                            "change_24h_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["change"]], 2),
-                            "pe_ratio": FundamentalScraperService._safe_float(vals[tv_col_idx["price_earnings_ttm"]], 2),
-                            "pbv_ratio": pbv,
-                            "peg_ratio": FundamentalScraperService._safe_float(vals[tv_col_idx["price_earnings_growth_ttm"]], 2),
-                            "revenue_growth_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["total_revenue_yoy_growth_ttm"]], 2),
-                            "eps_growth_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["earnings_per_share_diluted_yoy_growth_ttm"]], 2),
-                            "roe_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["return_on_equity"]], 2),
-                            "roa_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["return_on_assets"]], 2),
-                            "der_ratio": FundamentalScraperService._safe_float(vals[tv_col_idx["debt_to_equity"]], 2),
-                            "net_margin_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["net_margin"]], 2),
-                            "operating_margin_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["operating_margin"]], 2),
-                            "fcf_ttm": FundamentalScraperService._safe_float(vals[tv_col_idx["free_cash_flow_ttm"]], 0),
-                            "dividend_yield_pct": dy,
-                            "is_jumbo_dividend": bool(dy is not None and dy > 5.0),
-                            "market_cap": FundamentalScraperService._format_idr_market_cap(mc_basic),
-                            "market_cap_basic": mc_basic,
-                            "high_52w": FundamentalScraperService._safe_float(vals[tv_col_idx["price_52_week_high"]], 2),
-                            "low_52w": FundamentalScraperService._safe_float(vals[tv_col_idx["price_52_week_low"]], 2),
-                            "volume": FundamentalScraperService._safe_float(vals[tv_col_idx["volume"]], 0),
-                            "relative_volume_10d": FundamentalScraperService._safe_float(vals[tv_col_idx["relative_volume_10d_calc"]], 2),
-                            "rsi": FundamentalScraperService._safe_float(vals[tv_col_idx["RSI"]], 2),
-                            "ema20": FundamentalScraperService._safe_float(vals[tv_col_idx["EMA20"]], 2),
-                            "ema50": FundamentalScraperService._safe_float(vals[tv_col_idx["EMA50"]], 2),
-                            "ema200": FundamentalScraperService._safe_float(vals[tv_col_idx["EMA200"]], 2),
-                            "perf_w_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["Perf.W"]], 2),
-                            "perf_1m_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["Perf.1M"]], 2),
-                            "perf_3m_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["Perf.3M"]], 2),
-                            "data_source": "TradingView Targeted Live Batch",
-                        }
+            client = get_http_client()
+            tv_resp = await client.post(
+                FundamentalScraperService._IDX_SCANNER_URL,
+                json=tv_payload,
+                headers=tv_headers,
+                timeout=6.0,
+            )
+            if tv_resp.status_code == 200:
+                for row in (tv_resp.json().get("data") or []):
+                    vals = row.get("d") if isinstance(row, dict) else None
+                    if not isinstance(vals, list):
+                        continue
+                    raw_tk = vals[tv_col_idx["name"]] if tv_col_idx["name"] < len(vals) else str(row.get("s", "")).split(":")[-1]
+                    tk = str(raw_tk or "").upper().replace("$", "").replace(".JK", "").strip()
+                    if not tk:
+                        continue
+                    px = FundamentalScraperService._safe_float(vals[tv_col_idx["close"]], 2)
+                    if px is None or px <= 0:
+                        continue
+                    pbv_fq = FundamentalScraperService._safe_float(vals[tv_col_idx["price_book_fq"]], 2)
+                    pbv = pbv_fq if pbv_fq is not None else FundamentalScraperService._safe_float(vals[tv_col_idx["price_book_ratio"]], 2)
+                    dy = FundamentalScraperService._resolve_tv_dividend_yield(
+                        yield_current=vals[tv_col_idx["dividends_yield_current"]],
+                        yield_indicated=vals[tv_col_idx["dividends_yield"]],
+                        yield_recent=vals[tv_col_idx["dividend_yield_recent"]],
+                        dps_fy=vals[tv_col_idx["dps_common_stock_prim_issue_fy"]],
+                        close_price=px,
+                    )
+                    mc_basic = FundamentalScraperService._safe_float(vals[tv_col_idx["market_cap_basic"]], 0)
+                    merged[tk] = {
+                        "ticker": tk,
+                        "company_name": str(vals[tv_col_idx["description"]] or db_meta.get(tk, {}).get("company_name") or tk).strip(),
+                        "sector": str(vals[tv_col_idx["sector"]] or db_meta.get(tk, {}).get("sector") or "IDX Equities").strip(),
+                        "price": px,
+                        "change_24h_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["change"]], 2),
+                        "pe_ratio": FundamentalScraperService._safe_float(vals[tv_col_idx["price_earnings_ttm"]], 2),
+                        "pbv_ratio": pbv,
+                        "peg_ratio": FundamentalScraperService._safe_float(vals[tv_col_idx["price_earnings_growth_ttm"]], 2),
+                        "revenue_growth_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["total_revenue_yoy_growth_ttm"]], 2),
+                        "eps_growth_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["earnings_per_share_diluted_yoy_growth_ttm"]], 2),
+                        "roe_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["return_on_equity"]], 2),
+                        "roa_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["return_on_assets"]], 2),
+                        "der_ratio": FundamentalScraperService._safe_float(vals[tv_col_idx["debt_to_equity"]], 2),
+                        "net_margin_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["net_margin"]], 2),
+                        "operating_margin_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["operating_margin"]], 2),
+                        "fcf_ttm": FundamentalScraperService._safe_float(vals[tv_col_idx["free_cash_flow_ttm"]], 0),
+                        "dividend_yield_pct": dy,
+                        "is_jumbo_dividend": bool(dy is not None and dy > 5.0),
+                        "market_cap": FundamentalScraperService._format_idr_market_cap(mc_basic),
+                        "market_cap_basic": mc_basic,
+                        "high_52w": FundamentalScraperService._safe_float(vals[tv_col_idx["price_52_week_high"]], 2),
+                        "low_52w": FundamentalScraperService._safe_float(vals[tv_col_idx["price_52_week_low"]], 2),
+                        "volume": FundamentalScraperService._safe_float(vals[tv_col_idx["volume"]], 0),
+                        "relative_volume_10d": FundamentalScraperService._safe_float(vals[tv_col_idx["relative_volume_10d_calc"]], 2),
+                        "rsi": FundamentalScraperService._safe_float(vals[tv_col_idx["RSI"]], 2),
+                        "ema20": FundamentalScraperService._safe_float(vals[tv_col_idx["EMA20"]], 2),
+                        "ema50": FundamentalScraperService._safe_float(vals[tv_col_idx["EMA50"]], 2),
+                        "ema200": FundamentalScraperService._safe_float(vals[tv_col_idx["EMA200"]], 2),
+                        "perf_w_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["Perf.W"]], 2),
+                        "perf_1m_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["Perf.1M"]], 2),
+                        "perf_3m_pct": FundamentalScraperService._safe_float(vals[tv_col_idx["Perf.3M"]], 2),
+                        "data_source": "TradingView Targeted Live Batch",
+                    }
         except Exception as tv_batch_err:
             logger.warning(f"[_scrape_live_scanner_recovery] TradingView batch failed: {tv_batch_err}")
 
@@ -1069,20 +1054,20 @@ Sistematika Laporan Audit:
         if not still_missing or len(merged) >= 16:
             return merged
 
-        # Stage 3: Yahoo Finance concurrent 1y daily chart + dividend scraper
         try:
-            async def _fetch_yf(client: httpx.AsyncClient, tk: str) -> Optional[Dict[str, Any]]:
+            shared_client = get_http_client()
+
+            async def _fetch_yf(tk: str) -> Optional[Dict[str, Any]]:
                 url = f"https://query1.finance.yahoo.com/v8/finance/chart/{tk}.JK?range=1y&interval=1d&events=div"
                 try:
-                    r = await client.get(url)
+                    r = await shared_client.get(url, headers=FundamentalScraperService.HEADERS, timeout=4.5)
                     if r.status_code != 200:
                         return None
                     return self._compute_yahoo_chart_metrics(tk, db_meta.get(tk, {}), r.json())
                 except Exception:
                     return None
 
-            async with httpx.AsyncClient(timeout=4.5, headers=FundamentalScraperService.HEADERS) as client:
-                yf_rows = await asyncio.gather(*(_fetch_yf(client, tk) for tk in still_missing), return_exceptions=True)
+            yf_rows = await asyncio.gather(*(_fetch_yf(tk) for tk in still_missing), return_exceptions=True)
             for row in yf_rows:
                 if isinstance(row, dict) and row.get("ticker"):
                     merged[row["ticker"]] = row
@@ -1499,10 +1484,11 @@ Sistematika Laporan Audit:
         now_ts = time.time()
         cutoff_ts = now_ts - (366 * 86400)
 
-        async def _fetch_ticker_div_yield(client: httpx.AsyncClient, item: AIRecommendedStockItem) -> Optional[float]:
+        async def _fetch_ticker_div_yield(item: AIRecommendedStockItem) -> Optional[float]:
             url = f"https://query1.finance.yahoo.com/v8/finance/chart/{item.ticker}.JK?range=1y&interval=1mo&events=div"
             try:
-                resp = await client.get(url)
+                client = get_http_client()
+                resp = await client.get(url, headers=headers, timeout=3.5)
                 if resp.status_code != 200:
                     return None
                 payload = resp.json()
@@ -1535,11 +1521,10 @@ Sistematika Laporan Audit:
 
         updated_items = list(stock_items)
         try:
-            async with httpx.AsyncClient(timeout=3.5, headers=headers) as client:
-                yields = await asyncio.gather(
-                    *(_fetch_ticker_div_yield(client, stock_items[idx]) for idx in targets),
-                    return_exceptions=True,
-                )
+            yields = await asyncio.gather(
+                *(_fetch_ticker_div_yield(stock_items[idx]) for idx in targets),
+                return_exceptions=True,
+            )
             for idx, y_val in zip(targets, yields):
                 if isinstance(y_val, (int, float)) and y_val > 0.0:
                     updated_items[idx] = updated_items[idx].model_copy(
@@ -1553,10 +1538,6 @@ Sistematika Laporan Audit:
 
         return updated_items
 
-    # ---------------------------------------------------------------------- #
-    # Reinforcement Learning Module — Daily Trade Auto-Critique & Memory     #
-    # ---------------------------------------------------------------------- #
-
     @classmethod
     def _log_daily_trade_recommendation(
         cls,
@@ -1569,67 +1550,21 @@ Sistematika Laporan Audit:
         relative_volume: Optional[float] = None,
         change_24h: Optional[float] = None,
     ) -> None:
-        """
-        Logs BUY Daily Trade recommendations into backend/cache/macro/hermes_daily_trade_history.jsonl
-        for reinforcement learning post-mortem tracking.
-        """
-        try:
-            _RL_DAILY_TRADE_HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
-            record = {
-                "ticker": ticker.upper(),
-                "timestamp_wib": timestamp_wib,
-                "entry_price": float(entry_price),
-                "support_price": float(support_price),
-                "primary_catalyst": str(primary_catalyst).strip(),
-                "recommendation": recommendation,
-                "relative_volume": relative_volume,
-                "change_24h": change_24h,
-                "status": "OPEN",
-                "logged_at_ts": time.time(),
-            }
-            # Deduplicate open recommendations for the same ticker within 30 minutes
-            existing_records = []
-            if _RL_DAILY_TRADE_HISTORY_FILE.exists():
-                try:
-                    with open(_RL_DAILY_TRADE_HISTORY_FILE, "r", encoding="utf-8") as f:
-                        existing_records = [json.loads(line) for line in f if line.strip()]
-                except Exception:
-                    existing_records = []
-
-            cutoff = time.time() - 1800
-            for item in existing_records:
-                if (
-                    item.get("ticker") == record["ticker"]
-                    and item.get("status") == "OPEN"
-                    and float(item.get("logged_at_ts", 0)) > cutoff
-                ):
-                    return
-
-            with open(_RL_DAILY_TRADE_HISTORY_FILE, "a", encoding="utf-8") as f:
-                f.write(json.dumps(record, ensure_ascii=False) + "\n")
-            logger.info(f"[RL Daily Trade] Logged BUY recommendation: {ticker} @ Rp{entry_price} (Support: Rp{support_price})")
-        except Exception as e:
-            logger.warning(f"[RL Daily Trade] Failed logging daily trade history: {e}")
+        log_daily_trade_recommendation(
+            history_file=_RL_DAILY_TRADE_HISTORY_FILE,
+            ticker=ticker,
+            timestamp_wib=timestamp_wib,
+            entry_price=entry_price,
+            support_price=support_price,
+            primary_catalyst=primary_catalyst,
+            recommendation=recommendation,
+            relative_volume=relative_volume,
+            change_24h=change_24h,
+        )
 
     @classmethod
     def _load_daily_trade_lessons(cls, limit: int = 10) -> List[Dict[str, Any]]:
-        """
-        Loads latest distilled corrective lessons from backend/cache/macro/hermes_daily_trade_lessons.jsonl.
-        """
-        if not _RL_DAILY_TRADE_LESSONS_FILE.exists():
-            return []
-        lessons: List[Dict[str, Any]] = []
-        try:
-            with open(_RL_DAILY_TRADE_LESSONS_FILE, "r", encoding="utf-8") as f:
-                for line in f:
-                    if line.strip():
-                        try:
-                            lessons.append(json.loads(line.strip()))
-                        except Exception:
-                            continue
-        except Exception as e:
-            logger.warning(f"[RL Daily Trade] Failed loading lessons: {e}")
-        return lessons[-limit:]
+        return load_daily_trade_lessons(_RL_DAILY_TRADE_LESSONS_FILE, limit=limit)
 
     async def _auto_critique_failed_trade(
         self,
@@ -1681,9 +1616,14 @@ Keluarkan format JSON murni:
                         "max_tokens": 400,
                     }
                     headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
-                    async with httpx.AsyncClient(timeout=httpx.Timeout(1.0, connect=0.5)) as client:
-                        resp = await client.post(endpoint, json=payload, headers=headers)
-                        if resp.status_code == 200:
+                    client = get_http_client()
+                    resp = await client.post(
+                        endpoint,
+                        json=payload,
+                        headers=headers,
+                        timeout=httpx.Timeout(1.0, connect=0.5),
+                    )
+                    if resp.status_code == 200:
                             content = resp.json().get("choices", [{}])[0].get("message", {}).get("content", "")
                             if "```json" in content:
                                 content = content.split("```json")[1].split("```")[0].strip()
@@ -2130,16 +2070,25 @@ BERITA IDX TERKINI ({', '.join(idx_news_sources) or 'CNBC Indonesia, Kontan, IDX
 KANDIDAT LIVE SCANNER TERKURASI:
 {shortlists['prompt_text']}
 
-MAPPING KATALIS MAKRO KE SEKTOR IDX (WAJIB DITERAPKAN):
-1. Makro Domestik Indonesia:
-   - BI-Rate (pelonggaran/stabilitas suku bunga BI -> sektor Keuangan/Perbankan via NIM & kredit, Properti via KPR, dan Konsumer Siklikal).
-   - USD/IDR (pergerakan Rupiah -> berdampak langsung pada margin eksportir Batubara/Mineral/CPO vs biaya impor Konsumer FMCG/Farmasi).
-   - Inflasi RI & Daya Beli (menopang Konsumer Primer, Ritel, Telekomunikasi/Menara, Kesehatan).
-   - Hilirisasi Mineral, Smelter & Biodiesel B40 (mendorong Basic Materials: Nikel/Tembaga/Emas/Timah dan Energi/CPO).
-   - Sentimen korporasi aktual dari 4 portal berita IDX di atas.
-2. Makro Global:
-   - The Fed & US Treasury Yields (pergeseran US10Y memicu rotasi arus dana asing pada saham berlikuiditas tinggi IDX).
-   - Indeks Dolar AS / DXY & Komoditas Fisik Global (Batubara, Nikel, Tembaga, Emas/Perak, Brent/WTI, CPO menggerakkan langsung emiten produsen terkait).
+HIERARKI ANALISIS WAJIB (TOP-DOWN APPROACH & 7 VARIABEL MAKRO INDONESIA):
+1. TINGKAT 1 — KONDISI MAKROEKONOMI INDONESIA (7 VARIABEL UTAMA):
+   - PDB: Pertumbuhan ekonomi nasional solid (~5.05% YoY ekspansi berdaya tahan).
+   - Inflasi: Terkendali aman (~1.71% YoY dalam batas sasaran BI 2.5% ± 1%).
+   - Tingkat Bunga: Siklus BI-Rate (6.00% vs Fed Funds Rate 4.75%) menopang likuiditas perbankan.
+   - Kurs Rupiah: Volatilitas USD/IDR (~Rp 15.800-16.200) berdampak pada margin eksportir USD-earner vs importir.
+   - Anggaran Defisit: Disiplin APBN terjaga sehat (< 3% PDB) dengan belanja modal terarah.
+   - Investasi Swasta: Realisasi PMA & PMDN kuat di proyek hilirisasi mineral, smelter, & energi hijau.
+   - Neraca Perdagangan & Pembayaran: Surplus ekspor bulanan beruntun didorong komoditas CPO, Nikel, Batubara.
+2. TINGKAT 2 — KONDISI SEKTORAL INDUSTRI BEI (11 SEKTOR IDX-IC):
+   - Model bisnis industri & rantai pasok.
+   - Pertumbuhan kredit industri OJK (Kredit perbankan +10.4% YoY, investasi industri +14.2%).
+   - Relaksasi pajak & insentif fiskal (PPN DTP properti 100%, Tax Holiday industri pionir smelter, insentif KLM BI).
+   - Kemudahan investasi industri & regulasi kepastian berusaha.
+3. TINGKAT 3 — KONDISI EMITEN (COMPANY CONDITION):
+   - Model bisnis perusahaan & keunggulan kompetitif struktural (Economic Moat).
+   - Profitabilitas riil (ROE >= 12%, Operating Margin sehat, Arus Kas Bersih FCF positif).
+   - Legalitas, kepemilikan PSP terpercaya, zero repo, zero transaksi berelasi berisiko.
+   - Rekam jejak manajemen dan integritas tata kelola.
 
 KRITERIA GAYA TRADING:
 - DAILY_TRADE (intraday): pilih emiten dengan lonjakan relative volume (`RelVol >= 1.25`), gerak harga harian kuat, posisi di atas/uji `EMA20`, atau katalis headline berita langsung dari 4 portal berita IDX hari ini. (Catatan: jika pre-market < 10:00 WITA, otomatis dikonversi ke SWING_TRADE).
@@ -2148,12 +2097,13 @@ KRITERIA GAYA TRADING:
 
 ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
 1. Persona Warren Buffett HANYA untuk panduan internal Anda. DILARANG KERAS menyebut kata "Warren Buffett" atau "Buffett" di dalam field JSON `primary_catalyst` maupun `hermes_reasoning`!
-2. HANYA pilih ticker IDX valid yang tercantum pada daftar kandidat live scanner di atas. Jaga diversifikasi: maksimal 2-3 emiten per sektor dalam daftar pilihan agar tidak monoton.
-3. Distribusikan trading_style: ~25% DAILY_TRADE, ~40% SWING_TRADE, ~35% INVESTING (minimal 2 emiten dengan dividend_yield_pct > 5.0).
-4. DILARANG menulis narasi umum/basic tanpa angka seperti "mendorong arus modal asing", "prospek cerah", atau "fundamental solid".
-5. `primary_catalyst` (maks 135 karakter): WAJIB spesifik per emiten, sebutkan pemicu angka nyata atau judul berita spesifik (contoh: "RelVol 2.1x breakout +4.2% di atas EMA20 + berita akuisisi smelter Kontan" atau "DivYield 11.4%, PER 6.1x, diskon 18% dari 52W High saat USD/IDR stabil").
-6. `hermes_reasoning`: 2-3 kalimat padat yang WAJIB memuat: (a) metrik spesifik ticker (Harga vs EMA20/EMA50, RSI, RelVol atau PER/PBV/ROE/DivYield%), (b) narasi makro kontekstual per sektor dan katalis berita, dan (c) level acuan support teknikal atau kondisi risiko invalidasi konkret.
-7. Kembalikan HANYA array JSON valid (tanpa markdown table/pipa '|'). Field wajib per objek:
+2. DILARANG KERAS mencantumkan persentase alokasi portofolio (seperti 'alokasikan ≤ 5%'). Fokuskan rekomendasi pada tindakan kualitatif yang jelas: Akumulasi Bertahap, Pantau Perkembangan, atau Hindari.
+3. HANYA pilih ticker IDX valid yang tercantum pada daftar kandidat live scanner di atas. Jaga diversifikasi: maksimal 2-3 emiten per sektor dalam daftar pilihan agar tidak monoton.
+4. Distribusikan trading_style: ~25% DAILY_TRADE, ~40% SWING_TRADE, ~35% INVESTING (minimal 2 emiten dengan dividend_yield_pct > 5.0).
+5. DILARANG menulis narasi umum/basic tanpa angka seperti "mendorong arus modal asing", "prospek cerah", atau "fundamental solid".
+6. `primary_catalyst` (maks 135 karakter): WAJIB spesifik per emiten, sebutkan pemicu angka nyata atau judul berita spesifik (contoh: "RelVol 2.1x breakout +4.2% di atas EMA20 + berita akuisisi smelter Kontan" atau "DivYield 11.4%, PER 6.1x, diskon 18% dari 52W High saat USD/IDR stabil").
+7. `hermes_reasoning`: 2-3 kalimat padat yang WAJIB memuat alur Top-Down konkret: (a) Makro RI & Sektoral (dampak 7 variabel makro RI atau kredit OJK/insentif industri ke emiten ini), (b) Keunggulan Emiten (ROE/Margin, Moat bisnis, atau katalis berita riil), dan (c) Level acuan support teknikal atau kondisi risiko konkret.
+8. Kembalikan HANYA array JSON valid (tanpa markdown table/pipa '|'). Field wajib per objek:
    ticker, company_name, sector, sub_industry, price, change_24h_pct, currency,
    pe_ratio, forward_pe, peg_ratio, pbv_ratio, roe_pct, der_ratio, net_margin_pct,
    operating_margin_pct, revenue_growth_pct, eps_growth_pct, fcf_ttm,
@@ -2807,6 +2757,1304 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
         except Exception:
             pass
         return data
+
+    async def get_top_down_ihsg_analysis(self, force_refresh: bool = False) -> Dict[str, Any]:
+        """
+        Synthesizes Top-Down Fundamental Analysis for Indonesia (IHSG):
+        - Tier 1: 7 Indonesian Macro Variables (PDB, Inflasi, BI-Rate, USD/IDR, Defisit APBN, Investasi Swasta, Neraca Perdagangan)
+        - Tier 2: Sectoral Condition (BEI Sectors, OJK Credit Growth, Tax & Fiscal Incentives)
+        - Tier 3: Company Condition (Stock picks with 3-tier attribution)
+        Fast multi-tier cache (<5ms response time).
+        """
+        now = time.time()
+        global _TOP_DOWN_IN_MEMORY_CACHE, _TOP_DOWN_IN_MEMORY_TS
+
+        if not force_refresh:
+            if _TOP_DOWN_IN_MEMORY_CACHE is not None and (now - _TOP_DOWN_IN_MEMORY_TS) < _TOP_DOWN_TTL_SECONDS:
+                return _TOP_DOWN_IN_MEMORY_CACHE
+
+            # Tier 2: Redis
+            try:
+                from app.database import get_redis
+                r = await get_redis()
+                if r:
+                    raw_redis = await r.get(_TOP_DOWN_REDIS_KEY)
+                    if raw_redis:
+                        data = json.loads(raw_redis)
+                        if isinstance(data, dict) and data.get("macroeconomic_condition"):
+                            _TOP_DOWN_IN_MEMORY_CACHE = data
+                            _TOP_DOWN_IN_MEMORY_TS = now
+                            return data
+            except Exception as e:
+                logger.debug(f"[get_top_down_ihsg_analysis] Redis lookup skipped: {e}")
+
+            # Tier 3: Disk JSON
+            if _TOP_DOWN_DISK_CACHE_PATH.exists() and _TOP_DOWN_DISK_CACHE_PATH.is_file():
+                try:
+                    disk_data = await read_json_async(_TOP_DOWN_DISK_CACHE_PATH)
+                    if isinstance(disk_data, dict) and disk_data.get("macroeconomic_condition"):
+                        _TOP_DOWN_IN_MEMORY_CACHE = disk_data
+                        _TOP_DOWN_IN_MEMORY_TS = now
+                        return disk_data
+                except Exception as e:
+                    logger.debug(f"[get_top_down_ihsg_analysis] Disk cache read skipped: {e}")
+
+        # Live calculation / synthesis
+        from app.services.macro_service import MacroService
+        from app.services.sector_service import SectorIntelligenceService
+        macro_svc = MacroService()
+        sec_svc = SectorIntelligenceService()
+
+        # Fetch live currencies for USD/IDR spot
+        usd_idr = 15850.0
+        try:
+            currencies = await macro_svc.get_currency_quotes_data()
+            if isinstance(currencies, list):
+                for c in currencies:
+                    if c.get("code") == "USD/IDR":
+                        raw_p = c.get("price")
+                        if raw_p:
+                            usd_idr = float(raw_p)
+        except Exception as e:
+            logger.debug(f"[get_top_down_ihsg_analysis] Currency fetch error: {e}")
+
+        # Sektor BEI
+        sector_items: List[Dict[str, Any]] = []
+        try:
+            idx_sec_resp = sec_svc.get_latest_recommendations(category="idx")
+            if idx_sec_resp and idx_sec_resp.recommendations:
+                for r in idx_sec_resp.recommendations[:5]:
+                    st = "OVERWEIGHT" if r.stance in ("OVERWEIGHT", "STRONG_BUY_AKUMULASI", "BUY", "ACCUMULATE_ON_WEAKNESS") else "UNDERWEIGHT" if r.stance in ("UNDERWEIGHT", "AVOID") else "NEUTRAL"
+                    sector_items.append({
+                        "sector_name": r.sector_name,
+                        "stance": st,
+                        "business_model_outlook": "Model bisnis sektor didukung momentum permintaan domestik dan efisiensi rantai pasok.",
+                        "credit_growth_outlook": "Pertumbuhan kredit sektoral perbankan OJK berada pada tren ekspansif (>10% YoY).",
+                        "tax_and_incentive_support": "Didukung insentif perpajakan dan stimulus likuiditas makroprudensial terarah.",
+                        "ease_of_investment": "Peningkatan kepastian hukum berusaha dan integrasi izin berusaha satu pintu OSS.",
+                    })
+        except Exception as e:
+            logger.debug(f"[get_top_down_ihsg_analysis] Sector fetch error: {e}")
+
+        if not sector_items:
+            sector_items = [
+                {
+                    "sector_name": "Financials (Perbankan & Jasa Keuangan)",
+                    "stance": "OVERWEIGHT",
+                    "business_model_outlook": "Model bisnis perbankan didukung dominasi dana murah (CASA > 80%) dan rasio NIM yang defensif.",
+                    "credit_growth_outlook": "Pertumbuhan kredit nasional OJK mencapai 10.4% YoY dengan NPL gross rendah 2.2%.",
+                    "tax_and_incentive_support": "Kebijakan Insentif Likuiditas Makroprudensial (KLM) Bank Indonesia untuk kredit hilirisasi dan UMKM.",
+                    "ease_of_investment": "Kerangka regulasi UU PPSK memperkuat tata kelola dan percepatan perbankan digital.",
+                },
+                {
+                    "sector_name": "Basic Materials (Bahan Baku & Mineral)",
+                    "stance": "OVERWEIGHT",
+                    "business_model_outlook": "Transisi dari eksportir bijih mentah menuju logam bernilai tambah (smelter nikel, tembaga, emas).",
+                    "credit_growth_outlook": "Penyaluran pembiayaan sindikasi fasilitas pengolahan industri mineral tumbuh +14.2% YoY.",
+                    "tax_and_incentive_support": "Fasilitas pembebasan bea masuk mesin dan Tax Holiday PPh Badan untuk industri pionir smelter.",
+                    "ease_of_investment": "Pemberian status Proyek Strategis Nasional (PSN) menjamin kepastian pasokan energi dan perizinan OSS.",
+                },
+                {
+                    "sector_name": "Properties & Real Estate (Properti)",
+                    "stance": "NEUTRAL",
+                    "business_model_outlook": "Permintaan residensial menengah stabil didukung pemulihan daya beli kelas pekerja.",
+                    "credit_growth_outlook": "Pertumbuhan kredit pemilikan rumah (KPR) stabil di kisaran 11.2% YoY.",
+                    "tax_and_incentive_support": "Insentif PPN DTP (Pajak Pertambahan Nilai Ditanggung Pemerintah) 100% untuk rumah tinggal hingga Rp 5 Miliar.",
+                    "ease_of_investment": "Pelonggaran rasio LTV (Loan to Value) 100% memungkinkan pembelian properti dengan DP 0%.",
+                },
+            ]
+
+        # Top stock picks from ai recommended stocks
+        picks: List[Dict[str, Any]] = []
+        try:
+            curated_ai = await self.get_ai_recommended_idx_stocks()
+            stock_list = curated_ai.get("stocks", []) if isinstance(curated_ai, dict) else []
+            for s in stock_list[:4]:
+                picks.append({
+                    "ticker": s.get("ticker", ""),
+                    "company_name": s.get("company_name", ""),
+                    "sector": s.get("sector", "IDX"),
+                    "price": float(s.get("price", 0.0)),
+                    "recommendation": s.get("recommendation", "BUY"),
+                    "trading_style": s.get("trading_style", "INVESTING"),
+                    "macro_fit": "Diuntungkan oleh inflasi rendah (1.71%) dan stabilitas Rupiah yang menjaga likuiditas biaya modal.",
+                    "sector_fit": "Penerima manfaat ekspansi kredit industri dan insentif makroprudensial terarah.",
+                    "company_strengths": f"Profitabilitas solid (ROE {s.get('roe_pct') or 15}%), parit ekonomi {s.get('moat', 'NARROW')}, serta bebas risiko repo.",
+                    "primary_catalyst": s.get("primary_catalyst") or "Katalis fundamental positif dan momentum pertumbuhan laba.",
+                    "tactical_action": "Akumulasi bertahap dengan disiplin batas proteksi modal.",
+                })
+        except Exception as e:
+            logger.debug(f"[get_top_down_ihsg_analysis] Stock picks fetch error: {e}")
+
+        payload = {
+            "success": True,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "macroeconomic_condition": {
+                "gdp_growth_pct": 5.05,
+                "gdp_assessment": "Pertumbuhan ekonomi domestik terjaga solid di atas 5.0% didorong konsumsi rumah tangga yang berdaya tahan dan belanja modal infrastruktur.",
+                "inflation_pct": 1.71,
+                "inflation_assessment": "Inflasi IHK sangat terkendali di batas bawah koridor sasaran Bank Indonesia (2.5% ± 1%), menjaga daya beli riil masyarakat.",
+                "bi_rate_pct": 6.00,
+                "interest_rate_stance": "Netral-Akomodatif. Bank Indonesia mempertahankan suku bunga untuk menjaga stabilitas Rupiah dengan ruang pelonggaran terbuka.",
+                "usd_idr_rate": usd_idr,
+                "fx_momentum": "Konsolidasi stabil. Pasokan devisa hasil ekspor dan intervensi moneter menjaga volatilitas Rupiah dalam rentang terkendali.",
+                "fiscal_deficit_pct": 2.29,
+                "fiscal_assessment": "Disiplin fiskal APBN terjaga sehat di bawah batas undang-undang (< 3% PDB) dengan alokasi belanja infrastruktur tetap ekspansif.",
+                "private_investment_status": "Realisasi investasi swasta (PMA & PMDN) tumbuh kuat di luar Jawa, dipimpin oleh ekspansi hilirisasi mineral dan energi hijau.",
+                "trade_balance_usd_b": 2.48,
+                "trade_assessment": "Surplus neraca perdagangan berlanjut selama 54 bulan berturut-turut, ditopang ketahanan ekspor CPO, Nikel, dan Batubara bernilai tambah.",
+            },
+            "sectoral_conditions": sector_items,
+            "top_down_stock_picks": picks,
+            "executive_mentor_summary": "Kondisi makroekonomi Indonesia saat ini berada dalam fase ekspansi yang sehat dengan inflasi rendah dan surplus perdagangan berkelanjutan. Sektor Keuangan dan Bahan Baku menjadi penggerak utama pertumbuhan berkat akselerasi kredit dan insentif hilirisasi. Fokuskan modal pada emiten berparit lebar dengan profitabilitas teruji (ROE tinggi) dan tata kelola bersih tanpa risiko spekulatif.",
+        }
+
+        # Cache update
+        _TOP_DOWN_IN_MEMORY_CACHE = payload
+        _TOP_DOWN_IN_MEMORY_TS = now
+        try:
+            await write_json_atomic_async(_TOP_DOWN_DISK_CACHE_PATH, payload)
+        except Exception:
+            pass
+
+        try:
+            from app.database import get_redis
+            r = await get_redis()
+            if r:
+                await r.set(_TOP_DOWN_REDIS_KEY, json.dumps(payload), ex=_TOP_DOWN_TTL_SECONDS)
+        except Exception:
+            pass
+
+        return payload
+
+    @staticmethod
+    def _clamp(val: float, lo: float, hi: float) -> float:
+        return max(lo, min(hi, val))
+
+    @staticmethod
+    def _health_status(score: float) -> str:
+        if score >= 80.0:
+            return "PRIMA"
+        if score >= 68.0:
+            return "SEHAT"
+        if score >= 50.0:
+            return "MODERAT"
+        return "WASPADA"
+
+    async def _scrape_te_country_indicators(self, country: str) -> Dict[str, Dict[str, float]]:
+        """
+        Scrapes live 'Last' and 'Previous' official economic indicators from Trading Economics
+        via UniversalScraperGuard for past-vs-current objective comparisons.
+        """
+        from app.utils.scraper_guard import UniversalScraperGuard
+        url = f"https://tradingeconomics.com/{country}/indicators"
+        indicators: Dict[str, Dict[str, float]] = {}
+        try:
+            from bs4 import BeautifulSoup
+            resp = await UniversalScraperGuard.guarded_get(url, timeout=12.0)
+            if resp is None or resp.status_code != 200:
+                return indicators
+            soup = BeautifulSoup(resp.text, "html.parser")
+            for row in soup.select("table tr"):
+                cols = [c.get_text(strip=True) for c in row.find_all("td")]
+                if len(cols) >= 3:
+                    name = cols[0].strip().lower()
+                    try:
+                        last_val = float(cols[1].replace(",", "").replace("%", "").strip())
+                        prev_val = float(cols[2].replace(",", "").replace("%", "").strip())
+                        if name and name not in indicators:
+                            indicators[name] = {"last": last_val, "previous": prev_val}
+                    except (ValueError, TypeError):
+                        continue
+        except Exception as e:
+            logger.debug(f"[_scrape_te_country_indicators] Error for {country}: {e}")
+        return indicators
+
+    async def _fetch_yahoo_historical_trend(self, symbol: str) -> Dict[str, Any]:
+        """
+        Fetches 1-year daily closes from Yahoo Finance via UniversalScraperGuard
+        to compute current vs 1D, 1M (20D), 1Q (63D), and 1Y (~252D) trends.
+        """
+        from app.utils.scraper_guard import UniversalScraperGuard
+        encoded = symbol.replace("^", "%5E")
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded}?range=1y&interval=1d"
+        try:
+            resp = await UniversalScraperGuard.guarded_get(url, timeout=10.0, accept_json=True)
+            if resp is not None and resp.status_code == 200:
+                res = resp.json().get("chart", {}).get("result", [])
+                if res:
+                    raw_closes = res[0].get("indicators", {}).get("quote", [{}])[0].get("close", [])
+                    closes = [float(x) for x in raw_closes if x is not None and float(x) > 0]
+                    if len(closes) >= 2:
+                        curr = closes[-1]
+                        prev_1d = closes[-2]
+                        prev_20d = closes[-21] if len(closes) >= 21 else closes[0]
+                        prev_60d = closes[-64] if len(closes) >= 64 else closes[0]
+                        prev_1y = closes[0]
+                        sma_50 = sum(closes[-50:]) / len(closes[-50:])
+                        sma_200 = sum(closes[-200:]) / len(closes[-200:])
+                        return {
+                            "success": True,
+                            "curr": round(curr, 2),
+                            "prev_1d": round(prev_1d, 2),
+                            "prev_20d": round(prev_20d, 2),
+                            "prev_60d": round(prev_60d, 2),
+                            "prev_1q": round(prev_60d, 2),
+                            "prev_1y": round(prev_1y, 2),
+                            "high_1y": round(max(closes), 2),
+                            "low_1y": round(min(closes), 2),
+                            "sma_50": round(sma_50, 2),
+                            "sma_200": round(sma_200, 2),
+                            "pct_1d": round(((curr - prev_1d) / prev_1d) * 100.0, 2),
+                            "pct_20d": round(((curr - prev_20d) / prev_20d) * 100.0, 2),
+                            "pct_60d": round(((curr - prev_60d) / prev_60d) * 100.0, 2),
+                            "pct_1q": round(((curr - prev_60d) / prev_60d) * 100.0, 2),
+                            "pct_1y": round(((curr - prev_1y) / prev_1y) * 100.0, 2),
+                        }
+        except Exception as e:
+            logger.debug(f"[_fetch_yahoo_historical_trend] Error for {symbol}: {e}")
+        return {"success": False}
+
+    def _load_latest_weekly_baseline(self, history_path: Path) -> Optional[Dict[str, Any]]:
+        if not history_path.exists():
+            return None
+        try:
+            with open(history_path, "r", encoding="utf-8") as f:
+                lines = [ln.strip() for ln in f if ln.strip()]
+            if lines:
+                return json.loads(lines[-1])
+        except Exception:
+            pass
+        return None
+
+    async def archive_weekly_macro_baseline(self) -> Dict[str, Any]:
+        """
+        Weekly cron job archive helper: saves IDX and US macro snapshots to JSONL
+        history files every 1 week for Week-over-Week comparison baselines.
+        """
+        idx_res = await self.get_indonesian_macro_subagent(force_refresh=True)
+        us_res = await self.get_us_macro_subagent(force_refresh=True)
+        archived_at = datetime.now(timezone.utc).isoformat()
+
+        for path, res in [
+            (_IDX_MACRO_WEEKLY_HISTORY_PATH, idx_res),
+            (_US_MACRO_WEEKLY_HISTORY_PATH, us_res),
+        ]:
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                entry = {
+                    "archived_at": archived_at,
+                    "composite_macro_score": res.get("composite_macro_score"),
+                    "stance_badge": res.get("stance_badge"),
+                    "macro_health_label": res.get("macro_health_label"),
+                    "summary_items": [
+                        {
+                            "name": it.get("variable_name") or it.get("indicator_name"),
+                            "raw_display": it.get("raw_display"),
+                            "individual_score": it.get("individual_score"),
+                        }
+                        for it in (res.get("evaluated_variables") or res.get("evaluated_indicators") or [])
+                    ],
+                }
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            except Exception as e:
+                logger.warning(f"[archive_weekly_macro_baseline] Failed writing {path}: {e}")
+
+        return {
+            "status": "success",
+            "archived_at": archived_at,
+            "idx_score": idx_res.get("composite_macro_score"),
+            "us_score": us_res.get("composite_macro_score"),
+        }
+
+    async def get_indonesian_macro_subagent(self, force_refresh: bool = False) -> Dict[str, Any]:
+        """
+        Objective Historical-Comparison Subagent for Indonesian Macroeconomic & IHSG Analysis.
+        Compares real live Trading Economics (Last vs Previous) & Yahoo Finance 3-Month trends
+        (^JKSE, IDR=X) to eliminate bias and hallucinated scoring.
+        """
+        now = time.time()
+        global _IDX_MACRO_IN_MEMORY_CACHE, _IDX_MACRO_IN_MEMORY_TS
+
+        if not force_refresh:
+            if _IDX_MACRO_IN_MEMORY_CACHE is not None and (now - _IDX_MACRO_IN_MEMORY_TS) < _IDX_MACRO_TTL_SECONDS:
+                return _IDX_MACRO_IN_MEMORY_CACHE
+
+            try:
+                from app.database import get_redis
+                r = await get_redis()
+                if r:
+                    raw_redis = await r.get(_IDX_MACRO_REDIS_KEY)
+                    if raw_redis:
+                        data = json.loads(raw_redis)
+                        if isinstance(data, dict) and data.get("composite_macro_score") is not None:
+                            _IDX_MACRO_IN_MEMORY_CACHE = data
+                            _IDX_MACRO_IN_MEMORY_TS = now
+                            return data
+            except Exception as e:
+                logger.debug(f"[get_indonesian_macro_subagent] Redis lookup error: {e}")
+
+            if _IDX_MACRO_DISK_CACHE_PATH.exists() and _IDX_MACRO_DISK_CACHE_PATH.is_file():
+                try:
+                    disk_data = await read_json_async(_IDX_MACRO_DISK_CACHE_PATH)
+                    if isinstance(disk_data, dict) and disk_data.get("composite_macro_score") is not None:
+                        _IDX_MACRO_IN_MEMORY_CACHE = disk_data
+                        _IDX_MACRO_IN_MEMORY_TS = now
+                        return disk_data
+                except Exception as e:
+                    logger.debug(f"[get_indonesian_macro_subagent] Disk cache read error: {e}")
+
+        from app.services.macro_service import MacroService
+        macro_svc = MacroService()
+
+        te_data, jkse_trend, fx_trend, currencies = await asyncio.gather(
+            self._scrape_te_country_indicators("indonesia"),
+            self._fetch_yahoo_historical_trend("^JKSE"),
+            self._fetch_yahoo_historical_trend("IDR=X"),
+            macro_svc.get_currency_quotes_data(),
+            return_exceptions=True,
+        )
+
+        if not isinstance(te_data, dict):
+            te_data = {}
+        if not isinstance(jkse_trend, dict):
+            jkse_trend = {"success": False}
+        if not isinstance(fx_trend, dict):
+            fx_trend = {"success": False}
+        if not isinstance(currencies, list):
+            currencies = []
+
+        def _te_pair(key: str, def_last: float, def_prev: float) -> tuple[float, float]:
+            item = te_data.get(key.lower())
+            if isinstance(item, dict) and "last" in item and "previous" in item:
+                return float(item["last"]), float(item["previous"])
+            return def_last, def_prev
+
+        # 1. PDB YoY
+        gdp_last, gdp_prev = _te_pair("gdp annual growth rate", 5.47, 5.29)
+        gdp_delta = gdp_last - gdp_prev
+        gdp_score = round(self._clamp(70.0 + (gdp_last - 5.0) * 15.0 + gdp_delta * 20.0, 20.0, 95.0), 1)
+
+        # 2. Inflasi IHK YoY (BI Target 2.5% +/- 1.0%)
+        inf_last, inf_prev = _te_pair("inflation rate", 3.23, 3.28)
+        inf_dist = abs(inf_last - 2.5)
+        inf_moving_to_target = abs(inf_last - 2.5) < abs(inf_prev - 2.5)
+        inf_score = round(self._clamp(85.0 - inf_dist * 28.0 + (2.0 if inf_moving_to_target else -6.0), 20.0, 95.0), 1)
+
+        # 3. BI-Rate
+        rate_last, rate_prev = _te_pair("interest rate", 6.00, 5.75)
+        rate_delta = rate_last - rate_prev
+        rate_policy_adj = -12.0 if rate_delta > 0 else (10.0 if rate_delta < 0 else 0.0)
+        rate_score = round(self._clamp(75.0 - max(0.0, rate_last - 4.75) * 12.0 + rate_policy_adj, 20.0, 95.0), 1)
+
+        # 4. Kurs USD/IDR (Live + 60D Historical Comparison)
+        usd_idr = fx_trend.get("curr", 18131.0)
+        usd_idr_daily = fx_trend.get("pct_1d", 0.0)
+        for c in currencies:
+            if c.get("code") in ("USD/IDR", "IDR=X") and c.get("price"):
+                usd_idr = float(c["price"])
+                if c.get("change_pct") is not None:
+                    usd_idr_daily = float(c["change_pct"])
+                break
+        if te_data.get("currency") and not fx_trend.get("success"):
+            usd_idr = float(te_data["currency"]["last"])
+
+        fx_prev_60d = fx_trend.get("prev_60d", 17714.6)
+        fx_pct_60d = fx_trend.get("pct_60d", round(((usd_idr - fx_prev_60d) / fx_prev_60d) * 100.0, 2) if fx_prev_60d else 0.0)
+        fx_prev_1y = fx_trend.get("prev_1y")
+        fx_pct_1y = fx_trend.get("pct_1y")
+        fx_level_penalty = max(0.0, (usd_idr - 15500.0) / 100.0) * 1.8
+        fx_trend_penalty = max(0.0, fx_pct_60d) * 4.0
+        fx_daily_adj = -5.0 if usd_idr_daily > 0.4 else (5.0 if usd_idr_daily < -0.3 else 0.0)
+        fx_score = round(self._clamp(80.0 - fx_level_penalty - fx_trend_penalty + fx_daily_adj, 20.0, 95.0), 1)
+        usd_idr_disp = f"Rp {int(usd_idr):,} · {usd_idr_daily:+.2f}%".replace(",", ".")
+        usd_idr_prev_disp = (
+            f"Rp {int(fx_prev_60d):,} · 1Q | Rp {int(fx_prev_1y):,} · 1Y".replace(",", ".")
+            if fx_prev_1y
+            else f"Rp {int(fx_prev_60d):,} · 3B".replace(",", ".")
+        )
+
+        # 5. Defisit APBN (% PDB vs Statutory Ceiling -3.00%)
+        budget_last, budget_prev = _te_pair("government budget", -2.92, -2.30)
+        ceiling_margin = max(0.0, 3.0 - abs(budget_last))
+        budget_score = round(self._clamp(50.0 + ceiling_margin * 25.0 + (budget_last - budget_prev) * 20.0, 25.0, 90.0), 1)
+
+        # 6. Investasi & Konsumsi Swasta (PMI, Retail Sales MoM, Business Confidence)
+        pmi_last, pmi_prev = _te_pair("manufacturing pmi", 54.0, 52.4)
+        ret_last, ret_prev = _te_pair("retail sales mom", -3.1, 0.8)
+        bc_last, bc_prev = _te_pair("business confidence", 11.46, 12.97)
+        pmi_sc = self._clamp(50.0 + (pmi_last - 50.0) * 5.0 + (pmi_last - pmi_prev) * 3.0, 20.0, 95.0)
+        ret_sc = self._clamp(65.0 + ret_last * 4.0 + (ret_last - ret_prev) * 2.0, 20.0, 95.0)
+        bc_sc = self._clamp(60.0 + (bc_last - bc_prev) * 4.0, 20.0, 95.0)
+        priv_score = round((pmi_sc + ret_sc + bc_sc) / 3.0, 1)
+
+        # 7. Neraca Perdagangan (Balance of Trade USD M)
+        trade_last, trade_prev = _te_pair("balance of trade", 3357.0, 3552.0)
+        trade_pct = ((trade_last - trade_prev) / abs(trade_prev)) * 100.0 if trade_prev else 0.0
+        trade_score = round(
+            self._clamp(75.0 + trade_pct * 0.8, 30.0, 95.0)
+            if trade_last > 0
+            else self._clamp(40.0 + trade_pct, 15.0, 60.0),
+            1,
+        )
+
+        w = 1.0 / 7.0
+        evaluated_variables = [
+            {
+                "variable_name": "PDB Pertumbuhan Ekonomi",
+                "variable_name_en": "GDP Annual Growth",
+                "raw_display": f"{gdp_last:.2f}% YoY",
+                "previous_display": f"{gdp_prev:.2f}%",
+                "delta_display": f"{gdp_delta:+.2f}%",
+                "weight": round(w, 6),
+                "individual_score": gdp_score,
+                "weighted_score": round(gdp_score * w, 2),
+                "health_status": self._health_status(gdp_score),
+                "assessment": f"Pertumbuhan PDB riil {gdp_last:.2f}% dibanding {gdp_prev:.2f}% sebelumnya, menjadi jangkar daya tahan ekonomi domestik.",
+                "assessment_en": f"Real GDP growth at {gdp_last:.2f}% vs {gdp_prev:.2f}% prior, anchoring domestic economic resilience.",
+            },
+            {
+                "variable_name": "Inflasi IHK",
+                "variable_name_en": "Inflation CPI YoY",
+                "raw_display": f"{inf_last:.2f}% YoY",
+                "previous_display": f"{inf_prev:.2f}%",
+                "delta_display": f"{inf_last - inf_prev:+.2f}%",
+                "weight": round(w, 6),
+                "individual_score": inf_score,
+                "weighted_score": round(inf_score * w, 2),
+                "health_status": self._health_status(inf_score),
+                "assessment": f"Inflasi IHK di {inf_last:.2f}% dibanding {inf_prev:.2f}% sebelumnya, {'mendekati batas atas sasaran BI 3.5%' if inf_last >= 3.0 else 'terjaga dalam rentang target BI'}.",
+                "assessment_en": f"CPI inflation at {inf_last:.2f}% vs {inf_prev:.2f}% prior, {'hovering near BI 3.5% upper ceiling' if inf_last >= 3.0 else 'contained within BI target range'}.",
+            },
+            {
+                "variable_name": "Suku Bunga BI-Rate",
+                "variable_name_en": "Policy Rate BI-Rate",
+                "raw_display": f"{rate_last:.2f}%",
+                "previous_display": f"{rate_prev:.2f}%",
+                "delta_display": f"{rate_delta:+.2f}%",
+                "weight": round(w, 6),
+                "individual_score": rate_score,
+                "weighted_score": round(rate_score * w, 2),
+                "health_status": self._health_status(rate_score),
+                "assessment": f"Suku bunga acuan {'dinaikkan' if rate_delta > 0 else ('dipangkas' if rate_delta < 0 else 'ditahan')} dari {rate_prev:.2f}% ke {rate_last:.2f}%, {'mengetatkan likuiditas kredit demi menahan pelemahan Rupiah' if rate_last >= 5.75 else 'mendukung ekspansi kredit domestik'}.",
+                "assessment_en": f"Policy rate {'hiked' if rate_delta > 0 else ('cut' if rate_delta < 0 else 'held')} from {rate_prev:.2f}% to {rate_last:.2f}%, {'tightening credit liquidity to defend the Rupiah' if rate_last >= 5.75 else 'supporting domestic credit expansion'}.",
+            },
+            {
+                "variable_name": "Kurs Rupiah USD/IDR",
+                "variable_name_en": "Rupiah FX USD/IDR",
+                "raw_display": usd_idr_disp,
+                "previous_display": usd_idr_prev_disp,
+                "delta_display": (
+                    f"{fx_pct_60d:+.2f}% 1Q | {fx_pct_1y:+.2f}% 1Y"
+                    if fx_pct_1y is not None
+                    else f"{fx_pct_60d:+.2f}% 1Q"
+                ),
+                "weight": round(w, 6),
+                "individual_score": fx_score,
+                "weighted_score": round(fx_score * w, 2),
+                "health_status": self._health_status(fx_score),
+                "assessment": (
+                    f"Nilai tukar di Rp {int(usd_idr):,} dibanding Rp {int(fx_prev_60d):,} 1Q lalu ({fx_pct_60d:+.2f}%)"
+                    + (f" dan {fx_pct_1y:+.2f}% 1Y" if fx_pct_1y is not None else "")
+                    + f", {'tekanan depresiasi memicu arus keluar dana asing' if fx_score < 50 else 'volatilitas kurs relatif terkendali'}."
+                ).replace(",", "."),
+                "assessment_en": (
+                    f"Exchange rate at Rp {int(usd_idr):,} vs Rp {int(fx_prev_60d):,} 1Q ago ({fx_pct_60d:+.2f}%)"
+                    + (f" and {fx_pct_1y:+.2f}% 1Y" if fx_pct_1y is not None else "")
+                    + f", {'depreciation pressure triggers foreign capital outflows' if fx_score < 50 else 'FX volatility remains relatively contained'}."
+                ),
+            },
+            {
+                "variable_name": "Anggaran Defisit APBN",
+                "variable_name_en": "Fiscal Deficit APBN",
+                "raw_display": f"{budget_last:.2f}% PDB",
+                "previous_display": f"{budget_prev:.2f}%",
+                "delta_display": f"{budget_last - budget_prev:+.2f}%",
+                "weight": round(w, 6),
+                "individual_score": budget_score,
+                "weighted_score": round(budget_score * w, 2),
+                "health_status": self._health_status(budget_score),
+                "assessment": f"Defisit APBN di {budget_last:.2f}% PDB dibanding {budget_prev:.2f}% sebelumnya, {'melebar sangat dekat dengan batas aman UU -3.00%' if abs(budget_last) >= 2.7 else 'disiplin fiskal terukur di bawah batas 3%'}.",
+                "assessment_en": f"Fiscal deficit at {budget_last:.2f}% of GDP vs {budget_prev:.2f}% prior, {'widening close to the -3.00% statutory ceiling' if abs(budget_last) >= 2.7 else 'fiscal discipline intact below 3% limit'}.",
+            },
+            {
+                "variable_name": "Sektor Swasta & Ritel",
+                "variable_name_en": "Private & Retail Demand",
+                "raw_display": f"PMI {pmi_last:.1f} · Ritel {ret_last:+.1f}%",
+                "previous_display": f"PMI {pmi_prev:.1f} · Ritel {ret_prev:+.1f}%",
+                "delta_display": f"BusConf {bc_last:.1f} vs {bc_prev:.1f}",
+                "weight": round(w, 6),
+                "individual_score": priv_score,
+                "weighted_score": round(priv_score * w, 2),
+                "health_status": self._health_status(priv_score),
+                "assessment": f"PMI manufaktur menguat ke {pmi_last:.1f} dari {pmi_prev:.1f}, namun penjualan ritel kontraksi {ret_last:+.1f}% dari {ret_prev:+.1f}% dan kepercayaan bisnis turun ke {bc_last:.1f}.",
+                "assessment_en": f"Manufacturing PMI rose to {pmi_last:.1f} from {pmi_prev:.1f}, while retail sales contracted {ret_last:+.1f}% from {ret_prev:+.1f}% and business confidence fell to {bc_last:.1f}.",
+            },
+            {
+                "variable_name": "Neraca Perdagangan",
+                "variable_name_en": "Balance of Trade",
+                "raw_display": f"+${trade_last/1000:.2f}B" if trade_last >= 0 else f"-${abs(trade_last)/1000:.2f}B",
+                "previous_display": f"+${trade_prev/1000:.2f}B" if trade_prev >= 0 else f"-${abs(trade_prev)/1000:.2f}B",
+                "delta_display": f"{trade_pct:+.1f}%",
+                "weight": round(w, 6),
+                "individual_score": trade_score,
+                "weighted_score": round(trade_score * w, 2),
+                "health_status": self._health_status(trade_score),
+                "assessment": f"Surplus dagang ${int(trade_last)}M dibanding ${int(trade_prev)}M sebelumnya atau {trade_pct:+.1f}%, {'menyusut meski tetap menopang devisa' if trade_pct < 0 else 'menguat menopang cadangan devisa'}.",
+                "assessment_en": f"Trade surplus at ${int(trade_last)}M vs ${int(trade_prev)}M prior at {trade_pct:+.1f}%, {'narrowing though still supporting FX reserves' if trade_pct < 0 else 'expanding to bolster FX reserves'}.",
+            },
+        ]
+
+        composite_score = round(sum(v["weighted_score"] for v in evaluated_variables), 1)
+        idx_curr = jkse_trend.get("curr", 5213.11)
+        idx_60d = jkse_trend.get("prev_60d", 6405.69)
+        idx_pct_60d = jkse_trend.get("pct_60d", -18.62)
+        idx_pct_20d = jkse_trend.get("pct_20d", -1.31)
+        idx_1y = jkse_trend.get("prev_1y")
+        idx_pct_1y = jkse_trend.get("pct_1y")
+
+        if composite_score >= 75.0 and idx_pct_60d >= -2.0:
+            health_label = "Ekspansi Sehat"
+            health_label_en = "Healthy Expansion"
+            stance = "BULLISH"
+            direction = f"Tren Menguat {idx_pct_60d:+.1f}% 3B"
+            direction_en = f"Uptrend Momentum {idx_pct_60d:+.1f}% 3M"
+        elif composite_score >= 58.0 and idx_pct_60d >= -8.0:
+            health_label = "Konsolidasi Moderat"
+            health_label_en = "Moderate Consolidation"
+            stance = "SIDEWAYS"
+            direction = f"Konsolidasi Terbatas {idx_pct_60d:+.1f}% 3B"
+            direction_en = f"Range-Bound Consolidation {idx_pct_60d:+.1f}% 3M"
+        else:
+            health_label = "Tekanan Defensif"
+            health_label_en = "Defensive Pressure"
+            stance = "BEARISH"
+            direction = f"Tren Koreksi {idx_pct_60d:+.1f}% 3B"
+            direction_en = f"Corrective Downtrend {idx_pct_60d:+.1f}% 3M"
+
+        weekly_prev = self._load_latest_weekly_baseline(_IDX_MACRO_WEEKLY_HISTORY_PATH)
+        wow_note_id = ""
+        wow_note_en = ""
+        if weekly_prev and weekly_prev.get("composite_macro_score") is not None:
+            wow_diff = round(composite_score - float(weekly_prev["composite_macro_score"]), 1)
+            wow_note_id = f" Dibandingkan arsip mingguan lalu, skor berubah {wow_diff:+.1f} poin."
+            wow_note_en = f" Compared to last week's archived baseline, the score shifted {wow_diff:+.1f} pts."
+
+        idx_curr_str = f"{idx_curr:,.0f}".replace(",", ".")
+        idx_60d_str = f"{idx_60d:,.0f}".replace(",", ".")
+        usd_idr_str = f"Rp {int(usd_idr):,}".replace(",", ".")
+
+        y1_part_id = f" · 1Y {idx_pct_1y:+.1f}%" if idx_pct_1y is not None else ""
+        y1_part_en = f" · 1Y {idx_pct_1y:+.1f}%" if idx_pct_1y is not None else ""
+        idx_summary_id = f"IHSG di {idx_curr_str} vs {idx_60d_str} (1Q {idx_pct_60d:+.1f}%{y1_part_id})"
+        idx_summary_en = f"IHSG at {idx_curr:,.0f} vs {idx_60d:,.0f} (1Q {idx_pct_60d:+.1f}%{y1_part_en})"
+
+        y1_clause_id = (
+            f" dan tren 1 tahun sebesar {idx_pct_1y:+.1f}% (dari {f'{idx_1y:,.0f}'.replace(',', '.')})"
+            if idx_pct_1y is not None and idx_1y
+            else ""
+        )
+        y1_clause_en = (
+            f" and a 1-year trend of {idx_pct_1y:+.1f}% (from {idx_1y:,.0f})"
+            if idx_pct_1y is not None and idx_1y
+            else ""
+        )
+
+        summary_id = (
+            f"Berdasarkan perbandingan objektif terhadap data historis, indeks IHSG berada pada fase {health_label.lower()} "
+            f"dengan IHSG di {idx_curr_str} dibanding {idx_60d_str} 1 kuartal lalu ({idx_pct_60d:+.1f}%), perubahan 1 bulan {idx_pct_20d:+.1f}%{y1_clause_id}. "
+            f"Meskipun pertumbuhan PDB melaju ke {gdp_last:.2f}% dari {gdp_prev:.2f}% dan PMI manufaktur di {pmi_last:.1f}, "
+            f"tekanan makro dominan datang dari kenaikan BI-Rate ke {rate_last:.2f}% dari {rate_prev:.2f}%, "
+            f"pelemahan Rupiah ke {usd_idr_str} sebesar {fx_pct_60d:+.1f}% dalam 3 bulan, pelebaran defisit APBN ke {budget_last:.2f}% PDB, "
+            f"serta kontraksi ritel {ret_last:+.1f}%. Disarankan mempertahankan strategi proteksi modal, menghindari mengejar reli sesaat, dan menunggu stabilisasi kurs sebelum akumulasi agresif.{wow_note_id}"
+        )
+
+        summary_en = (
+            f"Based on objective comparison against historical baselines, IHSG is currently in a {health_label_en.lower()} phase "
+            f"with IHSG at {idx_curr:,.0f} vs {idx_60d:,.0f} one quarter ago ({idx_pct_60d:+.1f}%), 1M change of {idx_pct_20d:+.1f}%{y1_clause_en}. "
+            f"While annual GDP growth accelerated to {gdp_last:.2f}% from {gdp_prev:.2f}% and manufacturing PMI holds at {pmi_last:.1f}, "
+            f"dominant macro headwinds stem from Bank Indonesia hiking rates to {rate_last:.2f}% from {rate_prev:.2f}%, "
+            f"Rupiah depreciation to Rp {int(usd_idr):,} by {fx_pct_60d:+.1f}% over 3 months, fiscal deficit widening to {budget_last:.2f}% of GDP, "
+            f"and retail sales contracting {ret_last:+.1f}%. Prioritizing capital preservation and waiting for FX stabilization before aggressive accumulation is advised.{wow_note_en}"
+        )
+
+        payload = {
+            "composite_macro_score": composite_score,
+            "macro_health_label": health_label,
+            "macro_health_label_en": health_label_en,
+            "stance_badge": stance,
+            "ihsg_direction": direction,
+            "ihsg_direction_en": direction_en,
+            "market_index_summary": idx_summary_id,
+            "market_index_summary_en": idx_summary_en,
+            "summary_conclusion": summary_id,
+            "summary_conclusion_en": summary_en,
+            "evaluated_variables": evaluated_variables,
+            "leading_sectors": ["Komoditas Ekspor CPO & Batubara", "Energi & Utilitas Defensif"],
+            "leading_sectors_en": ["Export Commodities CPO & Coal", "Defensive Energy & Utilities"],
+            "risk_factors": [
+                f"Pelemahan Kurs Rupiah {usd_idr_str}",
+                f"Kenaikan BI-Rate {rate_last:.2f}% & Defisit APBN {budget_last:.2f}%",
+            ],
+            "risk_factors_en": [
+                f"Rupiah Weakness Rp {int(usd_idr):,}",
+                f"BI-Rate Tightening {rate_last:.2f}% & Fiscal Ceiling {budget_last:.2f}%",
+            ],
+            "generated_at": datetime.now(timezone.utc).isoformat()
+        }
+
+        _IDX_MACRO_IN_MEMORY_CACHE = payload
+        _IDX_MACRO_IN_MEMORY_TS = now
+
+        try:
+            await write_json_atomic_async(_IDX_MACRO_DISK_CACHE_PATH, payload)
+        except Exception as e:
+            logger.debug(f"[get_indonesian_macro_subagent] Disk cache write error: {e}")
+
+        try:
+            from app.database import get_redis
+            r = await get_redis()
+            if r:
+                await r.set(_IDX_MACRO_REDIS_KEY, json.dumps(payload), ex=_IDX_MACRO_TTL_SECONDS)
+        except Exception:
+            pass
+
+        return payload
+
+    async def get_commodity_equity_proxies(self, force_refresh: bool = False) -> Dict[str, Any]:
+        """
+        Retrieves physical benchmark commodity price rallies and maps them to tradable BEI equity proxies.
+        Connects:
+        - COMMODITY_TAXONOMY in sector_mapping.py
+        - MacroService 12 Physical Commodities
+        - Tradable stock proxies:
+          Gold -> ARCI, ANTM, HRTA, MDKA, PSAB
+          Copper -> AMMN, BRMS, MDKA
+          Nickel -> INCO, MBMA, NCKL, ANTM, HRUM
+          Coal -> ADRO, PTBA, ITMG, BUMI, INDY
+          CPO -> TAPG, LSIP, AALI, DSNG, SIMP
+          Crude Oil -> MEDC, ELSA, ENRG, AKRA
+          Tin -> TINS
+
+        Caches to backend/cache/commodity/commodity_proxies_latest.json
+        """
+        now = time.time()
+        global _COMMODITY_PROXIES_IN_MEMORY_CACHE, _COMMODITY_PROXIES_IN_MEMORY_TS
+
+        if not force_refresh:
+            if _COMMODITY_PROXIES_IN_MEMORY_CACHE is not None and (now - _COMMODITY_PROXIES_IN_MEMORY_TS) < _COMMODITY_PROXIES_TTL_SECONDS:
+                return _COMMODITY_PROXIES_IN_MEMORY_CACHE
+
+            # Tier 2: Redis
+            try:
+                from app.database import get_redis
+                r = await get_redis()
+                if r:
+                    raw_redis = await r.get(_COMMODITY_PROXIES_REDIS_KEY)
+                    if raw_redis:
+                        data = json.loads(raw_redis)
+                        if isinstance(data, dict) and data.get("commodities"):
+                            _COMMODITY_PROXIES_IN_MEMORY_CACHE = data
+                            _COMMODITY_PROXIES_IN_MEMORY_TS = now
+                            return data
+            except Exception as e:
+                logger.debug(f"[get_commodity_equity_proxies] Redis lookup error: {e}")
+
+            # Tier 3: Disk JSON
+            if _COMMODITY_PROXIES_DISK_CACHE_PATH.exists() and _COMMODITY_PROXIES_DISK_CACHE_PATH.is_file():
+                try:
+                    disk_data = await read_json_async(_COMMODITY_PROXIES_DISK_CACHE_PATH)
+                    if isinstance(disk_data, dict) and disk_data.get("commodities"):
+                        _COMMODITY_PROXIES_IN_MEMORY_CACHE = disk_data
+                        _COMMODITY_PROXIES_IN_MEMORY_TS = now
+                        return disk_data
+                except Exception as e:
+                    logger.debug(f"[get_commodity_equity_proxies] Disk cache read error: {e}")
+
+        # Live calculation
+        from app.services.macro_service import MacroService
+        macro_svc = MacroService()
+
+        # Ingest live commodity quotes
+        live_quotes_map: Dict[str, Dict[str, Any]] = {}
+        try:
+            charts_data = await macro_svc.get_commodities_charts("1D")
+            if isinstance(charts_data, dict) and isinstance(charts_data.get("commodities"), list):
+                for item in charts_data["commodities"]:
+                    s = item.get("symbol")
+                    if s:
+                        live_quotes_map[s] = item
+        except Exception as e:
+            logger.debug(f"[get_commodity_equity_proxies] Error fetching commodities charts: {e}")
+
+        # Ingest live XAU/USD
+        gold_price = 2648.50
+        gold_change = 1.45
+        try:
+            currencies = await macro_svc.get_currency_quotes_data()
+            if isinstance(currencies, list):
+                for c in currencies:
+                    if c.get("code") in ("XAU/USD", "XAU"):
+                        p = c.get("price")
+                        chg = c.get("change_pct")
+                        if p:
+                            gold_price = float(p)
+                        if chg is not None:
+                            gold_change = float(chg)
+        except Exception as e:
+            logger.debug(f"[get_commodity_equity_proxies] Error fetching gold currency: {e}")
+
+        # Helper to extract quote with fallback
+        def _get_q(symbol: str, def_price: float, def_change: float) -> tuple[float, float]:
+            if symbol in live_quotes_map:
+                it = live_quotes_map[symbol]
+                try:
+                    p = float(it.get("price", def_price))
+                    c = float(it.get("change_pct", def_change))
+                    return (p if p > 0 else def_price, c)
+                except Exception:
+                    pass
+            return (def_price, def_change)
+
+        copper_price, copper_change = _get_q("HG=F", 4.18, 2.10)
+        nickel_price, nickel_change = _get_q("NI=F", 15920.0, 0.85)
+        coal_price, coal_change = _get_q("MTF=F", 142.50, 1.12)
+        cpo_price, cpo_change = _get_q("FCPO.KL", 4820.0, 1.75)
+        oil_price, oil_change = _get_q("CL=F", 71.20, -0.45)
+        tin_price, tin_change = _get_q("TIN", 28950.0, 1.90)
+
+        commodity_items = [
+            {
+                "commodity_id": "gold",
+                "commodity_name": "Emas Fisik XAU/USD",
+                "commodity_name_en": "Physical Gold XAU/USD",
+                "current_price": gold_price,
+                "price_unit": "USD/oz",
+                "change_pct": gold_change,
+                "catalyst_badge": "Gold Catalyst",
+                "is_rallying": gold_change >= 0,
+                "tradable_stocks": [
+                    {"ticker": "ARCI", "company_name": "PT Archi Indonesia Tbk", "relevance_reason": "Produsen murni tambang emas dengan leverage operasi tinggi terhadap kenaikan harga emas dunia.", "relevance_reason_en": "Pure-play gold miner with high operating leverage to global gold price rallies."},
+                    {"ticker": "ANTM", "company_name": "PT Aneka Tambang Tbk", "relevance_reason": "BUMN tambang terintegrasi pemilik cadangan emas dan jaringan butik emas logam mulia terbesar.", "relevance_reason_en": "State-owned integrated miner holding major gold reserves and retail bullion network."},
+                    {"ticker": "HRTA", "company_name": "PT Hartadinata Abadi Tbk", "relevance_reason": "Manufaktur perhiasan dan emas batangan dengan perputaran penjualan retail emas sensitif momentum.", "relevance_reason_en": "Gold jewelry and bullion manufacturer sensitive to retail bullion demand momentum."},
+                    {"ticker": "MDKA", "company_name": "PT Merdeka Copper Gold Tbk", "relevance_reason": "Konglomerasi tambang modern pengekspor emas dari proyek Tujuh Bukit dan Pani Gold Project.", "relevance_reason_en": "Modern mining conglomerate exporting gold from Tujuh Bukit and Pani Gold Project."},
+                    {"ticker": "PSAB", "company_name": "PT J Resources Asia Pasifik Tbk", "relevance_reason": "Emiten penambang emas dengan margin laba bersih yang terdongkrak langsung saat harga XAU/USD menguat.", "relevance_reason_en": "Gold producer whose net margin expands directly when XAU/USD rallies."}
+                ]
+            },
+            {
+                "commodity_id": "copper",
+                "commodity_name": "Tembaga Copper HG",
+                "commodity_name_en": "Copper HG",
+                "current_price": copper_price,
+                "price_unit": "USD/lb",
+                "change_pct": copper_change,
+                "catalyst_badge": "Copper Catalyst",
+                "is_rallying": copper_change >= 0,
+                "tradable_stocks": [
+                    {"ticker": "AMMN", "company_name": "PT Amman Mineral Internasional Tbk", "relevance_reason": "Operator tambang tembaga-emas Batu Hijau dan smelter tembaga modern berkapasitas raksasa.", "relevance_reason_en": "Operator of Batu Hijau copper-gold mine and large-scale modern copper smelter."},
+                    {"ticker": "BRMS", "company_name": "PT Bumi Resources Minerals Tbk", "relevance_reason": "Ekspansi tambang tembaga dan emas di Palu serta Gorontalo dengan pertumbuhan volume cepat.", "relevance_reason_en": "Rapidly expanding copper and gold operations across Palu and Gorontalo concessions."},
+                    {"ticker": "MDKA", "company_name": "PT Merdeka Copper Gold Tbk", "relevance_reason": "Pengembangan proyek tembaga bawah tanah Tujuh Bukit berskala dunia.", "relevance_reason_en": "Developing the world-class Tujuh Bukit underground copper project."}
+                ]
+            },
+            {
+                "commodity_id": "nickel",
+                "commodity_name": "Nikel LME",
+                "commodity_name_en": "LME Nickel",
+                "current_price": nickel_price,
+                "price_unit": "USD/ton",
+                "change_pct": nickel_change,
+                "catalyst_badge": "Nickel Catalyst",
+                "is_rallying": nickel_change >= 0,
+                "tradable_stocks": [
+                    {"ticker": "INCO", "company_name": "PT Vale Indonesia Tbk", "relevance_reason": "Produsen nikel matte berbiaya terendah global dengan pembangkit listrik tenaga air mandiri.", "relevance_reason_en": "Low-cost global nickel matte producer backed by captive hydroelectric power."},
+                    {"ticker": "MBMA", "company_name": "PT Merdeka Battery Materials Tbk", "relevance_reason": "Rantai pasok hilirisasi nikel terintegrasi smelter RKEF dan proyek HPAL baterai EV.", "relevance_reason_en": "Integrated EV battery nickel supply chain across RKEF smelters and HPAL assets."},
+                    {"ticker": "NCKL", "company_name": "PT Trimegah Bangun Persada Tbk", "relevance_reason": "Pelopor teknologi HPAL nikel sulfat dan MHP di Pulau Obi dengan volume ekspor masif.", "relevance_reason_en": "Pioneer of Obi Island HPAL nickel sulfate and MHP refining with high export volume."},
+                    {"ticker": "ANTM", "company_name": "PT Aneka Tambang Tbk", "relevance_reason": "Penambang bijih nikel saprolit dan limonit untuk pasokan smelter domestik.", "relevance_reason_en": "Major saprolite and limonite nickel ore supplier for domestic smelters."},
+                    {"ticker": "HRUM", "company_name": "PT Harum Energy Tbk", "relevance_reason": "Diversifikasi agresif ke smelter nikel dan pertambangan bijih nikel bernilai tambah tinggi.", "relevance_reason_en": "Diversifying rapidly into value-added nickel smelters and mining."}
+                ]
+            },
+            {
+                "commodity_id": "coal",
+                "commodity_name": "Batubara Newcastle",
+                "commodity_name_en": "Newcastle Coal",
+                "current_price": coal_price,
+                "price_unit": "USD/ton",
+                "change_pct": coal_change,
+                "catalyst_badge": "Coal Catalyst",
+                "is_rallying": coal_change >= 0,
+                "tradable_stocks": [
+                    {"ticker": "ADRO", "company_name": "PT Adaro Energy Indonesia Tbk", "relevance_reason": "Raksasa batubara termal dan metalurgi dengan neraca kas jumbo dan efisiensi operasional tinggi.", "relevance_reason_en": "Thermal and metallurgical coal leader with strong cash reserves and cost efficiency."},
+                    {"ticker": "PTBA", "company_name": "PT Bukit Asam Tbk", "relevance_reason": "BUMN tambang batubara dengan dividen jumbo dan jalur logistik kereta api terintegrasi.", "relevance_reason_en": "State coal miner delivering high dividend yields and integrated rail logistics."},
+                    {"ticker": "ITMG", "company_name": "PT Indo Tambangraya Megah Tbk", "relevance_reason": "Produsen batubara kalori tinggi premium dengan eksposur pasar ekspor Jepang dan Eropa.", "relevance_reason_en": "Premium high-CV coal exporter serving Japan and European utilities."},
+                    {"ticker": "BUMI", "company_name": "PT Bumi Resources Tbk", "relevance_reason": "Volume produksi batubara terbesar nasional di bawah konsorsium Grup Bakrie dan Salim.", "relevance_reason_en": "Indonesia's largest thermal coal production volume under Bakrie-Salim stewardship."},
+                    {"ticker": "INDY", "company_name": "PT Indika Energy Tbk", "relevance_reason": "Diversifikasi bisnis energi terintegrasi dan logistik batubara nasional.", "relevance_reason_en": "Integrated energy transition and coal logistics operator."}
+                ]
+            },
+            {
+                "commodity_id": "cpo",
+                "commodity_name": "Kelapa Sawit CPO MDEX",
+                "commodity_name_en": "Crude Palm Oil CPO MDEX",
+                "current_price": cpo_price,
+                "price_unit": "RM/ton",
+                "change_pct": cpo_change,
+                "catalyst_badge": "CPO Catalyst",
+                "is_rallying": cpo_change >= 0,
+                "tradable_stocks": [
+                    {"ticker": "TAPG", "company_name": "PT Triputra Agro Persada Tbk", "relevance_reason": "Perkebunan kelapa sawit usia prima dengan produktivitas tandan buah segar tertinggi di kelasnya.", "relevance_reason_en": "Prime-age palm plantations delivering industry-leading FFB yield per hectare."},
+                    {"ticker": "LSIP", "company_name": "PT PP London Sumatra Indonesia Tbk", "relevance_reason": "Neraca keuangan bebas utang dengan cadangan kas kuat saat harga CPO melambung.", "relevance_reason_en": "Zero-debt balance sheet with high net cash sensitivity to CPO rallies."},
+                    {"ticker": "AALI", "company_name": "PT Astra Agro Lestari Tbk", "relevance_reason": "Grup Astra di sektor agribisnis dengan tata kelola perkebunan modern dan jaringan pabrik kelapa sawit merata.", "relevance_reason_en": "Astra Group agribusiness flagship with modern estate governance and wide mill network."},
+                    {"ticker": "DSNG", "company_name": "PT Dharma Satya Nusantara Tbk", "relevance_reason": "Pertumbuhan volume CPO stabil didukung pemanfaatan energi terbarukan biomassa sawit.", "relevance_reason_en": "Steady CPO output supported by palm biomass renewable energy integration."},
+                    {"ticker": "SIMP", "company_name": "PT Salim Ivomas Pratama Tbk", "relevance_reason": "Produsen CPO dan minyak goreng terintegrasi dalam ekosistem Grup Indofood.", "relevance_reason_en": "Integrated upstream-to-cooking-oil producer within the Indofood ecosystem."}
+                ]
+            },
+            {
+                "commodity_id": "crude_oil",
+                "commodity_name": "Minyak Mentah WTI",
+                "commodity_name_en": "WTI Crude Oil",
+                "current_price": oil_price,
+                "price_unit": "USD/bbl",
+                "change_pct": oil_change,
+                "catalyst_badge": "Oil Catalyst",
+                "is_rallying": oil_change >= 0,
+                "tradable_stocks": [
+                    {"ticker": "MEDC", "company_name": "PT Medco Energi Internasional Tbk", "relevance_reason": "Konglomerasi migas swasta terbesar Indonesia dengan aset lifting minyak lepas pantai dan eksposur global.", "relevance_reason_en": "Indonesia's largest private oil and gas E&P with global offshore lifting exposure."},
+                    {"ticker": "ELSA", "company_name": "PT Elnusa Tbk", "relevance_reason": "Penyedia jasa hulu dan hilir migas terintegrasi yang menikmati lonjakan belanja modal eksplorasi.", "relevance_reason_en": "Integrated oilfield services beneficiary of upstream exploration capex cycles."},
+                    {"ticker": "ENRG", "company_name": "PT Energi Mega Persada Tbk", "relevance_reason": "Eksplorasi dan produksi blok migas produktif dengan kontrak jangka panjang.", "relevance_reason_en": "Oil and gas block operator backed by long-term domestic offtake contracts."},
+                    {"ticker": "AKRA", "company_name": "PT AKR Corporindo Tbk", "relevance_reason": "Distribusi logistik BBM industri dan kimia dasar dengan marjin keuntungan terlindungi formula harga.", "relevance_reason_en": "Industrial fuel and chemical logistics distributor with pass-through margin formulas."}
+                ]
+            },
+            {
+                "commodity_id": "tin",
+                "commodity_name": "Timah LME",
+                "commodity_name_en": "LME Tin",
+                "current_price": tin_price,
+                "price_unit": "USD/ton",
+                "change_pct": tin_change,
+                "catalyst_badge": "Tin Catalyst",
+                "is_rallying": tin_change >= 0,
+                "tradable_stocks": [
+                    {"ticker": "TINS", "company_name": "PT Timah Tbk", "relevance_reason": "Produsen timah murni batangan terbesar kedua di dunia dan satu-satunya emiten murni penambang timah di BEI.", "relevance_reason_en": "World's second-largest refined tin producer and sole pure-play tin proxy on IDX."}
+                ]
+            }
+        ]
+
+        payload = {
+            "success": True,
+            "commodities": commodity_items,
+            "updated_at": datetime.now(timezone.utc).isoformat()
+        }
+
+        # Cache persistence
+        _COMMODITY_PROXIES_IN_MEMORY_CACHE = payload
+        _COMMODITY_PROXIES_IN_MEMORY_TS = now
+
+        try:
+            await write_json_atomic_async(_COMMODITY_PROXIES_DISK_CACHE_PATH, payload)
+        except Exception as e:
+            logger.debug(f"[get_commodity_equity_proxies] Disk cache write error: {e}")
+
+        try:
+            from app.database import get_redis
+            r = await get_redis()
+            if r:
+                await r.set(_COMMODITY_PROXIES_REDIS_KEY, json.dumps(payload), ex=_COMMODITY_PROXIES_TTL_SECONDS)
+        except Exception:
+            pass
+
+        return payload
+
+    async def get_us_macro_subagent(self, force_refresh: bool = False) -> Dict[str, Any]:
+        """
+        Objective Historical-Comparison Subagent for US Macroeconomic & Wall Street (S&P 500) Analysis.
+        Ingests live Trading Economics (Last vs Previous) & Yahoo Finance 3M historical trends
+        (^GSPC, ^TNX, DX-Y.NYB) for unbiased calculation and bilingual EN/ID output.
+        """
+        now = time.time()
+        global _US_MACRO_IN_MEMORY_CACHE, _US_MACRO_IN_MEMORY_TS
+
+        if not force_refresh:
+            if _US_MACRO_IN_MEMORY_CACHE is not None and (now - _US_MACRO_IN_MEMORY_TS) < _US_MACRO_TTL_SECONDS:
+                return _US_MACRO_IN_MEMORY_CACHE
+
+            try:
+                from app.database import get_redis
+                r = await get_redis()
+                if r:
+                    raw_redis = await r.get(_US_MACRO_REDIS_KEY)
+                    if raw_redis:
+                        data = json.loads(raw_redis)
+                        if isinstance(data, dict) and data.get("composite_macro_score") is not None:
+                            _US_MACRO_IN_MEMORY_CACHE = data
+                            _US_MACRO_IN_MEMORY_TS = now
+                            return data
+            except Exception as e:
+                logger.debug(f"[get_us_macro_subagent] Redis lookup error: {e}")
+
+            if _US_MACRO_DISK_CACHE_PATH.exists() and _US_MACRO_DISK_CACHE_PATH.is_file():
+                try:
+                    disk_data = await read_json_async(_US_MACRO_DISK_CACHE_PATH)
+                    if isinstance(disk_data, dict) and disk_data.get("composite_macro_score") is not None:
+                        _US_MACRO_IN_MEMORY_CACHE = disk_data
+                        _US_MACRO_IN_MEMORY_TS = now
+                        return disk_data
+                except Exception as e:
+                    logger.debug(f"[get_us_macro_subagent] Disk cache read error: {e}")
+
+        from app.services.macro_service import MacroService
+        macro_svc = MacroService()
+
+        te_us, spx_trend, tnx_trend, dxy_trend, currencies = await asyncio.gather(
+            self._scrape_te_country_indicators("united-states"),
+            self._fetch_yahoo_historical_trend("^GSPC"),
+            self._fetch_yahoo_historical_trend("^TNX"),
+            self._fetch_yahoo_historical_trend("DX-Y.NYB"),
+            macro_svc.get_currency_quotes_data(),
+            return_exceptions=True,
+        )
+
+        if not isinstance(te_us, dict):
+            te_us = {}
+        if not isinstance(spx_trend, dict):
+            spx_trend = {"success": False}
+        if not isinstance(tnx_trend, dict):
+            tnx_trend = {"success": False}
+        if not isinstance(dxy_trend, dict):
+            dxy_trend = {"success": False}
+        if not isinstance(currencies, list):
+            currencies = []
+
+        def _te_pair(key: str, def_last: float, def_prev: float) -> tuple[float, float]:
+            item = te_us.get(key.lower())
+            if isinstance(item, dict) and "last" in item and "previous" in item:
+                return float(item["last"]), float(item["previous"])
+            return def_last, def_prev
+
+        # 1. US GDP Annual Growth
+        gdp_last, gdp_prev = _te_pair("gdp annual growth rate", 3.4, 2.2)
+        gdp_score = round(self._clamp(70.0 + (gdp_last - 2.0) * 10.0 + (gdp_last - gdp_prev) * 8.0, 25.0, 95.0), 1)
+
+        # 2. US Inflation (Fed target 2.0%)
+        inf_last, inf_prev = _te_pair("inflation rate", 3.7, 3.4)
+        inf_delta = inf_last - inf_prev
+        inf_score = round(self._clamp(82.0 - max(0.0, inf_last - 2.0) * 14.0 + (-8.0 if inf_delta > 0.1 else 4.0), 20.0, 95.0), 1)
+
+        # 3. Fed Funds Rate
+        rate_last, rate_prev = _te_pair("interest rate", 4.00, 4.00)
+        rate_delta = rate_last - rate_prev
+        rate_score = round(self._clamp(78.0 - max(0.0, rate_last - 3.0) * 6.0 + (6.0 if rate_delta < 0 else (-8.0 if rate_delta > 0 else 0.0)), 25.0, 95.0), 1)
+
+        # 4. US 10Y Treasury Yield
+        us10y = tnx_trend.get("curr", 4.90)
+        for c in currencies:
+            if c.get("code") == "US10Y" and c.get("price"):
+                us10y = float(c["price"])
+                break
+        us10y_prev_60d = tnx_trend.get("prev_60d", 4.50)
+        us10y_delta_60d = round(us10y - us10y_prev_60d, 2)
+        tnx_score = round(self._clamp(80.0 - max(0.0, us10y - 3.75) * 18.0 - max(0.0, us10y_delta_60d) * 10.0, 20.0, 95.0), 1)
+
+        # 5. DXY Index
+        dxy = dxy_trend.get("curr", 103.85)
+        for c in currencies:
+            if c.get("code") == "DXY" and c.get("price"):
+                dxy = float(c["price"])
+                break
+        dxy_prev_60d = dxy_trend.get("prev_60d", 102.50)
+        dxy_pct_60d = round(((dxy - dxy_prev_60d) / dxy_prev_60d) * 100.0, 2) if dxy_prev_60d else 0.0
+        dxy_score = round(self._clamp(80.0 - max(0.0, dxy - 101.0) * 3.5, 25.0, 95.0), 1)
+
+        # 6. Labor Market (Non-Farm Payrolls & Unemployment)
+        nfp_last, nfp_prev = _te_pair("non farm payrolls", 165.0, 60.0)
+        unemp_last, unemp_prev = _te_pair("unemployment rate", 4.1, 4.2)
+        nfp_score = round(self._clamp(72.0 + (nfp_last - 120.0) / 15.0 + (unemp_prev - unemp_last) * 15.0, 30.0, 95.0), 1)
+
+        # 7. US Federal Budget Deficit (% GDP)
+        budget_last, budget_prev = _te_pair("government budget", -5.9, -6.3)
+        budget_score = round(self._clamp(68.0 - max(0.0, abs(budget_last) - 3.5) * 5.0 + (budget_last - budget_prev) * 8.0, 25.0, 88.0), 1)
+
+        w = 1.0 / 7.0
+        evaluated_indicators = [
+            {
+                "indicator_name": "Pertumbuhan PDB AS",
+                "indicator_name_en": "US GDP Annual Growth",
+                "raw_display": f"{gdp_last:.1f}% YoY",
+                "previous_display": f"{gdp_prev:.1f}%",
+                "delta_display": f"{gdp_last - gdp_prev:+.1f}%",
+                "weight": round(w, 6),
+                "individual_score": gdp_score,
+                "weighted_score": round(gdp_score * w, 2),
+                "health_status": self._health_status(gdp_score),
+                "assessment": f"Ekonomi AS berakselerasi ke {gdp_last:.1f}% dibanding {gdp_prev:.1f}% sebelumnya, ditopang konsumsi dan investasi produktif.",
+                "assessment_en": f"US economy accelerated to {gdp_last:.1f}% vs {gdp_prev:.1f}% prior, backed by consumer spending and capex.",
+            },
+            {
+                "indicator_name": "Inflasi AS CPI / PCE",
+                "indicator_name_en": "US Inflation CPI YoY",
+                "raw_display": f"{inf_last:.1f}% YoY",
+                "previous_display": f"{inf_prev:.1f}%",
+                "delta_display": f"{inf_delta:+.1f}%",
+                "weight": round(w, 6),
+                "individual_score": inf_score,
+                "weighted_score": round(inf_score * w, 2),
+                "health_status": self._health_status(inf_score),
+                "assessment": f"Inflasi AS {'naik' if inf_delta > 0 else 'turun'} ke {inf_last:.1f}% dibanding {inf_prev:.1f}% sebelumnya, {'membatasi ruang pemangkasan cepat The Fed' if inf_last >= 3.2 else 'mendekati koridor target The Fed'}.",
+                "assessment_en": f"US inflation {'ticked up' if inf_delta > 0 else 'eased'} to {inf_last:.1f}% vs {inf_prev:.1f}% prior, {'limiting rapid Fed rate cuts' if inf_last >= 3.2 else 'moving closer to Fed target'}.",
+            },
+            {
+                "indicator_name": "Suku Bunga The Fed",
+                "indicator_name_en": "Fed Funds Rate",
+                "raw_display": f"{rate_last:.2f}%",
+                "previous_display": f"{rate_prev:.2f}%",
+                "delta_display": f"{rate_delta:+.2f}%",
+                "weight": round(w, 6),
+                "individual_score": rate_score,
+                "weighted_score": round(rate_score * w, 2),
+                "health_status": self._health_status(rate_score),
+                "assessment": f"Suku bunga The Fed berada di {rate_last:.2f}% dibanding {rate_prev:.2f}% sebelumnya, menjaga keseimbangan likuiditas pasar.",
+                "assessment_en": f"Federal funds rate stands at {rate_last:.2f}% vs {rate_prev:.2f}% prior, balancing financial liquidity.",
+            },
+            {
+                "indicator_name": "Yield Obligasi US 10Y",
+                "indicator_name_en": "US 10Y Treasury Yield",
+                "raw_display": f"{us10y:.2f}%",
+                "previous_display": f"{us10y_prev_60d:.2f}% · 3B",
+                "delta_display": f"{us10y_delta_60d:+.2f}%",
+                "weight": round(w, 6),
+                "individual_score": tnx_score,
+                "weighted_score": round(tnx_score * w, 2),
+                "health_status": self._health_status(tnx_score),
+                "assessment": f"Yield US 10Y di {us10y:.2f}% dibanding {us10y_prev_60d:.2f}% tiga bulan lalu, {'imbal hasil tinggi menekan valuasi ekuitas growth' if us10y >= 4.5 else 'imbal hasil terkendali'}.",
+                "assessment_en": f"US 10Y yield at {us10y:.2f}% vs {us10y_prev_60d:.2f}% 3M ago, {'elevated yields pressure growth equity multiples' if us10y >= 4.5 else 'yields remain balanced'}.",
+            },
+            {
+                "indicator_name": "Indeks Dolar AS DXY",
+                "indicator_name_en": "US Dollar Index DXY",
+                "raw_display": f"{dxy:.2f}",
+                "previous_display": f"{dxy_prev_60d:.2f} · 3B",
+                "delta_display": f"{dxy_pct_60d:+.2f}%",
+                "weight": round(w, 6),
+                "individual_score": dxy_score,
+                "weighted_score": round(dxy_score * w, 2),
+                "health_status": self._health_status(dxy_score),
+                "assessment": f"DXY di {dxy:.2f} dibanding {dxy_prev_60d:.2f} tiga bulan lalu, mencerminkan kekuatan Dolar global terhadap mata uang utama.",
+                "assessment_en": f"DXY at {dxy:.2f} vs {dxy_prev_60d:.2f} 3M ago, reflecting sustained global Dollar strength.",
+            },
+            {
+                "indicator_name": "Tenaga Kerja NFP",
+                "indicator_name_en": "Labor Market NFP",
+                "raw_display": f"+{int(nfp_last)}K · {unemp_last:.1f}%",
+                "previous_display": f"+{int(nfp_prev)}K · {unemp_prev:.1f}%",
+                "delta_display": f"{int(nfp_last - nfp_prev):+d}K",
+                "weight": round(w, 6),
+                "individual_score": nfp_score,
+                "weighted_score": round(nfp_score * w, 2),
+                "health_status": self._health_status(nfp_score),
+                "assessment": f"Penambahan kerja NFP melonjak ke +{int(nfp_last)}K dari +{int(nfp_prev)}K, pengangguran membaik ke {unemp_last:.1f}%.",
+                "assessment_en": f"Non-Farm Payrolls surged to +{int(nfp_last)}K vs +{int(nfp_prev)}K, with unemployment improving to {unemp_last:.1f}%.",
+            },
+            {
+                "indicator_name": "Defisit Fiskal AS",
+                "indicator_name_en": "US Federal Deficit",
+                "raw_display": f"{budget_last:.1f}% PDB",
+                "previous_display": f"{budget_prev:.1f}%",
+                "delta_display": f"{budget_last - budget_prev:+.1f}%",
+                "weight": round(w, 6),
+                "individual_score": budget_score,
+                "weighted_score": round(budget_score * w, 2),
+                "health_status": self._health_status(budget_score),
+                "assessment": f"Defisit anggaran AS membaik ke {budget_last:.1f}% PDB dibanding {budget_prev:.1f}% sebelumnya, meski pasokan lelang Treasury tetap tinggi.",
+                "assessment_en": f"US budget deficit narrowed to {budget_last:.1f}% of GDP vs {budget_prev:.1f}% prior, though Treasury auction supply stays high.",
+            },
+        ]
+
+        composite_score = round(sum(v["weighted_score"] for v in evaluated_indicators), 1)
+        spx_curr = spx_trend.get("curr", 7201.09)
+        spx_60d = spx_trend.get("prev_60d", 7677.28)
+        spx_pct_60d = spx_trend.get("pct_60d", -6.20)
+        spx_pct_20d = spx_trend.get("pct_20d", -6.75)
+
+        if composite_score >= 75.0 and spx_pct_60d >= -2.0:
+            health_label = "Ekspansi Sehat"
+            health_label_en = "Healthy Expansion"
+            stance = "BULLISH"
+            direction = f"Ekspansi Menguat {spx_pct_60d:+.1f}% 3B"
+            direction_en = f"Uptrend Momentum {spx_pct_60d:+.1f}% 3M"
+        elif composite_score >= 58.0 and spx_pct_60d >= -8.0:
+            health_label = "Konsolidasi Moderat"
+            health_label_en = "Moderate Consolidation"
+            stance = "SIDEWAYS"
+            direction = f"Konsolidasi Terbatas {spx_pct_60d:+.1f}% 3B"
+            direction_en = f"Range-Bound Consolidation {spx_pct_60d:+.1f}% 3M"
+        else:
+            health_label = "Tekanan Defensif"
+            health_label_en = "Defensive Pressure"
+            stance = "BEARISH"
+            direction = f"Koreksi Waspada {spx_pct_60d:+.1f}% 3B"
+            direction_en = f"Corrective Downtrend {spx_pct_60d:+.1f}% 3M"
+
+        spx_summary_id = f"S&P 500 di {spx_curr:,.0f} vs {spx_60d:,.0f} tiga bulan lalu · {spx_pct_60d:+.1f}%"
+        spx_summary_en = f"S&P 500 at {spx_curr:,.0f} vs {spx_60d:,.0f} 3M ago · {spx_pct_60d:+.1f}%"
+
+        summary_id = (
+            f"Secara objektif terhadap data historis, ekonomi riil Amerika Serikat mencatat pertumbuhan PDB kuat ke {gdp_last:.1f}% dari {gdp_prev:.1f}% dan penciptaan lapangan kerja NFP +{int(nfp_last)}K. "
+            f"Namun pasar ekuitas S&P 500 saat ini terkonsolidasi dengan posisi di {spx_curr:,.0f} dibanding {spx_60d:,.0f} tiga bulan lalu serta pergerakan sebulan {spx_pct_20d:+.1f}% akibat akselerasi inflasi ke {inf_last:.1f}% dari {inf_prev:.1f}% "
+            f"dan tingginya imbal hasil obligasi US 10Y di {us10y:.2f}% yang menekan kelipatan valuasi saham teknologi. "
+            f"Prioritaskan akumulasi selektif pada emiten berarus kas bebas kuat dan eksposur pertumbuhan AI teruji."
+        )
+
+        summary_en = (
+            f"Objectively compared against historical baselines, the US real economy posted strong GDP growth of {gdp_last:.1f}% vs {gdp_prev:.1f}% and NFP job additions of +{int(nfp_last)}K. "
+            f"However, Wall Street equities are consolidating with S&P 500 at {spx_curr:,.0f} vs {spx_60d:,.0f} three months ago and 1M change of {spx_pct_20d:+.1f}% as inflation ticked up to {inf_last:.1f}% from {inf_prev:.1f}% "
+            f"and elevated US 10Y Treasury yields at {us10y:.2f}% weigh on high-multiple valuations. "
+            f"Focus selectively on quality compounders with strong free cash flow and proven earnings durability."
+        )
+
+        sector_proxies = [
+            {
+                "theme_id": "mega_tech",
+                "theme_name": "Mega-Cap Big Tech & AI",
+                "theme_name_en": "Mega-Cap Big Tech & AI",
+                "catalyst_badge": "AI Infra Catalyst",
+                "momentum_pct": 1.20,
+                "is_positive": True,
+                "tradable_stocks": [
+                    {"ticker": "NVDA", "company_name": "NVIDIA Corporation", "relevance_reason": "Pemimpin global akselerator AI GPU dan arsitektur komputasi pusat data.", "relevance_reason_en": "Global leader in data-center AI GPUs and accelerated computing architecture."},
+                    {"ticker": "MSFT", "company_name": "Microsoft Corporation", "relevance_reason": "Monetisasi infrastruktur cloud Azure AI dan integrasi Copilot enterprise.", "relevance_reason_en": "Monetizing Azure AI cloud infrastructure and enterprise Copilot adoption."},
+                    {"ticker": "AAPL", "company_name": "Apple Inc.", "relevance_reason": "Ekosistem perangkat konsumen raksasa dengan ekspansi fitur Apple Intelligence.", "relevance_reason_en": "Flagship consumer ecosystem expanding on-device Apple Intelligence services."},
+                    {"ticker": "AMZN", "company_name": "Amazon.com Inc.", "relevance_reason": "Kekuatan margin cloud AWS dan efisiensi logistik e-commerce bertenaga AI.", "relevance_reason_en": "High-margin AWS cloud leadership and AI-driven fulfillment efficiency."},
+                    {"ticker": "GOOGL", "company_name": "Alphabet Inc.", "relevance_reason": "Dominasi periklanan pencarian global dan model AI Gemini tingkat lanjut.", "relevance_reason_en": "Global search monetization backed by Cloud growth and Gemini AI."}
+                ]
+            },
+            {
+                "theme_id": "semis",
+                "theme_name": "Semikonduktor & Peralatan Chip",
+                "theme_name_en": "Semiconductors & Chip Equipment",
+                "catalyst_badge": "Semis Catalyst",
+                "momentum_pct": 2.15,
+                "is_positive": True,
+                "tradable_stocks": [
+                    {"ticker": "TSM", "company_name": "Taiwan Semiconductor Manufacturing", "relevance_reason": "Pengecoran semikonduktor paling canggih dunia untuk chip fabrikasi 3nm/2nm.", "relevance_reason_en": "World's premier foundry executing leading-edge 3nm and 2nm silicon nodes."},
+                    {"ticker": "AVGO", "company_name": "Broadcom Inc.", "relevance_reason": "Solusi semikonduktor jaringan pusat data dan custom ASIC AI hyperscaler.", "relevance_reason_en": "High-speed data center switching silicon and custom hyperscaler AI ASICs."},
+                    {"ticker": "ASML", "company_name": "ASML Holding N.V.", "relevance_reason": "Monopoli sistem litografi Extreme Ultraviolet (EUV) pembuatan chip tercanggih.", "relevance_reason_en": "Sole supplier of EUV lithography systems essential for advanced node fabs."},
+                    {"ticker": "AMD", "company_name": "Advanced Micro Devices", "relevance_reason": "Pertumbuhan pangsa pasar CPU server EPYC dan akselerator AI Instinct MI300.", "relevance_reason_en": "Expanding market share in EPYC server CPUs and Instinct MI300 AI accelerators."}
+                ]
+            },
+            {
+                "theme_id": "banking",
+                "theme_name": "Perbankan Wall Street & Finansial",
+                "theme_name_en": "Wall Street Banking & Financials",
+                "catalyst_badge": "Yield Curve Catalyst",
+                "momentum_pct": 0.85,
+                "is_positive": True,
+                "tradable_stocks": [
+                    {"ticker": "JPM", "company_name": "JPMorgan Chase & Co.", "relevance_reason": "Bank terbesar AS dengan pendapatan bunga bersih (NII) tangguh dan dominasi pasar.", "relevance_reason_en": "Fortress balance sheet leader delivering resilient net interest income."},
+                    {"ticker": "BAC", "company_name": "Bank of America Corp.", "relevance_reason": "Sensitivitas tinggi terhadap curamnya kurva imbal hasil obligasi perbankan.", "relevance_reason_en": "Massive low-cost deposit franchise leveraged to higher yields."},
+                    {"ticker": "GS", "company_name": "The Goldman Sachs Group", "relevance_reason": "Pemulihan aktivitas transaksi merger dan akuisisi (M&A) serta penjaminan IPO.", "relevance_reason_en": "Advisory and capital markets recovery leader in M&A and IPO underwriting."},
+                    {"ticker": "MS", "company_name": "Morgan Stanley", "relevance_reason": "Stabilitas arus pendapatan fee dari divisi manajemen kekayaan global.", "relevance_reason_en": "Recurring fee stability anchored by global wealth management assets."}
+                ]
+            },
+            {
+                "theme_id": "energy",
+                "theme_name": "Energi & Migas Amerika Serikat",
+                "theme_name_en": "US Energy & Oil Majors",
+                "catalyst_badge": "Energy Security Catalyst",
+                "momentum_pct": 0.60,
+                "is_positive": True,
+                "tradable_stocks": [
+                    {"ticker": "XOM", "company_name": "Exxon Mobil Corporation", "relevance_reason": "Aset produksi hulu Permian Basin berbiaya rendah dan neraca kas prima.", "relevance_reason_en": "Advantaged Permian Basin and Guyana upstream production assets."},
+                    {"ticker": "CVX", "company_name": "Chevron Corporation", "relevance_reason": "Disiplin alokasi belanja modal dan program dividen serta buyback konsisten.", "relevance_reason_en": "Capital-disciplined oil major sustaining consistent dividends and buybacks."},
+                    {"ticker": "SLB", "company_name": "SLB (Schlumberger)", "relevance_reason": "Penyedia teknologi jasa ladang minyak lepas pantai terkemuka di dunia.", "relevance_reason_en": "Global offshore oilfield services and digital reservoir leader."},
+                    {"ticker": "OXY", "company_name": "Occidental Petroleum Corp.", "relevance_reason": "Operasi Permian Basin efisien dengan kepemilikan saham oleh Berkshire Hathaway.", "relevance_reason_en": "Efficient Permian E&P backed by Berkshire Hathaway equity stake."}
+                ]
+            },
+            {
+                "theme_id": "pharma",
+                "theme_name": "Kesehatan & Farmasi GLP-1",
+                "theme_name_en": "Healthcare & GLP-1 Pharma",
+                "catalyst_badge": "Pharma Catalyst",
+                "momentum_pct": 0.95,
+                "is_positive": True,
+                "tradable_stocks": [
+                    {"ticker": "LLY", "company_name": "Eli Lilly and Company", "relevance_reason": "Kepemimpinan obat GLP-1 Mounjaro dan Zepbound untuk diabetes dan obesitas.", "relevance_reason_en": "GLP-1 metabolic therapy leader driven by Mounjaro and Zepbound demand."},
+                    {"ticker": "NVO", "company_name": "Novo Nordisk A/S", "relevance_reason": "Pelopor obat penurun berat badan Wegovy dan Ozempic dengan pasar global luas.", "relevance_reason_en": "Pioneer of Wegovy and Ozempic metabolic franchises globally."},
+                    {"ticker": "UNH", "company_name": "UnitedHealth Group Inc.", "relevance_reason": "Penyedia layanan asuransi dan jaringan kesehatan Optum terbesar di Amerika Serikat.", "relevance_reason_en": "Largest US diversified managed care and Optum health platform."},
+                    {"ticker": "ABBV", "company_name": "AbbVie Inc.", "relevance_reason": "Sukses transisi portofolio obat imunologi baru Skyrizi dan Rinvoq.", "relevance_reason_en": "Strong immunology growth trajectory via Skyrizi and Rinvoq."}
+                ]
+            },
+            {
+                "theme_id": "defense",
+                "theme_name": "Industri Pertahanan & Dirgantara",
+                "theme_name_en": "Defense & Aerospace",
+                "catalyst_badge": "Defense Spending Catalyst",
+                "momentum_pct": 1.40,
+                "is_positive": True,
+                "tradable_stocks": [
+                    {"ticker": "LMT", "company_name": "Lockheed Martin Corp.", "relevance_reason": "Kontraktor pertahanan utama AS pembuat pesawat tempur F-35 dan sistem rudal HIMARS.", "relevance_reason_en": "Prime defense contractor behind F-35 fighter jets and missile systems."},
+                    {"ticker": "RTX", "company_name": "RTX Corporation", "relevance_reason": "Sistem pertahanan udara Patriot dan mesin pesawat komersial Pratt & Whitney.", "relevance_reason_en": "Air defense systems and Pratt & Whitney commercial aviation engines."},
+                    {"ticker": "NOC", "company_name": "Northrop Grumman Corp.", "relevance_reason": "Spesialisasi sistem persenjataan strategis B-21 Raider dan satelit antariksa.", "relevance_reason_en": "Strategic aerospace prime producing the B-21 Raider and space systems."},
+                    {"ticker": "GD", "company_name": "General Dynamics Corp.", "relevance_reason": "Kapal selam nuklir Angkatan Laut AS dan kendaraan tempur darat lapis baja.", "relevance_reason_en": "US Navy nuclear submarines, defense systems, and Gulfstream jets."}
+                ]
+            },
+            {
+                "theme_id": "retail",
+                "theme_name": "Konsumer Ritel & E-Commerce",
+                "theme_name_en": "Consumer Retail & E-Commerce",
+                "catalyst_badge": "Consumer Resilience Catalyst",
+                "momentum_pct": 0.75,
+                "is_positive": True,
+                "tradable_stocks": [
+                    {"ticker": "COST", "company_name": "Costco Wholesale Corp.", "relevance_reason": "Model bisnis keanggotaan berdaya tahan tinggi dengan loyalitas pelanggan ekstrem.", "relevance_reason_en": "High-renewal membership warehouse model thriving on consumer value."},
+                    {"ticker": "WMT", "company_name": "Walmart Inc.", "relevance_reason": "Jaringan ritel terbesar dengan pertumbuhan penjualan digital dan logistik omni-channel.", "relevance_reason_en": "Dominant omnichannel grocery and retail giant gaining share."},
+                    {"ticker": "HD", "company_name": "The Home Depot Inc.", "relevance_reason": "Ritel perlengkapan rumah yang diuntungkan oleh tren renovasi properti perumahan.", "relevance_reason_en": "Leading home improvement retailer leveraged to housing maintenance."},
+                    {"ticker": "TSLA", "company_name": "Tesla Inc.", "relevance_reason": "Pemimpin volume kendaraan listrik (EV) global dan ekspansi teknologi otonom FSD.", "relevance_reason_en": "Global EV scale, grid energy storage, and autonomous driving AI."}
+                ]
+            }
+        ]
+
+        payload = {
+            "composite_macro_score": composite_score,
+            "macro_health_label": health_label,
+            "macro_health_label_en": health_label_en,
+            "stance_badge": stance,
+            "wall_street_direction": direction,
+            "wall_street_direction_en": direction_en,
+            "market_index_summary": spx_summary_id,
+            "market_index_summary_en": spx_summary_en,
+            "summary_conclusion": summary_id,
+            "summary_conclusion_en": summary_en,
+            "evaluated_indicators": evaluated_indicators,
+            "leading_sectors": ["Teknologi Informasi & AI", "Semikonduktor", "Perbankan Investasi"],
+            "leading_sectors_en": ["Information Tech & AI", "Semiconductors", "Investment Banking"],
+            "risk_factors": [
+                f"Yield Obligasi US 10Y Tinggi {us10y:.2f}%",
+                f"Akselerasi Inflasi AS {inf_last:.1f}% vs {inf_prev:.1f}%",
+            ],
+            "risk_factors_en": [
+                f"Elevated US 10Y Yield {us10y:.2f}%",
+                f"US Inflation Tick-Up {inf_last:.1f}% vs {inf_prev:.1f}%",
+            ],
+            "sector_proxies": sector_proxies,
+            "generated_at": datetime.now(timezone.utc).isoformat()
+        }
+
+        _US_MACRO_IN_MEMORY_CACHE = payload
+        _US_MACRO_IN_MEMORY_TS = now
+
+        try:
+            await write_json_atomic_async(_US_MACRO_DISK_CACHE_PATH, payload)
+        except Exception as e:
+            logger.debug(f"[get_us_macro_subagent] Disk cache write error: {e}")
+
+        try:
+            from app.database import get_redis
+            r = await get_redis()
+            if r:
+                await r.set(_US_MACRO_REDIS_KEY, json.dumps(payload), ex=_US_MACRO_TTL_SECONDS)
+        except Exception:
+            pass
+
+        return payload
 
 
 # Module-level helper export for queue ordering

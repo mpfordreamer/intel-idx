@@ -24,7 +24,7 @@ from app.utils.logger import get_logger
 
 logger = get_logger("routers.news")
 
-router = APIRouter(prefix="/api/v1/news", tags=["News Intelligence & AI Trading Council"])
+router = APIRouter(prefix="/api/v1/news", tags=["News and Trading Council"])
 
 idx_stock_service = IDXStockService()
 us_stock_service = USStockService()
@@ -385,143 +385,23 @@ async def sync_economic_calendar(
     summary="Automated AI Council Consensus and Ruling based on newest scraped news",
     status_code=status.HTTP_200_OK,
 )
-async def get_automated_ai_decision() -> Dict[str, Any]:
+async def get_automated_ai_decision(
+    router_mode: Optional[str] = Query(default=None, alias="router", description="Optional AI router override: default | bifrost | 9router"),
+) -> Dict[str, Any]:
     """
     Pusat Keputusan Otomatis AI:
-    Membaca rilis berita ekonomi hasil scraping terbaru, mengekstrak katalis utama,
-    dan menghitung konsensus 15 dewan spesialis trading beserta putusan Grand Master Vance
-    secara otomatis tanpa memerlukan input formulir manual dari pengguna.
+    Mendelegasikan evaluasi katalis berita terbaru dan konsensus 15 dewan spesialis ke NewsIntelligenceService.
     """
+    from app.services.news_intelligence_service import NewsIntelligenceService
+
     try:
-        # 1. Ambil rilis berita makro dan kalender ekonomi terbaru
-        cal_res = await council_service.get_economic_calendar(limit=10)
-        events = cal_res.events if hasattr(cal_res, "events") else []
-
         macro_news = await _get_macro_items_from_cache(limit=5)
-        top_news = macro_news[0] if macro_news else None
-
-        catalyst = "US Non-Farm Payrolls and Fed Rate Decision"
-        event_date = None
-        news_source = "Global Macro News"
-        scraped_ago = "Baru saja"
-
-        if top_news:
-            catalyst = top_news.get("title", catalyst)
-            news_source = top_news.get("source", "Global Macro News")
-            scraped_ago = top_news.get("time", "Baru saja")
-        elif events and len(events) > 0:
-            top_event = events[0]
-            catalyst = getattr(top_event, "title", catalyst)
-            event_date = getattr(top_event, "date", None)
-            country = getattr(top_event, "country", "USD")
-            news_source = f"{country} Economic Release"
-
-        clean_catalyst = str(catalyst).replace("(", "").replace(")", "").strip()
-
-        # 2. Dapatkan argumen 15 spesialis dan konsensus
-        council_args = await council_service.get_council_arguments(catalyst=clean_catalyst, event_date=event_date)
-        
-        # 3. Hitung estimasi volatilitas dan rekomendasi taktis
-        consensus = getattr(council_args, "consensus", None)
-        bullish_cnt = getattr(consensus, "bullish_count", 9) if consensus else 9
-        bearish_cnt = getattr(consensus, "bearish_count", 3) if consensus else 3
-        neutral_cnt = getattr(consensus, "neutral_count", 3) if consensus else 3
-        
-        if bullish_cnt >= 10:
-            rekomendasi = "STRONG BUY AKUMULASI"
-            trading_action = "MOMENTUM BREAKOUT BUY"
-            move = "+150 s/d +300 Pips"
-            guidance = "Akumulasi bertahap pada batas likuiditas harga saat terjadi retest minor."
-            trading_action_desc_id = "Eksekusi beli instan pada breakout level kunci atau akumulasi cepat saat harga menguji batas order block likuiditas pasca rilis berita."
-            trading_action_desc_en = "Execute immediate breakout buy or scale in quickly as price retests key order block liquidity post news release."
-        elif bullish_cnt > bearish_cnt:
-            rekomendasi = "BUY"
-            trading_action = "BUY ON PULLBACK RETEST"
-            move = "+80 s/d +180 Pips"
-            guidance = "Ambil posisi beli moderat dengan rasio risiko imbal hasil terukur."
-            trading_action_desc_id = "Antri beli terukur di area demand zone atau order block diskon setelah volatilitas awal rilis berita mereda."
-            trading_action_desc_en = "Place calculated limit buys at demand zones or discounted order blocks once initial release volatility settles."
-        elif bearish_cnt >= 10:
-            rekomendasi = "AVOID"
-            trading_action = "DEFENSIVE CAPITAL PRESERVATION"
-            move = "-150 s/d -280 Pips"
-            guidance = "Pertahankan posisi tunai dan hindari eksposur aset berisiko tinggi."
-            trading_action_desc_id = "Tahan seluruh pembukaan posisi beli, amankan modal tunai, pasang stop loss ketat, atau pertimbangkan posisi jual saat pantulan korektif."
-            trading_action_desc_en = "Halt new long exposure, protect cash capital, tighten stops, or consider short positions on corrective relief rallies."
-        else:
-            rekomendasi = "HOLD WATCH"
-            trading_action = "STANDBY WAIT FOR LIQUIDITY SWEEP"
-            move = "Konsolidasi 40 s/d 90 Pips"
-            guidance = "Pasar berada di fase kesetimbangan, tunggu konfirmasi penembusan struktur."
-            trading_action_desc_id = "Bersikap netral tanpa posisi aktif di pasar, amati arah sapuan likuiditas dua arah sebelum mengambil keputusan tren lanjutan."
-            trading_action_desc_en = "Remain neutral without active market exposure, observe two-way liquidity sweeps before committing to continuation trend."
-
-        summary_points_id = [
-            f"Katalis utama pasar global berpusat pada {clean_catalyst} yang memandu transmisi likuiditas rilis berita ke pergerakan harga lintas aset.",
-            f"Konsensus 15 dewan spesialis mencatat {bullish_cnt} sentimen Bullish berbanding {bearish_cnt} Bearish dengan putusan taktis {rekomendasi}.",
-            f"Estimasi pergerakan harga terproyeksi {move} dengan panduan eksekusi: {guidance}"
-        ]
-        summary_points_en = [
-            f"Primary global market catalyst currently centers on {clean_catalyst}, anchoring cross-asset liquidity transmission.",
-            f"Institutional 15-desk council consensus records {bullish_cnt} Bullish vs {bearish_cnt} Bearish votes with a tactical ruling of {rekomendasi}.",
-            f"Estimated price volatility projected at {move} with tactical execution playbook: {guidance}"
-        ]
-
-        expert_synthesis_summary = {
-            "id": {
-                "title": "Ringkasan Sintesis Konsensus Pakar AI",
-                "lead_thesis": f"Konsensus multi-meja analis berlabuh pada katalis {clean_catalyst} dengan dominasi {bullish_cnt} suara Bullish berbanding {bearish_cnt} Bearish.",
-                "core_pillars": [
-                    "Siklus Likuiditas & Makro: Transmisi imbal hasil obligasi dan pasokan uang global memandu aliran modal ke aset riil.",
-                    "Cadangan Bank Sentral & Geopolitik: Pembelian struktural emas batangan dan fragmentasi rantai pasok menjaga lantai harga kuat.",
-                    "Struktur Pasar & Manajemen Risiko: Blok order institusional terkonfirmasi valid dengan target likuiditas terarah tanpa risiko jebakan ritel."
-                ],
-                "trading_action": trading_action,
-                "trading_action_desc": trading_action_desc_id,
-            },
-            "en": {
-                "title": "AI Expert Consensus Synthesis Summary",
-                "lead_thesis": f"Multi-desk analytical consensus anchors on catalyst {clean_catalyst} with a decisive {bullish_cnt} Bullish vs {bearish_cnt} Bearish votes.",
-                "core_pillars": [
-                    "Liquidity Cycle & Macro: Sovereign yield transmission and aggregate money supply velocity direct capital into tangible assets.",
-                    "Central Bank Reserves & Geopolitics: Unabated official gold purchases and supply fragmentation maintain a durable structural floor.",
-                    "Market Structure & Risk Management: Institutional order blocks confirmed valid with upside liquidity targets avoiding crowded retail traps."
-                ],
-                "trading_action": trading_action,
-                "trading_action_desc": trading_action_desc_en,
-            }
-        }
-
-        return {
-            "status": "success",
-            "catalyst": clean_catalyst,
-            "event_date": event_date,
-            "news_source": news_source,
-            "scraped_ago": scraped_ago,
-            "recommendation": f"🎯 Rekomendasi : {rekomendasi}",
-            "raw_recommendation": rekomendasi,
-            "trading_action": trading_action,
-            "trading_action_desc": {
-                "id": trading_action_desc_id,
-                "en": trading_action_desc_en,
-            },
-            "estimated_move": move,
-            "tactical_guidance": guidance,
-            "executive_summary_points": {
-                "id": summary_points_id,
-                "en": summary_points_en,
-            },
-            "expert_synthesis_summary": expert_synthesis_summary,
-            "consensus": {
-                "bullish_count": bullish_cnt,
-                "bearish_count": bearish_cnt,
-                "neutral_count": neutral_cnt,
-                "bullish_pct": round((bullish_cnt / 15) * 100, 1),
-                "bearish_pct": round((bearish_cnt / 15) * 100, 1),
-                "neutral_pct": round((neutral_cnt / 15) * 100, 1),
-            },
-            "council_arguments": council_args,
-        }
+        svc = NewsIntelligenceService()
+        return await svc.build_automated_decision(
+            council_service=council_service,
+            macro_news=macro_news,
+            router_mode=router_mode,
+        )
     except Exception as e:
         logger.error(f"Error generating automated AI decision: {e}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))

@@ -35,7 +35,7 @@
     <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 text-xs font-semibold tracking-widest uppercase mb-4" use:reveal={{ delay: 100 }}>
       {$t("prob.badge")}
     </div>
-    <h2 class="text-3xl md:text-5xl font-extrabold tracking-tight text-white mb-4 font-outfit" use:reveal={{ delay: 200 }}>
+    <h2 class="section-title-landing mb-4" use:reveal={{ delay: 200 }}>
       {$t("prob.title")}
     </h2>
   </div>
@@ -43,7 +43,7 @@
     {#each problems as prob, idx}
       <div class="problem-module-item" use:reveal={{ delay: 150 + idx * 120 }}>
         <div class="problem-media-card">
-          <img src={prob.img} alt={$t(prob.titleKey)} loading="lazy" />
+          <img src={prob.img} alt={$t(prob.titleKey)} width="640" height="360" loading="lazy" />
           <div class="problem-media-overlay"></div>
         </div>
         <div class="problem-timeline-col">

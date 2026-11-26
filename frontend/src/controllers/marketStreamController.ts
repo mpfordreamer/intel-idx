@@ -18,6 +18,27 @@ let ws: WebSocket | null = null;
 let reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
 let pingInterval: ReturnType<typeof setInterval> | null = null;
 let targetSubscriptions: string[] = ["BTC", "IHSG", "SPX", "XAU"];
+let reconnectAttempts = 0;
+
+function closeSocketSafely(socket: WebSocket | null): void {
+  if (!socket) return;
+  socket.onmessage = null;
+  socket.onerror = null;
+  socket.onclose = null;
+
+  if (socket.readyState === WebSocket.OPEN) {
+    try {
+      socket.close();
+    } catch (_) {}
+  } else if (socket.readyState === WebSocket.CONNECTING) {
+    // Wait until handshake finishes before closing to prevent Chrome premature close error
+    socket.onopen = () => {
+      try {
+        socket.close();
+      } catch (_) {}
+    };
+  }
+}
 
 /**
  * Hydrates reactive state from local IndexedDB stores for zero-latency initial paint.
@@ -70,6 +91,7 @@ export function initMarketStream(assets?: string[]): () => void {
       ws = new WebSocket(wsUrl);
 
       ws.onopen = () => {
+        reconnectAttempts = 0;
         isConnected.set(true);
         ws?.send(
           JSON.stringify({
@@ -122,19 +144,29 @@ export function initMarketStream(assets?: string[]): () => void {
 
       ws.onclose = () => {
         isConnected.set(false);
+        ws = null;
         if (pingInterval) clearInterval(pingInterval);
         if (reconnectTimeout) clearTimeout(reconnectTimeout);
-        reconnectTimeout = setTimeout(connect, 3000);
+
+        const delayMs = Math.min(60000, 5000 * Math.pow(2, reconnectAttempts));
+        reconnectAttempts += 1;
+        reconnectTimeout = setTimeout(() => {
+          if (typeof document === "undefined" || document.visibilityState === "visible") {
+            connect();
+          }
+        }, delayMs);
       };
 
       ws.onerror = () => {
-        try {
-          ws?.close();
-        } catch (_) {}
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.close();
+          } catch (_) {}
+        }
       };
     } catch (_) {
       if (reconnectTimeout) clearTimeout(reconnectTimeout);
-      reconnectTimeout = setTimeout(connect, 5000);
+      reconnectTimeout = setTimeout(connect, 10000);
     }
   }
 
@@ -143,12 +175,8 @@ export function initMarketStream(assets?: string[]): () => void {
   return () => {
     if (pingInterval) clearInterval(pingInterval);
     if (reconnectTimeout) clearTimeout(reconnectTimeout);
-    if (ws) {
-      ws.onclose = null;
-      ws.onerror = null;
-      ws.close();
-      ws = null;
-    }
+    closeSocketSafely(ws);
+    ws = null;
     isConnected.set(false);
   };
 }

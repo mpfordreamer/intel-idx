@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { t, language } from '../../lib/i18n';
+
+  export let isTopDownMacro: boolean = false;
   import {
     Clock,
     ArrowsClockwise,
@@ -10,7 +12,7 @@
     Lightning
   } from 'phosphor-svelte';
   import { clientCacheDB } from '../../models/clientCacheDB';
-  import { resolveApiUrl } from '../../services/apiClient';
+  import { apiFetchSWR, getSyncCache } from '../../services/apiClient';
 
   let isRefreshing = false;
   let lastSyncTime = new Date().toLocaleTimeString();
@@ -94,40 +96,48 @@
   $: expandedNews = macroNewsList.slice(4, 21);
 
   async function loadData() {
+    const newsEndpoint = "/api/v1/news/feed?market=macro&limit=25";
+    const decEndpoint = "/api/v1/news/ai-decision";
+
+    const cachedNews = getSyncCache<any>(newsEndpoint);
+    const cachedNewsItems = cachedNews?.data || cachedNews || [];
+    let hasCachedNews = false;
+    if (Array.isArray(cachedNewsItems) && cachedNewsItems.length > 0) {
+      allMacroNews = cachedNewsItems.slice(0, 25);
+      hasCachedNews = true;
+    }
+
+    const cachedDecSync = getSyncCache<any>(decEndpoint);
+    if (cachedDecSync?.executive_summary_points && typeof cachedDecSync.executive_summary_points === 'object') {
+      dynamicSummaryPoints = cachedDecSync.executive_summary_points;
+    }
+
     isRefreshing = true;
     try {
-      // 1. Fetch Latest Market News - up to 25 news items (1 hot + 3 display + up to 20 expanded)
       try {
-        isNewsLoading = true;
-        const nRes = await fetch(resolveApiUrl("/api/v1/news/feed?market=macro&limit=25"));
-        if (nRes.ok) {
-          const nJson = await nRes.json();
-          const items = nJson.data || nJson || [];
-          if (Array.isArray(items) && items.length > 0) {
-            allMacroNews = items.slice(0, 25);
-          } else {
-            allMacroNews = defaultTop3;
-          }
-        } else {
+        isNewsLoading = !hasCachedNews;
+        const nJson = await apiFetchSWR<any>(newsEndpoint);
+        const items = nJson?.data || nJson || [];
+        if (Array.isArray(items) && items.length > 0) {
+          allMacroNews = items.slice(0, 25);
+        } else if (!hasCachedNews) {
           allMacroNews = defaultTop3;
         }
       } catch {
-        allMacroNews = defaultTop3;
+        if (!hasCachedNews) {
+          allMacroNews = defaultTop3;
+        }
       } finally {
         isNewsLoading = false;
       }
 
-      // 2. Fetch Automated AI Decision for summary points
       try {
-        const decRes = await fetch(resolveApiUrl("/api/v1/news/ai-decision"));
-        if (decRes.ok) {
-          const dec = await decRes.json();
-          if (dec.executive_summary_points && typeof dec.executive_summary_points === 'object') {
-            dynamicSummaryPoints = dec.executive_summary_points;
-          }
-          await clientCacheDB.saveNavbarCategoryCache("macro", "ai_decision", dec, 900000);
+        const dec = await apiFetchSWR<any>(decEndpoint);
+        if (dec?.executive_summary_points && typeof dec.executive_summary_points === 'object') {
+          dynamicSummaryPoints = dec.executive_summary_points;
         }
-      } catch (err) {
+        await clientCacheDB.saveNavbarCategoryCache("macro", "ai_decision", dec, 900000);
+      } catch {
         try {
           const cachedDec = await clientCacheDB.getNavbarCategoryCache<any>("macro", "ai_decision");
           if (cachedDec && cachedDec.data && cachedDec.data.executive_summary_points) {
@@ -158,12 +168,12 @@
     <div class="flex items-center justify-between gap-3 mb-5 flex-wrap">
       <div class="flex items-center gap-2.5">
         <div class="w-2.5 h-5 bg-gradient-to-b from-purple-500 to-indigo-600 rounded-full shadow-[0_0_8px_rgba(168,85,247,0.3)]"></div>
-        <h3 class="font-outfit font-extrabold text-sm md:text-base text-white tracking-tight flex items-center gap-2">
-          <span>{$t("macro.suite.title")}</span>
+        <h3 class="section-title-dashboard flex items-center gap-2">
+          <span>{isTopDownMacro ? ($language === 'en' ? 'Top-Down Macro News & Global Condition Intelligence' : 'Analisis Makro Top-Down & Berita Global Investor') : $t("macro.suite.title")}</span>
         </h3>
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-purple-500/10 text-purple-300 border border-purple-500/25 text-[10px] font-mono font-bold tracking-wider">
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full {isTopDownMacro ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/25' : 'bg-purple-500/10 text-purple-300 border border-purple-500/25'} text-[10px] font-mono font-bold tracking-wider">
           <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-          LIVE FEED
+          {isTopDownMacro ? ($language === 'en' ? 'TOP-DOWN MACRO' : 'MAKRO TOP-DOWN') : 'LIVE FEED'}
         </span>
       </div>
 
@@ -305,37 +315,39 @@
     </div>
   </div>
 
-  <!-- Section 2: Gold Analysis Single Executive Card / Menu (Clean Borderless & No "4") -->
-  <div class="mt-8 mb-4">
-    <div class="bg-[#0A0E17] rounded-2xl p-5 md:p-6 transition-all shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-5">
-      <div class="flex-1">
-        <div class="flex items-center gap-2.5 mb-2 flex-wrap">
-          <div class="w-2.5 h-6 bg-gradient-to-b from-amber-400 to-amber-600 rounded-full shadow-[0_0_8px_rgba(251,191,36,0.4)]"></div>
-          <h3 class="text-lg md:text-xl font-bold font-outfit text-white tracking-tight">
-            {$t("macro.xau_analysis.title")}
-          </h3>
-          <span class="px-2.5 py-0.5 text-[10px] md:text-[11px] font-extrabold rounded-md bg-amber-500/15 text-amber-300 font-mono tracking-wider shadow-sm">
-            {$language === 'en' ? 'DATA ARBITRAGE ENGINE' : 'MESIN ARBITRASE DATA'}
-          </span>
+  <!-- Section 2: Gold Analysis Single Executive Card (Hidden in Macro view, available in Commodities/Dedicated page) -->
+  {#if !isTopDownMacro}
+    <div class="mt-8 mb-4">
+      <div class="bg-[#0A0E17] rounded-2xl p-5 md:p-6 transition-all shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-5">
+        <div class="flex-1">
+          <div class="flex items-center gap-2.5 mb-2 flex-wrap">
+            <div class="w-2.5 h-6 bg-gradient-to-b from-amber-400 to-amber-600 rounded-full shadow-[0_0_8px_rgba(251,191,36,0.4)]"></div>
+            <h3 class="section-title-dashboard">
+              {$t("macro.xau_analysis.title")}
+            </h3>
+            <span class="px-2.5 py-0.5 text-[10px] md:text-[11px] font-extrabold rounded-md bg-amber-500/15 text-amber-300 font-mono tracking-wider shadow-sm">
+              {$language === 'en' ? 'DATA ARBITRAGE ENGINE' : 'MESIN ARBITRASE DATA'}
+            </span>
+          </div>
+          <p class="section-subtitle-dashboard leading-relaxed max-w-2xl">
+            {$language === 'en'
+              ? 'Unified Spot Gold (XAU/USD) quantitative intelligence: data divergence evaluation, Expert AI Agent consensus, and official economic calendar.'
+              : 'Pusat analisis terpadu Spot Gold (XAU/USD): evaluasi divergensi data rilis simultan, konsensus Expert AI Agent, dan kalender ekonomi resmi.'}
+          </p>
         </div>
-        <p class="text-xs text-slate-400 leading-relaxed max-w-2xl">
-          {$language === 'en'
-            ? 'Unified Spot Gold (XAU/USD) quantitative intelligence: data divergence evaluation, Expert AI Agent consensus, and official economic calendar.'
-            : 'Pusat analisis terpadu Spot Gold (XAU/USD): evaluasi divergensi data rilis simultan, konsensus Expert AI Agent, dan kalender ekonomi resmi.'}
-        </p>
-      </div>
 
-      <!-- Right: Single CTA Button to New Dedicated Page -->
-      <div class="shrink-0 flex items-center">
-        <a
-          href="/gold-analysis"
-          class="inline-flex items-center justify-center px-5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold shadow-amber-500/20 no-underline"
-        >
-          <span>{$language === 'en' ? 'Open Gold Analysis Suite' : 'Buka Gold Analysis Suite'}</span>
-        </a>
+        <!-- Right: Single CTA Button to New Dedicated Page -->
+        <div class="shrink-0 flex items-center">
+          <a
+            href="/gold-analysis"
+            class="inline-flex items-center justify-center px-5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold shadow-amber-500/20 no-underline"
+          >
+            <span>{$language === 'en' ? 'Open Gold Analysis Suite' : 'Buka Gold Analysis Suite'}</span>
+          </a>
+        </div>
       </div>
     </div>
-  </div>
+  {/if}
 
   <!-- Section 3: Toggle Expander Button (Directly Below Gold Analysis Card) & Expanded News -->
   {#if macroNewsList.length > 4}
