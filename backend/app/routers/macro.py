@@ -89,7 +89,7 @@ async def get_realtime_barometer():
 
 @router.get(
     "/commodities/charts",
-    summary="Get real-time quotes, momentum badges, and visual chart points for 11 global benchmark commodities",
+    summary="Get real-time quotes, momentum badges, and visual chart points for global benchmark commodities",
     status_code=status.HTTP_200_OK,
 )
 async def get_commodities_charts(
@@ -97,8 +97,8 @@ async def get_commodities_charts(
 ):
     """
     Returns live prices in USD, % change, momentum badges, and SVG chart point series
-    for the 11 key commodities: Perak, WTI, Brent, Gas Alam, Batubara, Nikel, Timah,
-    Tembaga, Aluminium, Gandum, and Jagung.
+    for global benchmark commodities (Perak, WTI, Brent, Gas Alam, Batubara, Nikel, Timah,
+    Tembaga, Aluminium, Gandum, Jagung, and CPO).
     """
     try:
         return await macro_service.get_commodities_charts(timeframe=timeframe)
@@ -536,7 +536,10 @@ async def conduct_macro_council_debate(request: CouncilDebateRequest):
     - Zero-crash fallback ke calibrated simulation jika container Hermes sedang sibuk.
     """
     try:
-        return await council_service.conduct_debate(request=request)
+        return await council_service.conduct_debate(
+            request=request,
+            router_domain="global",  # Phase 2 Macro Council: "hermes_deep"
+        )
     except Exception as e:
         logger.error(f"Error conducting council debate: {e}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
@@ -575,7 +578,10 @@ async def arbitrate_macro_cascade(request: CascadeDebateRequest):
     Grand Master Vance via Hermes Agent Gateway (:8642).
     """
     try:
-        return await council_service.arbitrate_cascade(request=request)
+        return await council_service.arbitrate_cascade(
+            request=request,
+            router_domain="global",  # Phase 2 Macro Cascade: "hermes_deep"
+        )
     except Exception as e:
         logger.error(f"Error arbitrating cascade debate: {e}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))

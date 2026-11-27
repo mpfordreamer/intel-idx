@@ -94,10 +94,16 @@ class MarketDataService:
         if tf not in TIMEFRAME_CONFIG:
             tf = "1D"
 
-        # 0. Check Two-Tier Cache (L1 Redis + L2 Persistent SQLite) - Zero redundant download
+        # 0. Check Two-Tier Cache (L1 Redis + L2 Persistent SQLite) — skip flat baseline caches
         cache_key = f"chart:{sym}:{tf}"
         cached = await YahooRateLimiterAndCache.get_cached(cache_key)
-        if cached and isinstance(cached, dict) and cached.get("points") and len(cached["points"]) >= 5:
+        if (
+            cached
+            and isinstance(cached, dict)
+            and cached.get("points")
+            and len(cached["points"]) >= 5
+            and len(set(cached["points"])) > 1
+        ):
             return cached
 
         # 1. Primary Route for BTC & XAU (Gold): Binance Public Kline API (Zero Cloudflare, Zero Auth, 100% Reliable)
@@ -244,7 +250,7 @@ class MarketDataService:
         else:
             logger.debug(f"Yahoo Circuit Breaker is OPEN. Skipping Yahoo chart fetch for {sym} ({tf}).")
 
-        # 3. Cloudflare-immune Fallback for XAU (Gold): Binance PAXG/USDT (100% physically backed by London gold)
+        # 3. Cloudflare-immune Fallback for XAU (Gold): Binance PAXG/USDT
         if sym == "XAU":
             paxg_res = await cls._fetch_binance_klines("PAXGUSDT", tf, sym)
             if paxg_res:
@@ -253,9 +259,79 @@ class MarketDataService:
                 await YahooRateLimiterAndCache.set_cached(cache_key, paxg_res, ttl_seconds=ttl)
                 return paxg_res
 
-        # 4. Fallback: PostgreSQL SSOT Baseline Generation (Zero hardcoded prices)
+        # 4. Datacenter-resilient Stooq Historical OHLCV & Live Intraday Failover (fixes Yahoo 429 on VPS)
+        stooq_res = await cls._fetch_stooq_or_intraday_chart(sym, tf)
+        if stooq_res:
+            ttl = 60 if tf == "1D" else TTL_HISTORICAL_CHART
+            if len(set(stooq_res["points"])) > 1:
+                await YahooRateLimiterAndCache.set_cached(cache_key, stooq_res, ttl_seconds=ttl)
+            return stooq_res
+
+        # 5. Final Fallback: PostgreSQL SSOT Baseline Generation (never cached to allow immediate recovery)
         db_price = await cls._fetch_ssot_price_from_db(sym)
         return cls._generate_fallback_chart(sym, tf, base_price=db_price)
+
+    @classmethod
+    async def _fetch_stooq_or_intraday_chart(cls, sym: str, tf: str) -> Optional[Dict[str, Any]]:
+        """
+        Builds OHLCV candles from Stooq Historical CSV and live TradingView/Stooq intraday ticks
+        so IHSG, SPX, and commodities stay live on VPS even when Yahoo Finance returns HTTP 429.
+        """
+        from app.services.realtime_stream_service import (
+            fetch_live_yahoo_macro_quote,
+            fetch_stooq_historical_bars,
+            get_intraday_series,
+            record_intraday_tick,
+        )
+
+        lookup_sym = SYMBOL_MAP.get(sym, sym)
+        candles = await fetch_stooq_historical_bars(lookup_sym, timeframe=tf)
+
+        if tf == "1D":
+            live_q = await fetch_live_yahoo_macro_quote(lookup_sym, bypass_quote_cache=False)
+            live_px = float(live_q["price"]) if live_q and live_q.get("price") else None
+            if live_px and live_px > 0:
+                record_intraday_tick(sym, live_px)
+
+            intraday_bars = get_intraday_series(sym)
+            # Use intraday tick series if we have meaningful intra-session movement; else pair Stooq daily bars + live bar
+            if len(intraday_bars) >= 5 and len({b["close"] for b in intraday_bars}) > 1:
+                candles = intraday_bars
+            elif candles and live_px and live_px > 0:
+                last_close = candles[-1]["close"]
+                if 0.4 <= (live_px / last_close) <= 2.5:
+                    now_ts = int(time.time())
+                    candles = [*candles[-24:], {
+                        "time": now_ts,
+                        "open": last_close,
+                        "high": max(last_close, live_px),
+                        "low": min(last_close, live_px),
+                        "close": round(live_px, 2),
+                        "volume": 0.0,
+                    }]
+
+        if not candles or len(candles) < 3:
+            return None
+
+        clean_points = [float(c["close"]) for c in candles]
+        if sym == "IHSG" and (clean_points[-1] <= 2500.0 or clean_points[-1] > 15000.0):
+            return None
+        if sym == "SPX" and (clean_points[-1] < 2500.0 or clean_points[-1] >= 12000.0):
+            return None
+
+        return {
+            "status": "success",
+            "ticker": sym,
+            "timeframe": tf,
+            "points": clean_points,
+            "timestamps": [int(c["time"]) for c in candles],
+            "candles": candles,
+            "current_price": clean_points[-1],
+            "min_val": min(c["low"] for c in candles),
+            "max_val": max(c["high"] for c in candles),
+            "currency": "IDR" if sym in ("IHSG", "USDIDR", "USD/IDR") else "USD",
+            "source": "stooq_tradingview_live",
+        }
 
     @classmethod
     async def _fetch_binance_klines(

@@ -248,11 +248,6 @@
               <Info size={14} class="text-blue-400" />
               {$t("stocks.ai_conclusion_title")}
             </span>
-            {#if macroData.market_index_summary || macroData.market_index_summary_en}
-              <span class="text-[11px] font-mono text-slate-400 normal-case">
-                {$language === "en" ? macroData.market_index_summary_en || macroData.market_index_summary : macroData.market_index_summary}
-              </span>
-            {/if}
           </div>
           <p class="text-sm md:text-[15px] text-slate-200 leading-relaxed font-normal">
             {$language === "en" ? macroData.summary_conclusion_en || macroData.summary_conclusion : macroData.summary_conclusion}

@@ -812,14 +812,12 @@ class RealtimeMarketSyncService:
             base_price = (existing_db.price if existing_db and existing_db.price and existing_db.price > 0 else quote["price"])
             prev_close = (existing_db.previous_close if existing_db and existing_db.previous_close and existing_db.previous_close > 0 else (quote.get("previous_close") or base_price))
 
-            # Retrieve existing sparkline history or fallback to seed
+            # Retrieve existing sparkline history and remove legacy out-of-bounds points
             history = list((existing_db.sparkline_points if existing_db and existing_db.sparkline_points else None) or quote.get("sparkline_points") or [])
             if ticker == "IHSG":
-                # Filter out corrupt 5100 points from sparklines
-                history = [p for p in history if p > 5200.0]
+                history = [p for p in history if 2500.0 < p < 15000.0]
             elif ticker == "SPX":
-                # Filter out corrupt 7583 points from sparklines
-                history = [p for p in history if p < 7000.0]
+                history = [p for p in history if 2500.0 < p < 12000.0]
 
             # Check if live external data is available from Yahoo Finance
             if ticker in macro_quotes:

@@ -142,8 +142,13 @@ async def _rank_top3_hottest_macro_news(candidates: List[Dict[str, Any]]) -> Lis
                 }
             ]
             ai_resp = await asyncio.wait_for(
-                council_service.hermes_svc.invoke_agent(messages=prompt_messages, temperature=0.1, max_tokens=100),
-                timeout=6.0
+                council_service.hermes_svc.invoke_agent(
+                    messages=prompt_messages,
+                    temperature=0.1,
+                    max_tokens=1000,
+                    timeout_seconds=15.0,
+                ),
+                timeout=16.0,
             )
             match = re.search(r'\[\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\]', ai_resp)
             if match:

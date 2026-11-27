@@ -136,3 +136,9 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+# ------------------------------------------------------------------------------
+# 6. LOCAL PRESENTATION & BACKEND TESTS (KEEP LOCALLY, DO NOT TRACK/PUSH)
+# ------------------------------------------------------------------------------
+presentation/
+backend/tests/

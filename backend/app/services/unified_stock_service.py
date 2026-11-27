@@ -93,26 +93,26 @@ class UnifiedStockService:
                     repo = RealtimeQuoteRepository(session)
                     records = await repo.get_barometer_quotes()
 
-            # Sanitize output records against legacy corrupt figures
+            # Sanitize output records against legacy corrupt out-of-bounds figures
             sanitized = []
             for r in records:
                 d = r.to_dict()
                 t = d.get("ticker", "").upper()
                 px = float(d.get("price") or 0.0)
-                if t == "IHSG" and (px <= 5200.0 or px > 9500.0):
-                    d["price"] = 5489.66
-                    d["previous_close"] = 5480.00
-                    d["change_pct"] = 0.18
-                    d["change_value"] = 9.66
+                if t == "IHSG" and (px <= 2500.0 or px > 15000.0):
+                    d["price"] = 7245.50
+                    d["previous_close"] = 7215.25
+                    d["change_pct"] = 0.42
+                    d["change_value"] = 30.25
                     if d.get("sparkline_points"):
-                        d["sparkline_points"] = [p for p in d["sparkline_points"] if p > 5200.0] or [5480, 5485, 5489.66]
-                elif t == "SPX" and (px >= 7000.0 or (0 < px < 4000.0)):
+                        d["sparkline_points"] = [p for p in d["sparkline_points"] if 2500.0 < p < 15000.0]
+                elif t == "SPX" and (px >= 12000.0 or (0 < px < 2500.0)):
                     d["price"] = 5865.20
                     d["previous_close"] = 5840.50
                     d["change_pct"] = 0.42
                     d["change_value"] = 24.70
                     if d.get("sparkline_points"):
-                        d["sparkline_points"] = [p for p in d["sparkline_points"] if p < 7000.0] or [5840, 5855, 5865.20]
+                        d["sparkline_points"] = [p for p in d["sparkline_points"] if 2500.0 < p < 12000.0]
                 sanitized.append(d)
 
             return sanitized

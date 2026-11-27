@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import { t } from '../../lib/i18n';
   import { stockGridService } from '../../services/stockGridService';
   import { clientCacheDB } from '../../models/clientCacheDB';
@@ -11,42 +11,21 @@
   let commodities: CommodityChartItem[] = [];
   let isLoading: boolean = true;
   let lastLoadedTf: string = '';
+  let syncInterval: ReturnType<typeof setInterval> | null = null;
   const inFlightFetches = new Map<string, Promise<void>>();
+  const CLIENT_SYNC_TTL_MS = 5 * 60 * 1000;
 
-  /**
-   * Computes remaining milliseconds until the next 06:00 WITA (UTC+8) daily sync cycle.
-   */
-  function getMsUntilNext0600Wita(): number {
-    const now = new Date();
-    const nowWitaMs = now.getTime() + 8 * 3600 * 1000;
-    const witaDate = new Date(nowWitaMs);
-    const witaYear = witaDate.getUTCFullYear();
-    const witaMonth = witaDate.getUTCMonth();
-    const witaDay = witaDate.getUTCDate();
-    const witaHour = witaDate.getUTCHours();
-
-    let targetDay = witaDay;
-    if (witaHour >= 6) {
-      targetDay += 1;
-    }
-    const nextTargetWitaUtcMs = Date.UTC(witaYear, witaMonth, targetDay, 6, 0, 0, 0) - (8 * 3600 * 1000);
-    const diffMs = nextTargetWitaUtcMs - now.getTime();
-    return Math.max(diffMs, 60000);
-  }
-
-  // Helper to validate that a commodities array has genuine non-zero prices (zero $0.00 acceptance)
   function isCommoditiesListHealthy(list: any): boolean {
     if (!Array.isArray(list) || list.length < 10) return false;
     const validCount = list.filter((c: any) => c && typeof c.price === 'number' && c.price > 0).length;
     return validCount >= 10;
   }
 
-  async function loadCommodities(tf: string) {
+  async function loadCommodities(tf: string, forceNetwork: boolean = false) {
     const upperTf = tf.toUpperCase();
-    const cacheKey = `macro_commodities_${upperTf}`;
+    const cacheKey = `macro_commodities_v2_${upperTf}`;
 
-    // 1. Instant Synchronous Cache Retrieval from sessionStorage (<0.1ms) with Health Validation
-    if (typeof window !== 'undefined') {
+    if (!forceNetwork && typeof window !== 'undefined') {
       try {
         const sessionCached = sessionStorage.getItem(cacheKey);
         if (sessionCached) {
@@ -61,36 +40,33 @@
       } catch (_) {}
     }
 
-    // 2. Fast Asynchronous Cache Retrieval from client IndexedDB (<5ms) with Health Validation
-    try {
-      const cached = await clientCacheDB.getNavbarCategoryCache<any>('news', cacheKey);
-      if (
-        cached &&
-        cached.data &&
-        isCommoditiesListHealthy(cached.data.commodities)
-      ) {
-        commodities = cached.data.commodities;
-        isLoading = false;
-        // If not expired, complete without network request
-        if (!cached.isExpired) {
-          return;
+    if (!forceNetwork) {
+      try {
+        const cached = await clientCacheDB.getNavbarCategoryCache<any>('news', cacheKey);
+        if (
+          cached &&
+          cached.data &&
+          isCommoditiesListHealthy(cached.data.commodities)
+        ) {
+          commodities = cached.data.commodities;
+          isLoading = false;
+          if (!cached.isExpired) {
+            return;
+          }
+        } else if (cached?.data) {
+          await clientCacheDB.saveNavbarCategoryCache('news', cacheKey, null, 0);
         }
-      } else if (cached?.data) {
-        // Discard invalid / zero-price cache from IndexedDB
-        await clientCacheDB.saveNavbarCategoryCache('news', cacheKey, null, 0);
+      } catch (cacheErr) {
+        console.warn("Client cache read error:", cacheErr);
       }
-    } catch (cacheErr) {
-      console.warn("Client cache read error:", cacheErr);
     }
 
-    // 3. Deduplicate In-Flight Network Requests
     if (inFlightFetches.has(upperTf)) {
       await inFlightFetches.get(upperTf);
       return;
     }
 
     const fetchPromise = (async () => {
-      // If we don't have any commodities yet, show spinner; otherwise keep existing data visible (zero flicker)
       if (commodities.length === 0) {
         isLoading = true;
       }
@@ -98,13 +74,12 @@
         const res = await stockGridService.getCommoditiesCharts(upperTf);
         if (res && isCommoditiesListHealthy(res.commodities)) {
           commodities = res.commodities;
-          const ttlMs = getMsUntilNext0600Wita();
           if (typeof window !== 'undefined') {
             try {
               sessionStorage.setItem(cacheKey, JSON.stringify(res));
             } catch (_) {}
           }
-          await clientCacheDB.saveNavbarCategoryCache('news', cacheKey, res, ttlMs);
+          await clientCacheDB.saveNavbarCategoryCache('news', cacheKey, res, CLIENT_SYNC_TTL_MS);
         }
       } catch (err) {
         console.warn("Failed to load commodities charts:", err);
@@ -127,6 +102,15 @@
     if (commodities.length === 0) {
       loadCommodities(selectedTimeframe);
     }
+    syncInterval = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        loadCommodities(selectedTimeframe || '1D', true);
+      }
+    }, CLIENT_SYNC_TTL_MS);
+  });
+
+  onDestroy(() => {
+    if (syncInterval) clearInterval(syncInterval);
   });
 
   function getBadgeClasses(statusType: string): string {
@@ -211,7 +195,7 @@
   <!-- Loading Skeleton State -->
   {#if (isLoading && commodities.length === 0) || commodities.length === 0}
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-      {#each Array(11) as _}
+      {#each Array(12) as _}
         <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 animate-pulse h-48">
           <div class="h-4 bg-slate-800 rounded w-1/2 mb-3"></div>
           <div class="h-6 bg-slate-800 rounded w-3/4 mb-4"></div>

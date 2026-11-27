@@ -1104,6 +1104,7 @@ class TradingCouncilService:
         self,
         request: CouncilDebateRequest,
         router_mode: Optional[str] = None,
+        router_domain: str = "global",
     ) -> CouncilDebateResponse:
         """
         Executes full Council Deliberation and Supreme Dean Vance Ruling powered by
@@ -1154,7 +1155,7 @@ class TradingCouncilService:
                     messages=messages,
                     temperature=0.25,
                     max_tokens=2200,
-                    router_domain="xau",
+                    router_domain=router_domain,
                     router_mode=router_mode,
                 ),
                 timeout=30.0
@@ -1287,6 +1288,7 @@ class TradingCouncilService:
         self,
         request: CascadeDebateRequest,
         router_mode: Optional[str] = None,
+        router_domain: str = "global",
     ) -> CascadeDebateResponse:
         """
         Arbitrates simultaneous multi-news conflicting releases using Grand Master Vance
@@ -1345,7 +1347,7 @@ class TradingCouncilService:
                     messages=messages,
                     temperature=0.2,
                     max_tokens=1500,
-                    router_domain="xau",
+                    router_domain=router_domain,
                     router_mode=router_mode,
                 ),
                 timeout=25.0
@@ -1753,7 +1755,12 @@ class TradingCouncilService:
         engine_used = "hermes-agent"
         try:
             raw_synthesis = await asyncio.wait_for(
-                self.hermes_svc.invoke_agent(messages=messages, temperature=0.2, max_tokens=1800),
+                self.hermes_svc.invoke_agent(
+                    messages=messages,
+                    temperature=0.2,
+                    max_tokens=1800,
+                    router_domain="global",  # Phase 2 Crypto Council: "hermes_deep"
+                ),
                 timeout=25.0
             )
             raw_synthesis = HermesService._clean_institutional_markdown(raw_synthesis)

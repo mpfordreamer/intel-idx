@@ -177,13 +177,54 @@ class MacroService:
         valid_prices = sum(1 for c in commodities if isinstance(c, dict) and float(c.get("price", 0.0)) > 0)
         return valid_prices >= 10
 
+    @staticmethod
+    def _overlay_live_prices(payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Overlays latest 5-min scraped commodity prices onto cached chart series so server prices stay in sync."""
+        try:
+            from app.services.sector_service import LIVE_COMMODITIES_FILE
+            if not LIVE_COMMODITIES_FILE.exists():
+                return payload
+            live_map = json.loads(LIVE_COMMODITIES_FILE.read_text(encoding="utf-8"))
+            if not isinstance(live_map, dict):
+                return payload
+            now_epoch = int(time.time())
+            for item in payload.get("commodities", []):
+                if not isinstance(item, dict):
+                    continue
+                name = item.get("name")
+                live = live_map.get(name) if name else None
+                if not isinstance(live, dict):
+                    continue
+                lp = float(live.get("price", 0.0))
+                if lp <= 0:
+                    continue
+                old_px = float(item.get("price", 0.0))
+                if old_px > 0 and not (0.4 <= (lp / old_px) <= 2.5):
+                    continue
+                lp_pct = float(live.get("pct", item.get("change_pct", 0.0)))
+                prev_calc = round(lp / (1 + (lp_pct / 100)), 2) if lp_pct != -100 else lp
+                item["price"] = round(lp, 2) if lp < 1000 else round(lp, 1)
+                item["change_pct"] = lp_pct
+                item["change_value"] = round(lp - prev_calc, 2)
+                pts = item.get("points")
+                ts_list = item.get("timestamps")
+                if isinstance(pts, list) and pts:
+                    if 0.4 <= (lp / float(pts[-1] or lp)) <= 2.5:
+                        pts[-1] = round(lp, 2)
+                        if isinstance(ts_list, list) and ts_list:
+                            ts_list[-1] = now_epoch
+                        item["high_24h"] = max(pts)
+                        item["low_24h"] = min(pts)
+        except Exception as err:
+            logger.debug(f"Live commodity overlay skipped: {err}")
+        return payload
+
     async def get_commodities_charts(self, timeframe: str = "1D") -> Dict[str, Any]:
         """
         Retrieves quotes, momentum badges, and visual chart series
-        for the 11 global benchmark commodities (Perak, WTI, Brent, Gas Alam,
-        Batubara, Nikel, Timah, Tembaga, Aluminium, Gandum, Jagung, CPO).
-        Daily Sync Cycle: Aligned to 06:00 WITA refresh boundary.
-        Implements Three-Tier Zero-Lag Cache with Non-Blocking Stale-While-Revalidate (SWR).
+        for global benchmark commodities (Silver, WTI, Brent, Natural Gas,
+        Coal, Nickel, Tin, Copper, Aluminum, Wheat, Corn, CPO).
+        Implements Three-Tier Cache with 5-minute live price overlay and Stooq/Yahoo SWR.
         """
         tf = timeframe.strip().upper() if timeframe else "1D"
         if tf not in {"1D", "1W", "1M", "YTD", "1Y", "3Y", "5Y"}:
@@ -193,7 +234,7 @@ class MacroService:
         cache_key = f"macro:commodities:charts:{tf}"
         cache_file = COMMODITIES_CACHE_DIR / f"commodities_charts_{tf}.json"
 
-        # Tier-1: Fast Redis Cache Check (<2ms) with Non-Zero Validation
+        # Tier-1: Fast Redis Cache Check (<2ms) with Non-Zero Validation & Live Overlay
         try:
             r = await get_redis_client()
             if r:
@@ -201,13 +242,12 @@ class MacroService:
                 if cached:
                     data = json.loads(cached)
                     if self._is_commodities_payload_valid(data):
-                        return data
-                    else:
-                        logger.warning(f"Purging invalid/corrupt Redis commodities cache for {tf}")
-                        try:
-                            await r.delete(cache_key)
-                        except Exception:
-                            pass
+                        return self._overlay_live_prices(data)
+                    logger.warning(f"Purging invalid/corrupt Redis commodities cache for {tf}")
+                    try:
+                        await r.delete(cache_key)
+                    except Exception:
+                        pass
         except Exception as ce:
             logger.debug(f"Redis cache check failed: {ce}")
 
@@ -217,35 +257,38 @@ class MacroService:
                 with open(cache_file, "r", encoding="utf-8") as f:
                     disk_payload = json.load(f)
                 if self._is_commodities_payload_valid(disk_payload):
-                    is_current_cycle = disk_payload.get("wita_cycle") == wita_info["cycle_date"]
+                    has_degraded_series = any(
+                        isinstance(c, dict) and len(c.get("points") or []) < 5
+                        for c in disk_payload.get("commodities", [])
+                    )
+                    is_current_cycle = (
+                        disk_payload.get("wita_cycle") == wita_info["cycle_date"]
+                        and not has_degraded_series
+                    )
+                    disk_payload = self._overlay_live_prices(disk_payload)
                     if is_current_cycle:
-                        # Fresh data for today's 06:00 WITA cycle: backfill Redis with full TTL and return
                         try:
                             r = await get_redis_client()
                             if r:
                                 await asyncio.wait_for(
-                                    r.set(cache_key, json.dumps(disk_payload), ex=wita_info["ttl_seconds"]),
+                                    r.set(cache_key, json.dumps(disk_payload), ex=300),
                                     timeout=0.15,
                                 )
                         except Exception:
                             pass
                         return disk_payload
-                    else:
-                        # SWR: Stale disk cache available from previous cycle!
-                        # 1. Trigger background non-blocking refresh worker
-                        self._trigger_background_refresh(tf)
-                        # 2. Backfill Redis with short TTL (120s) to absorb subsequent rapid requests
-                        try:
-                            r = await get_redis_client()
-                            if r:
-                                await asyncio.wait_for(
-                                    r.set(cache_key, json.dumps(disk_payload), ex=120),
-                                    timeout=0.15,
-                                )
-                        except Exception:
-                            pass
-                        # 3. Immediately return disk payload (<1ms) without blocking UI!
-                        return disk_payload
+
+                    self._trigger_background_refresh(tf)
+                    try:
+                        r = await get_redis_client()
+                        if r:
+                            await asyncio.wait_for(
+                                r.set(cache_key, json.dumps(disk_payload), ex=120),
+                                timeout=0.15,
+                            )
+                    except Exception:
+                        pass
+                    return disk_payload
                 else:
                     logger.warning(f"Purging invalid/corrupt disk commodities cache file: {cache_file.name}")
                     try:
@@ -389,14 +432,32 @@ class MacroService:
                 else:
                     logger.debug(f"Yahoo Circuit Breaker is OPEN. Skipping Yahoo chart fetch for commodity {name} ({sym}).")
 
-                # Fallback to real historical daily closing snapshots (Zero synthetic noise)
+                # Failover 1: Stooq Historical OHLCV CSV (Cloudflare-free on VPS when Yahoo 429s)
+                if len(points) < 5:
+                    from app.services.realtime_stream_service import fetch_stooq_historical_bars
+                    stooq_bars = await fetch_stooq_historical_bars(sym, timeframe=tf)
+                    if stooq_bars and len(stooq_bars) >= 5:
+                        last_stooq_px = float(stooq_bars[-1]["close"])
+                        scale_ok = (live_price <= 0) or (0.5 <= (live_price / last_stooq_px) <= 2.0)
+                        if scale_ok:
+                            points = [round(float(b["close"]), 2) for b in stooq_bars]
+                            timestamps = [int(b["time"]) for b in stooq_bars]
+                            if live_price > 0 and points[-1] != round(live_price, 2):
+                                points.append(round(live_price, 2))
+                                timestamps.append(int(time.time()))
+
+                # Failover 2: Real historical daily closing snapshots with strict scale-consistency guard
                 if len(points) < 5:
                     hist_points = SectorIntelligenceService.get_historical_snapshot_points(name, limit=15)
-                    if hist_points and len(hist_points) >= 3:
+                    scale_ok = bool(hist_points) and (
+                        live_price <= 0
+                        or all(0.5 <= (live_price / float(hp)) <= 2.0 for hp in hist_points)
+                    )
+                    if hist_points and len(hist_points) >= 3 and scale_ok and len(set(hist_points)) > 1:
                         points = hist_points
                         now_epoch = int(time.time())
                         timestamps = [now_epoch - ((len(hist_points) - 1 - i) * 86400) for i in range(len(hist_points))]
-                        if live_price > 0 and (not points or points[-1] != live_price):
+                        if live_price > 0 and (not points or points[-1] != round(live_price, 2)):
                             points.append(round(live_price, 2))
                             timestamps.append(now_epoch)
                     elif live_price > 0:
@@ -449,8 +510,8 @@ class MacroService:
                     "timestamps": timestamps,
                     "source": "yahoo_markets_insider_live" if len(points) >= 5 else "real_snapshot_historical",
                 }
-                if live_price > 0:
-                    await YahooRateLimiterAndCache.set_cached(cache_item_key, result_item, ttl_seconds=3600)
+                if live_price > 0 and len(points) >= 5 and len(set(points)) > 1:
+                    await YahooRateLimiterAndCache.set_cached(cache_item_key, result_item, ttl_seconds=900)
                 return result_item
 
             client = get_http_client()
@@ -510,12 +571,12 @@ class MacroService:
 
             # Only cache and persist if payload passes non-zero validation
             if self._is_commodities_payload_valid(result_payload):
-                # Cache in Redis with TTL aligned to next 06:00 WITA
+                # Cache in Redis for 5m so live cron updates reflect quickly
                 try:
                     r = await get_redis_client()
                     if r:
                         await asyncio.wait_for(
-                            r.set(cache_key, json.dumps(result_payload), ex=wita_info["ttl_seconds"]),
+                            r.set(cache_key, json.dumps(result_payload), ex=300),
                             timeout=0.2,
                         )
                 except Exception:
@@ -603,15 +664,17 @@ class MacroService:
         if request.engine and request.engine.lower() == "hermes":
             try:
                 hermes_res = await asyncio.wait_for(
-                    hermes_svc.chat_completion(
+                    hermes_svc.invoke_agent(
                         messages=[
                             {"role": "system", "content": "Anda adalah Grand Master Vance, kepala ekonom dan trader makro institusional 50 tahun."},
                             {"role": "user", "content": prompt}
                         ],
                         temperature=0.3,
-                        max_tokens=600,
+                        max_tokens=1000,
+                        timeout_seconds=20.0,
+                        router_domain="global",  # Phase 2 Macro Analyze: "hermes_deep"
                     ),
-                    timeout=5.0,
+                    timeout=22.0,
                 )
                 if hermes_res:
                     narrative = hermes_res
