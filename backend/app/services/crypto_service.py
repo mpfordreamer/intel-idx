@@ -257,15 +257,17 @@ class CryptoIntelligenceService:
         if request.engine and request.engine.lower() == "hermes":
             try:
                 hermes_res = await asyncio.wait_for(
-                    hermes_svc.chat_completion(
+                    hermes_svc.invoke_agent(
                         messages=[
                             {"role": "system", "content": "Anda adalah Grand Master Vance dan Kepala Tim WhaleAlpha Kripto."},
                             {"role": "user", "content": prompt}
                         ],
                         temperature=0.3,
-                        max_tokens=600,
+                        max_tokens=1000,
+                        timeout_seconds=20.0,
+                        router_domain="global",  # Phase 2 Crypto Analyze: "hermes_deep"
                     ),
-                    timeout=5.0,
+                    timeout=22.0,
                 )
                 if hermes_res:
                     hermes_verdict = hermes_res

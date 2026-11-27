@@ -1238,8 +1238,7 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
                         "tickers": [
                             "COMEX:GC1!", "COMEX:SI1!", "NYMEX:CL1!", "NYMEX:BZ1!", "NYMEX:NG1!",
                             "ICEEUR:NCF1!", "LME:NI1!", "LME:SN1!", "COMEX:HG1!", "LME:AH1!",
-                            "CBOT:ZW1!", "CBOT:ZC1!", "MYX:FCPO1!", "NYMEX:ALI1!", "MCX:NICKEL1!",
-                            "MCX:ALUMINIUM1!", "MCX:COPPER1!", "MCX:ZINC1!"
+                            "CBOT:ZW1!", "CBOT:ZC1!", "MYX:FCPO1!", "NYMEX:ALI1!"
                         ],
                         "query": {"types": []}
                     },
@@ -1419,7 +1418,9 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
         except Exception as e:
             logger.warning(f"Error executing live commodity price scraping: {e}")
 
-        fresh_scraped_count = len(results)
+        # Only persist genuinely scraped live quotes (never write baseline constants into daily snapshots)
+        scraped_results = {k: dict(v) for k, v in results.items() if isinstance(v, dict) and float(v.get("price", 0.0)) > 0}
+        fresh_scraped_count = len(scraped_results)
 
         # Resilient Backfill from Historical Snapshots for any commodity that failed outbound scraping
         benchmark_commodities = [
@@ -1495,17 +1496,23 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
                 pc = float(c_v.get("pct", 0.0))
                 c_v["prev_price"] = round(p / (1.0 + pc / 100.0), 2) if (pc != 0 and (1.0 + pc / 100.0) != 0) else p
 
-        # Only persist live snapshots and Redis when fresh scraped data is genuinely obtained
+        for c_v in scraped_results.values():
+            if "prev_price" not in c_v:
+                p = float(c_v.get("price", 0.0))
+                pc = float(c_v.get("pct", 0.0))
+                c_v["prev_price"] = round(p / (1.0 + pc / 100.0), 2) if (pc != 0 and (1.0 + pc / 100.0) != 0) else p
+
+        # Persist ONLY genuine live scraped entries so stale baseline constants never pollute daily snapshots
         if fresh_scraped_count >= 5:
             try:
                 LIVE_COMMODITIES_FILE.parent.mkdir(parents=True, exist_ok=True)
-                LIVE_COMMODITIES_FILE.write_text(json.dumps(results, indent=2), encoding="utf-8")
+                LIVE_COMMODITIES_FILE.write_text(json.dumps(scraped_results, indent=2), encoding="utf-8")
 
                 today_ymd = datetime.now().strftime("%Y-%m-%d")
                 snapshot_dir = MACRO_CACHE_DIR / "snapshots"
                 snapshot_dir.mkdir(parents=True, exist_ok=True)
                 snapshot_file = snapshot_dir / f"{today_ymd}.json"
-                snapshot_file.write_text(json.dumps(results, indent=2), encoding="utf-8")
+                snapshot_file.write_text(json.dumps(scraped_results, indent=2), encoding="utf-8")
             except Exception as e:
                 logger.debug(f"Failed to write disk commodities cache/snapshot: {e}")
 
@@ -1513,7 +1520,7 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
                 r_client = await get_redis_client()
                 if r_client:
                     await r_client.set(redis_key, json.dumps(results), ex=300)
-                    await r_client.set("cache:commodities:live_quotes", json.dumps(results), ex=300)
+                    await r_client.set("cache:commodities:live_quotes", json.dumps(scraped_results), ex=300)
             except Exception as e:
                 logger.debug(f"Failed to write Redis commodities cache: {e}")
         else:
@@ -1558,25 +1565,28 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
     @classmethod
     def get_historical_snapshot_points(cls, commodity_name: str, limit: int = 20) -> list[float]:
         """
-        Dynamically extracts real historical closing prices for a commodity from stored daily snapshots.
-        Ensures 100% genuine market data without artificial noise or static seeds.
+        Extracts historical closing prices from daily snapshots while filtering out
+        unit-mismatched outliers (>2.5x jump vs latest) and flat baseline runs.
         """
         try:
             snapshot_dir = MACRO_CACHE_DIR / "snapshots"
             if not snapshot_dir.exists():
                 return []
             snap_files = sorted(snapshot_dir.glob("*.json"))
-            points: list[float] = []
+            raw_points: list[float] = []
             for f in snap_files[-limit:]:
                 try:
                     data = json.loads(f.read_text(encoding="utf-8"))
                     if isinstance(data, dict) and commodity_name in data:
                         val = float(data[commodity_name].get("price", 0.0))
                         if val > 0:
-                            points.append(round(val, 2))
+                            raw_points.append(round(val, 2))
                 except Exception:
                     continue
-            return points
+            if not raw_points:
+                return []
+            anchor = raw_points[-1]
+            return [p for p in raw_points if 0.4 <= (p / anchor) <= 2.5]
         except Exception as e:
             logger.debug(f"Error fetching snapshot points for {commodity_name}: {e}")
             return []

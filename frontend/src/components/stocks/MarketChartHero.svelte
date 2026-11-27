@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount, onDestroy } from 'svelte';
   import { t, language } from '../../lib/i18n';
   import type { MarketBarometerItem, CandleDataPoint } from '../../models/stockGrid.types';
   import { isConnected, marketTicks } from '../../controllers/marketStreamController';
@@ -24,6 +25,71 @@
   let isRefreshing: boolean = false;
   let isTimeframeLoading: boolean = false;
   let activeReqKey: string = '';
+  let liveTickHistory: Record<string, CandleDataPoint[]> = {};
+  let heroSyncTimer: ReturnType<typeof setInterval> | null = null;
+
+  async function syncHeroChart(silent: boolean = true) {
+    if (!activeAsset?.ticker) return;
+    const reqKey = `${activeAsset.ticker}_${timeframe}`;
+    try {
+      const res = await stockGridService.getMultiTimeframeChart(activeAsset.ticker, timeframe, silent);
+      if (activeReqKey === reqKey && res?.points && res.points.length > 0) {
+        timeframePoints = res.points;
+        timeframeTimestamps = res.timestamps || [];
+        timeframeCandles = res.candles || [];
+        if (!silent) {
+          hoverIndex = null;
+          isPinned = false;
+        }
+      }
+    } catch (e) {
+      console.warn("Hero chart sync error:", e);
+    }
+  }
+
+  onMount(() => {
+    heroSyncTimer = setInterval(() => {
+      if (timeframe !== '1D') return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (!$isConnected || activeAsset.ticker === 'IHSG' || activeAsset.ticker === 'SPX') {
+        syncHeroChart(true);
+      }
+    }, 30000);
+  });
+
+  onDestroy(() => {
+    if (heroSyncTimer) clearInterval(heroSyncTimer);
+  });
+
+  // Record incoming WebSocket ticks on 1D so index & macro charts visibly extend live
+  $: if (timeframe === '1D' && activeAsset?.ticker) {
+    const tick = $marketTicks[activeAsset.ticker];
+    if (tick?.price && tick.price > 0) {
+      const key = activeAsset.ticker;
+      const buf = liveTickHistory[key] || [];
+      const ts = tick.timestamp || Math.floor(Date.now() / 1000);
+      const lastBar = buf[buf.length - 1];
+      if (!lastBar || ts - lastBar.time >= 15 || lastBar.close !== tick.price) {
+        const anchor = lastBar?.close ?? (timeframePoints?.length ? timeframePoints[timeframePoints.length - 1] : tick.price);
+        const diffPct = anchor > 0 ? Math.abs((tick.price - anchor) / anchor) * 100 : 0;
+        if (diffPct <= 5.0) {
+          const nextBar: CandleDataPoint = {
+            time: ts,
+            timestamp: ts,
+            open: anchor,
+            high: Math.max(anchor, tick.price),
+            low: Math.min(anchor, tick.price),
+            close: tick.price,
+            volume: 0,
+          };
+          liveTickHistory = {
+            ...liveTickHistory,
+            [key]: [...buf.slice(-29), nextBar],
+          };
+        }
+      }
+    }
+  }
 
   async function forceRefreshChart() {
     if (isRefreshing || !activeAsset.ticker) return;
@@ -326,34 +392,46 @@
   // Live price overlays from WebSocket if available
   $: activePrice = $marketTicks[activeAsset.ticker]?.price ?? activeAsset.price;
 
-  // Reactive real-time points array: merges base series with 1s WebSocket ticks
+  // Reactive real-time points array: merges base series with live WebSocket tick history
   $: points = (() => {
     let base =
       timeframePoints && timeframePoints.length > 0
         ? [...timeframePoints]
         : activeAsset.sparkline && activeAsset.sparkline.length > 0
         ? [...activeAsset.sparkline]
-        : [100, 102, 101, 104, 103, 105];
+        : [];
 
-    const liveTick = $marketTicks[activeAsset.ticker];
-    if (liveTick?.price && base.length > 0 && timeframe === '1D') {
-      const prevPoint = base.length > 1 ? base[base.length - 2] : base[0];
-      const diffPct = prevPoint > 0 ? Math.abs((liveTick.price - prevPoint) / prevPoint) * 100 : 0;
-      const isOutlier = diffPct > 3.5;
-      if (!isOutlier) {
-        base[base.length - 1] = liveTick.price;
+    if (timeframe === '1D') {
+      const appended = liveTickHistory[activeAsset.ticker] || [];
+      const lastBaseTs = timeframeTimestamps.length > 0 ? timeframeTimestamps[timeframeTimestamps.length - 1] : 0;
+      for (const bar of appended) {
+        if (bar.time > lastBaseTs && base.length > 0) {
+          const prevPt = base[base.length - 1];
+          const diffPct = prevPt > 0 ? Math.abs((bar.close - prevPt) / prevPt) * 100 : 0;
+          if (diffPct <= 3.5) {
+            base.push(bar.close);
+          }
+        }
+      }
+
+      const liveTick = $marketTicks[activeAsset.ticker];
+      if (liveTick?.price && base.length > 0) {
+        const prevPoint = base.length > 1 ? base[base.length - 2] : base[0];
+        const diffPct = prevPoint > 0 ? Math.abs((liveTick.price - prevPoint) / prevPoint) * 100 : 0;
+        if (diffPct <= 3.5) {
+          base[base.length - 1] = liveTick.price;
+        }
       }
     }
-    return base;
+    return base.length > 0 ? base : [activeAsset.price || 100];
   })();
 
-  // Reactive real-time candles array: merges timeframe candles with live tick
+  // Reactive real-time candles array: merges timeframe candles with live tick history
   $: candles = (() => {
     let base: CandleDataPoint[] = [];
     if (timeframeCandles && timeframeCandles.length > 0) {
       base = timeframeCandles.map((c) => ({ ...c }));
     } else if (points && points.length > 0) {
-      // Fallback candle synthesis from points
       base = points.map((p, idx) => {
         const prevPrice = idx === 0 ? p : points[idx - 1];
         const open = prevPrice;
@@ -373,17 +451,29 @@
       });
     }
 
-    const liveTick = $marketTicks[activeAsset.ticker];
-    if (liveTick?.price && base.length > 0 && timeframe === '1D') {
-      const prevCandle = base.length > 1 ? base[base.length - 2].close : base[0].close;
-      const diffPct = prevCandle > 0 ? Math.abs((liveTick.price - prevCandle) / prevCandle) * 100 : 0;
-      const isOutlier = diffPct > 3.5;
-      if (!isOutlier) {
-        const last = { ...base[base.length - 1] };
-        last.close = liveTick.price;
-        last.high = Math.max(last.high, liveTick.price);
-        last.low = Math.min(last.low, liveTick.price);
-        base[base.length - 1] = last;
+    if (timeframe === '1D' && base.length > 0) {
+      const appended = liveTickHistory[activeAsset.ticker] || [];
+      for (const bar of appended) {
+        const lastBase = base[base.length - 1];
+        if (bar.time > (lastBase.time || 0)) {
+          const diffPct = lastBase.close > 0 ? Math.abs((bar.close - lastBase.close) / lastBase.close) * 100 : 0;
+          if (diffPct <= 3.5) {
+            base.push({ ...bar });
+          }
+        }
+      }
+
+      const liveTick = $marketTicks[activeAsset.ticker];
+      if (liveTick?.price) {
+        const prevCandle = base.length > 1 ? base[base.length - 2].close : base[0].close;
+        const diffPct = prevCandle > 0 ? Math.abs((liveTick.price - prevCandle) / prevCandle) * 100 : 0;
+        if (diffPct <= 3.5) {
+          const last = { ...base[base.length - 1] };
+          last.close = liveTick.price;
+          last.high = Math.max(last.high, liveTick.price);
+          last.low = Math.min(last.low, liveTick.price);
+          base[base.length - 1] = last;
+        }
       }
     }
     return base;
