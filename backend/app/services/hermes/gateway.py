@@ -6,15 +6,34 @@ import httpx
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.config import get_settings
-from app.services.llm_factory import LLMFactory
+from app.services.llm_factory import LLMFactory, effective_reasoning_max_tokens
 from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 
 logger = get_logger("services.hermes.gateway")
 
-_VALID_ROUTER_MODES = ("default", "bifrost", "9router")
+_VALID_ROUTER_MODES = ("default", "bifrost", "hermes", "9router")
 _HERMES_FAILURE_COOLDOWN_UNTIL: float = 0.0
 _HERMES_COOLDOWN_SECONDS: float = 180.0
+_HERMES_SOFT_ERROR_MARKERS = (
+    "cannot compress further",
+    "http 400",
+    "couldn't connect to the ai model service",
+    "use /login to sign in",
+    "run `hermes doctor`",
+    "rate-limited every one of 3 attempts",
+    "rate limit exceeded",
+    "token limit exceeded",
+    "add a backup provider with",
+)
+
+
+def _is_hermes_soft_error(content: Optional[str]) -> bool:
+    """Detect Hermes HTTP 200 error banners so the gateway safely fails over to Bifrost."""
+    if not content:
+        return True
+    low = content.lower()
+    return any(marker in low for marker in _HERMES_SOFT_ERROR_MARKERS)
 
 
 def resolve_ai_router(
@@ -22,7 +41,7 @@ def resolve_ai_router(
     override_mode: Optional[str] = None,
     settings_obj: Any = None,
 ) -> Tuple[str, Optional[Dict[str, str]]]:
-    """Resolve active AI router mode ('default', 'bifrost', or '9router') and endpoint config."""
+    """Resolve active AI router mode ('default', 'bifrost', 'hermes', or '9router') and endpoint config."""
     cfg = settings_obj or get_settings()
 
     selected = None
@@ -38,9 +57,18 @@ def resolve_ai_router(
             domain_val = getattr(cfg, "XAU_AI_ROUTER_MODE", None)
         elif dom == "ihsg":
             domain_val = getattr(cfg, "IHSG_AI_ROUTER_MODE", None)
+        elif dom in ("hermes_deep", "forensics", "council", "audit"):
+            domain_val = getattr(cfg, "HERMES_DEEP_ROUTER_MODE", None)
 
         cand = str(domain_val or getattr(cfg, "AI_ROUTER_MODE", "default") or "default").strip().lower()
         selected = cand if cand in _VALID_ROUTER_MODES else "default"
+
+    if selected == "hermes":
+        endpoints, _ = resolve_hermes_endpoints(cfg)
+        if endpoints:
+            return "hermes", None
+        logger.warning("Hermes router requested but HERMES endpoints missing; falling back to bifrost.")
+        selected = "bifrost"
 
     if selected == "bifrost":
         base = (getattr(cfg, "BIFROST_BASE_URL", None) or getattr(cfg, "OPENAI_BASE_URL", None) or "").strip().rstrip("/")
@@ -64,9 +92,10 @@ def resolve_ai_router(
 
 
 def resolve_hermes_endpoints(settings_obj) -> tuple[List[str], List[str]]:
-    """Build prioritized Hermes Gateway URLs prioritizing Docker host-gateway resolution."""
+    """Build prioritized Hermes Gateway URLs from configured remote or local Hermes endpoints."""
     chat_endpoint = getattr(settings_obj, "HERMES_CHAT_ENDPOINT", None)
     base_url = getattr(settings_obj, "HERMES_BASE_URL", None)
+    api_url = getattr(settings_obj, "HERMES_API_URL", None)
     gateway_url = getattr(settings_obj, "HERMES_GATEWAY_URL", None)
 
     raw_endpoints = []
@@ -74,14 +103,16 @@ def resolve_hermes_endpoints(settings_obj) -> tuple[List[str], List[str]]:
         raw_endpoints.append(str(chat_endpoint).strip())
     if base_url and str(base_url).strip():
         raw_endpoints.append(f"{str(base_url).strip().rstrip('/')}/chat/completions")
-    if gateway_url and str(gateway_url).strip():
-        raw_endpoints.append(f"{str(gateway_url).strip().rstrip('/')}/v1/chat/completions")
+    for root_url in (api_url, gateway_url):
+        if root_url and str(root_url).strip():
+            clean_root = str(root_url).strip().rstrip("/")
+            if clean_root.endswith("/v1"):
+                raw_endpoints.append(f"{clean_root}/chat/completions")
+            else:
+                raw_endpoints.append(f"{clean_root}/v1/chat/completions")
 
-    raw_endpoints.extend([
-        "http://127.0.0.1:8642/v1/chat/completions",
-        "http://localhost:8642/v1/chat/completions",
-        "http://hermes:8642/v1/chat/completions",
-    ])
+    if not raw_endpoints:
+        return [], []
 
     candidates: List[str] = []
     for ep in raw_endpoints:
@@ -114,11 +145,12 @@ async def invoke_hermes_gateway(
     active_router, router_cfg = resolve_ai_router(domain=router_domain, override_mode=router_mode)
     if active_router in ("bifrost", "9router") and router_cfg:
         router_ep = f"{router_cfg['base_url']}/chat/completions"
+        eff_max_tokens = effective_reasoning_max_tokens(max_tokens, router_cfg["model"])
         router_payload = {
             "model": router_cfg["model"],
             "messages": messages,
             "temperature": temperature,
-            "max_tokens": max_tokens,
+            "max_tokens": eff_max_tokens,
         }
         router_headers = {
             "Authorization": f"Bearer {router_cfg['api_key']}",
@@ -130,12 +162,25 @@ async def invoke_hermes_gateway(
                 r_data = r_resp.json()
                 r_choices = r_data.get("choices", [])
                 if r_choices:
-                    r_content = r_choices[0]["message"]["content"]
+                    r_content = r_choices[0]["message"].get("content") or ""
                     if r_content and "HTTP 400" not in r_content:
                         return r_content
-            logger.warning(
-                f"AI Router '{active_router}' returned HTTP {r_resp.status_code}, failing over to default chain."
-            )
+                    finish_reason = r_choices[0].get("finish_reason")
+                    reasoning_tokens = (
+                        r_data.get("usage", {})
+                        .get("completion_tokens_details", {})
+                        .get("reasoning_tokens")
+                    )
+                    logger.warning(
+                        f"AI Router '{active_router}' returned HTTP 200 with empty/error content "
+                        f"(finish_reason={finish_reason}, reasoning_tokens={reasoning_tokens}, max_tokens={eff_max_tokens}), failing over."
+                    )
+                else:
+                    logger.warning(f"AI Router '{active_router}' returned HTTP 200 with no choices, failing over.")
+            else:
+                logger.warning(
+                    f"AI Router '{active_router}' returned HTTP {r_resp.status_code}, failing over to default chain."
+                )
         except Exception as r_exc:
             logger.warning(f"AI Router '{active_router}' error ({r_exc}), failing over to default chain.")
 
@@ -159,27 +204,30 @@ async def invoke_hermes_gateway(
         "Content-Type": "application/json",
     }
 
-    last_err = None
-    for endpoint in dict.fromkeys(chat_endpoints):
-        try:
-            resp = await client.post(endpoint, json=payload, headers=headers, timeout=gateway_timeout)
-            if resp.status_code == 200:
-                data = resp.json()
-                choices = data.get("choices", [])
-                if choices:
-                    content = choices[0]["message"]["content"]
-                    if content and "Cannot compress further" not in content and "HTTP 400" not in content:
-                        _HERMES_FAILURE_COOLDOWN_UNTIL = 0.0
-                        return content
-                    logger.warning(f"Hermes Gateway returned internal agent error ({content[:80]}), falling back to LLMFactory.")
-            else:
-                logger.debug(f"Hermes Gateway at {endpoint} returned status {resp.status_code}: {resp.text[:150]}")
-        except Exception as exc:
-            last_err = exc
-            logger.debug(f"Hermes Gateway attempt at {endpoint} failed: {exc}")
+    if chat_endpoints:
+        last_err = None
+        for endpoint in dict.fromkeys(chat_endpoints):
+            try:
+                resp = await client.post(endpoint, json=payload, headers=headers, timeout=gateway_timeout)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    choices = data.get("choices", [])
+                    if choices:
+                        content = choices[0]["message"].get("content")
+                        if not _is_hermes_soft_error(content):
+                            _HERMES_FAILURE_COOLDOWN_UNTIL = 0.0
+                            return content
+                        last_err = f"Hermes internal error banner: {str(content)[:80]}"
+                        logger.warning(f"Hermes Gateway returned internal agent error ({str(content)[:80]}), falling back to LLMFactory.")
+                else:
+                    logger.debug(f"Hermes Gateway at {endpoint} returned status {resp.status_code}: {resp.text[:150]}")
+            except Exception as exc:
+                last_err = f"{type(exc).__name__}: {exc}".rstrip(": ")
+                logger.debug(f"Hermes Gateway attempt at {endpoint} failed: {last_err}")
 
-    _HERMES_FAILURE_COOLDOWN_UNTIL = time.monotonic() + _HERMES_COOLDOWN_SECONDS
-    logger.warning(f"Hermes Gateway unreachable ({last_err}), cooling down {_HERMES_COOLDOWN_SECONDS:.0f}s and failing over to LLMFactory multi-tier chain.")
+        _HERMES_FAILURE_COOLDOWN_UNTIL = time.monotonic() + _HERMES_COOLDOWN_SECONDS
+        logger.warning(f"Hermes Gateway unreachable ({last_err}), cooling down {_HERMES_COOLDOWN_SECONDS:.0f}s and failing over to LLMFactory multi-tier chain.")
+
     langchain_msgs = [
         SystemMessage(content=m["content"]) if m.get("role") == "system" else HumanMessage(content=m["content"])
         for m in messages

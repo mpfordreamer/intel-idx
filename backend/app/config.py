@@ -75,39 +75,85 @@ class Settings(BaseSettings):
         description="Redis connection URL for caching and rate limiting",
     )
 
-    # LLM Provider Configuration
-    LLM_PROVIDER: str = Field(default="tiered", description="LLM Provider Strategy (tiered/gemini/groq/orcarouter/local)")
-    LLM_MODEL: str = Field(default="qwen2.5:7b", description="Default fallback LLM Model string")
-    LLM_MODEL_URL: str = Field(default="http://11.20.2.201:11434/v1", description="Default OpenAI compatible base URL")
-    ORCAROUTER_API_KEY: str = Field(default="ollama", description="Default API Key")
-    OLLAMA_BASE_URL: str = Field(default="http://11.20.2.201:11434", description="Ollama API base URL")
-
-    # Multi-Tier Resilient LLM Providers
-    GEMINI_API_KEY: str | None = Field(default=None, description="Google AI Studio API Key")
-    GEMINI_MODEL: str = Field(default="gemini-3.8-flash", description="Google Gemini 3.8 Flash model identifier")
-    GEMINI_BASE_URL: str = Field(default="https://generativelanguage.googleapis.com/v1beta/openai/", description="Google AI Studio OpenAI-compatible endpoint")
-
-    GROQ_API_KEY: str | None = Field(default=None, description="Groq Cloud API Key")
-    GROQ_MODEL: str = Field(default="openai/gpt-oss-120b", description="Groq model identifier")
-    GROQ_BASE_URL: str = Field(default="https://api.groq.com/openai/v1", description="Groq API endpoint")
-
-    LOCAL_QWEN_MODEL: str = Field(default="qwen2.5:7b", description="Local Docker Qwen model identifier")
-    LOCAL_QWEN_URL: str = Field(default="http://11.20.2.201:11434/v1", description="Local Qwen API base URL")
-    LOCAL_QWEN_API_KEY: str = Field(default="ollama", description="Local Qwen API key")
-
-    # Hermes Agent Gateway Configuration (Dedicated External Container on port 8642)
-    HERMES_BASE_URL: str = Field(
-        default="http://host.docker.internal:8642/v1" if os.path.exists("/.dockerenv") else "http://127.0.0.1:8642/v1",
-        description="Hermes OpenAI-compatible base URL",
+    # AI Router Mode Switcher ("bifrost" active for global; "hermes" for IHSG/Gold Phase 1 deep reasoning)
+    AI_ROUTER_MODE: str = Field(
+        default="bifrost",
+        description="Global AI router default ('default', 'bifrost', 'hermes', or '9router')",
     )
-    HERMES_CHAT_ENDPOINT: str = Field(
-        default="http://host.docker.internal:8642/v1/chat/completions" if os.path.exists("/.dockerenv") else "http://127.0.0.1:8642/v1/chat/completions",
-        description="Hermes chat completions endpoint",
+    XAU_AI_ROUTER_MODE: str = Field(
+        default="bifrost",
+        description="AI router mode for fast /gold-analysis (XAU) calls: 'default', 'bifrost', 'hermes', or '9router'",
     )
+    IHSG_AI_ROUTER_MODE: str = Field(
+        default="bifrost",
+        description="AI router mode for fast /ihsg (IDX) calls: 'default', 'bifrost', 'hermes', or '9router'",
+    )
+    HERMES_DEEP_ROUTER_MODE: str = Field(
+        default="hermes",
+        description="AI router mode for deep forensic/council endpoints (Phase 1: IHSG & Gold)",
+    )
+
+    # Remote Hermes Agent Configuration (Phase 1 active for IHSG & Gold deep reasoning)
+    HERMES_BASE_URL: str | None = Field(default=None, description="Hermes OpenAI-compatible base URL (/v1)")
+    HERMES_API_URL: str | None = Field(default=None, description="Hermes base API URL (without /v1)")
+    HERMES_CHAT_ENDPOINT: str | None = Field(default=None, description="Hermes chat completions endpoint")
+    HERMES_GATEWAY_URL: str | None = Field(default=None, description="Hermes Gateway base URL")
     HERMES_API_KEY: str = Field(default="hermes-secret-api-key-2026", description="API Key for Hermes authentication")
     HERMES_MODEL: str = Field(default="hermes", description="Target Hermes Model name")
-    HERMES_GATEWAY_URL: str = Field(default="http://localhost:8642", description="Nous Research Hermes Agent Gateway URL")
-    HERMES_API_SERVER_KEY: str = Field(default="f94d87b491914d13fabbcfe8973fcbd8183268c82e647ef9b5767e7fc5679378", description="API server key for Hermes Agent Gateway")
+    HERMES_API_SERVER_KEY: str | None = Field(default=None, description="API server key for Hermes Gateway")
+
+    # BIFROST GATEWAY (Active Primary LLM Provider)
+    BIFROST_BASE_URL: str | None = Field(default=None, description="Bifrost OpenAI-compatible gateway URL")
+    BIFROST_API_KEY: str | None = Field(default=None, description="Bifrost Virtual API Key")
+    LLM_MODEL_NAME: str = Field(default="gemini/gemini-3.5-flash", description="Target model identifier for Bifrost gateway")
+    OPENAI_BASE_URL: str | None = Field(default=None, description="Optional OpenAI-compatible base URL override")
+    OPENAI_API_KEY: str | None = Field(default=None, description="Optional OpenAI-compatible API key override")
+
+    # Other LLM Providers (Commented out - routed through Bifrost Gateway)
+    # LLM_PROVIDER: str = Field(default="tiered", description="LLM Provider Strategy (tiered/gemini/groq/orcarouter/local)")
+    # LLM_MODEL: str = Field(default="qwen2.5:7b", description="Default fallback LLM Model string")
+    # LLM_MODEL_URL: str = Field(default="http://11.20.2.201:11434/v1", description="Default OpenAI compatible base URL")
+    # ORCAROUTER_API_KEY: str = Field(default="ollama", description="Default API Key")
+    # OLLAMA_BASE_URL: str = Field(default="http://11.20.2.201:11434", description="Ollama API base URL")
+    #
+    # GEMINI_API_KEY: str | None = Field(default=None, description="Google AI Studio API Key")
+    # GEMINI_MODEL: str = Field(default="gemini-3.8-flash", description="Google Gemini 3.8 Flash model identifier")
+    # GEMINI_BASE_URL: str = Field(default="https://generativelanguage.googleapis.com/v1beta/openai/", description="Google AI Studio OpenAI-compatible endpoint")
+    #
+    # GROQ_API_KEY: str | None = Field(default=None, description="Groq Cloud API Key")
+    # GROQ_MODEL: str = Field(default="openai/gpt-oss-120b", description="Groq model identifier")
+    # GROQ_BASE_URL: str = Field(default="https://api.groq.com/openai/v1", description="Groq API endpoint")
+    #
+    # LOCAL_QWEN_MODEL: str = Field(default="qwen2.5:7b", description="Local Docker Qwen model identifier")
+    # LOCAL_QWEN_URL: str = Field(default="http://11.20.2.201:11434/v1", description="Local Qwen API base URL")
+    # LOCAL_QWEN_API_KEY: str = Field(default="ollama", description="Local Qwen API key")
+    #
+    # HERMES_BASE_URL: str = Field(default="http://127.0.0.1:8642/v1", description="Hermes OpenAI-compatible base URL")
+    # HERMES_CHAT_ENDPOINT: str = Field(default="http://127.0.0.1:8642/v1/chat/completions", description="Hermes chat completions endpoint")
+    # HERMES_API_KEY: str = Field(default="hermes-secret-api-key-2026", description="API Key for Hermes authentication")
+    # HERMES_MODEL: str = Field(default="hermes", description="Target Hermes Model name")
+    # HERMES_GATEWAY_URL: str = Field(default="http://localhost:8642", description="Nous Research Hermes Agent Gateway URL")
+    # HERMES_API_SERVER_KEY: str = Field(default="...", description="API server key for Hermes Agent Gateway")
+    #
+    # NINE_ROUTER_BASE_URL: str = Field(default="http://127.0.0.1:20128/v1", description="9Router OpenAI-compatible gateway URL")
+    # NINE_ROUTER_API_KEY: str | None = Field(default=None, description="9Router API Key")
+    # NINE_ROUTER_MODEL: str = Field(default="gemini-2.5-flash", description="Target model identifier for 9Router gateway")
+
+    @property
+    def LLM_PROVIDER(self) -> str:
+        return "bifrost"
+
+    @property
+    def LLM_MODEL(self) -> str:
+        return self.LLM_MODEL_NAME
+
+    @property
+    def LLM_MODEL_URL(self) -> str:
+        return (self.BIFROST_BASE_URL or self.OPENAI_BASE_URL or "").strip().rstrip("/")
+
+    @property
+    def ORCAROUTER_API_KEY(self) -> str:
+        return (self.BIFROST_API_KEY or self.OPENAI_API_KEY or "").strip()
 
     # Qdrant Vector Database Configuration
     QDRANT_URL: str = Field(default="http://qdrant:6333", description="Qdrant Vector Database REST URL")
@@ -117,38 +163,12 @@ class Settings(BaseSettings):
 
     # [CONFIG] DEFAULT AI ANALYSIS ENGINE SELECTION
     # Options:
-    #   - "hermes"    : Nous Hermes Agent (:8642) for deep cognitive forensics & dossiers
+    #   - "hermes"    : Active AI router (Bifrost) for deep cognitive forensics & dossiers
     #   - "langgraph" : LangGraph / LLMFactory for fast quantitative & deterministic logic
     DEFAULT_ANALYSIS_ENGINE: str = Field(
         default="hermes",
         description="Default engine for market intelligence and forensics ('hermes' or 'langgraph')"
     )
-
-    # AI Router Mode Switcher ("default" | "bifrost" | "9router")
-    AI_ROUTER_MODE: str = Field(
-        default="default",
-        description="Global AI router default ('default', 'bifrost', or '9router')",
-    )
-    XAU_AI_ROUTER_MODE: str = Field(
-        default="default",
-        description="AI router mode for /gold-analysis (XAU): 'default', 'bifrost', or '9router'",
-    )
-    IHSG_AI_ROUTER_MODE: str = Field(
-        default="default",
-        description="AI router mode for /ihsg (IDX): 'default', 'bifrost', or '9router'",
-    )
-
-    # Bifrost Gateway (opt-in via .env)
-    BIFROST_BASE_URL: str | None = Field(default=None, description="Bifrost OpenAI-compatible gateway URL")
-    BIFROST_API_KEY: str | None = Field(default=None, description="Bifrost Virtual API Key")
-    LLM_MODEL_NAME: str = Field(default="gemini/gemini-3.5-flash", description="Target model identifier for Bifrost gateway")
-    OPENAI_BASE_URL: str | None = Field(default=None, description="Optional OpenAI-compatible base URL override")
-    OPENAI_API_KEY: str | None = Field(default=None, description="Optional OpenAI-compatible API key override")
-
-    # 9Router Gateway (opt-in via .env)
-    NINE_ROUTER_BASE_URL: str = Field(default="http://127.0.0.1:20128/v1", description="9Router OpenAI-compatible gateway URL")
-    NINE_ROUTER_API_KEY: str | None = Field(default=None, description="9Router API Key")
-    NINE_ROUTER_MODEL: str = Field(default="gemini-2.5-flash", description="Target model identifier for 9Router gateway")
 
     # WAHA (WhatsApp HTTP API) Configuration
     WAHA_BASE_URL: str = Field(

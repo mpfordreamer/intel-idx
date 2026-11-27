@@ -246,9 +246,9 @@ export const translations: Record<Language, Record<string, string>> = {
 
     // Macro & Commodities
     "macro.badge": "Benchmark Energi & Logam Dunia",
-    "macro.title": "11 Komoditas Utama & Pasar Makro Dunia",
+    "macro.title": "Komoditas Utama & Pasar Makro Dunia",
     "macro.subtitle": "Grafik visual interaktif real-time dengan status momentum pergerakan modal pembeli vs penjual.",
-    "macro.live_feed": "Sinkronisasi Harian 06:00 WITA",
+    "macro.live_feed": "Sinkronisasi Otomatis",
     "macro.auto_refresh": "Auto-Refresh Aktif",
     "macro.low": "R",
     "macro.high": "T",
@@ -716,9 +716,9 @@ export const translations: Record<Language, Record<string, string>> = {
 
     // Macro & Commodities
     "macro.badge": "Global Energy & Metal Benchmarks",
-    "macro.title": "11 Global Benchmark Commodities & Macro Markets",
+    "macro.title": "Global Benchmark Commodities & Macro Markets",
     "macro.subtitle": "Interactive real-time visual charts with buyer vs seller capital momentum.",
-    "macro.live_feed": "Daily Sync 06:00 WITA",
+    "macro.live_feed": "Auto-Synced Live",
     "macro.auto_refresh": "Live Auto-Refresh Active",
     "macro.low": "L",
     "macro.high": "H",

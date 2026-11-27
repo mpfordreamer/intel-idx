@@ -917,6 +917,7 @@ class ChatAgentService:
                     temperature=0.2,
                     max_tokens=1500,
                     timeout_seconds=90.0,
+                    router_domain="global",  # Phase 2 AUTO_HERMES Chat: "hermes_deep"
                 )
             else:
                 from app.services.llm_factory import LLMFactory

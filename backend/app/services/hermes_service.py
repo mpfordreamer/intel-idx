@@ -106,6 +106,8 @@ _US_MACRO_IN_MEMORY_TS: float = 0.0
 _US_MACRO_REDIS_KEY = "cache:us:macro_subagent_latest"
 _US_MACRO_TTL_SECONDS = 900
 
+_MACRO_NARRATIVE_VERSION = 2
+
 _COMMODITY_PROXIES_IN_MEMORY_CACHE: Optional[Dict[str, Any]] = None
 _COMMODITY_PROXIES_IN_MEMORY_TS: float = 0.0
 _COMMODITY_PROXIES_REDIS_KEY = "cache:commodity:proxies_latest"
@@ -122,9 +124,10 @@ class HermesService:
         self.api_key = (
             getattr(settings, "HERMES_API_KEY", None)
             or getattr(settings, "HERMES_API_SERVER_KEY", None)
-            or "hermes-secret-api-key-2026"
+            or getattr(settings, "BIFROST_API_KEY", None)
+            or "bifrost-active"
         )
-        self.model = getattr(settings, "HERMES_MODEL", None) or "hermes"
+        self.model = getattr(settings, "HERMES_MODEL", None) or getattr(settings, "LLM_MODEL_NAME", "gemini/gemini-3.5-flash")
         self.chat_endpoints, self.gateway_urls = resolve_hermes_endpoints(settings)
         self._revalidation_lock = asyncio.Lock()
         self._is_revalidating = False
@@ -309,13 +312,13 @@ DATA PROFIL RESMI & KONTEKS SISTEM:
             {"role": "user", "content": user_prompt},
         ]
 
-        domain = "ihsg" if market.lower() == "idx" else "global"
+        domain = "hermes_deep" if market.lower() == "idx" else "global"  # Phase 2 US Forensics: "hermes_deep"
         active_router, router_cfg = resolve_ai_router(domain=domain, override_mode=router_mode)
         raw_report = await self.invoke_agent(
             messages,
             temperature=0.15,
-            max_tokens=500,
-            timeout_seconds=12.0,
+            max_tokens=1500,
+            timeout_seconds=45.0,
             router_domain=domain,
             router_mode=router_mode,
         )
@@ -328,9 +331,9 @@ DATA PROFIL RESMI & KONTEKS SISTEM:
             market=market.lower(),
             forensic_report=report,
             latency_seconds=duration,
-            engine="hermes-agent" if active_router == "default" else f"ai-router-{active_router}",
+            engine="hermes-agent" if active_router in ("default", "hermes") else f"ai-router-{active_router}",
             router_used=active_router,
-            model=(router_cfg["model"] if router_cfg else settings.GEMINI_MODEL or self.model),
+            model=(router_cfg["model"] if router_cfg else getattr(settings, "GEMINI_MODEL", None) or self.model),
         )
 
     # 2. XAU (GOLD) MACRO FORENSICS & CROSS-ASSET SYNTHESIS
@@ -430,13 +433,13 @@ Struktur Analisis (Teks Rapi Tanpa Tabel):
             {"role": "user", "content": user_prompt},
         ]
 
-        active_router, router_cfg = resolve_ai_router(domain="xau", override_mode=router_mode)
+        active_router, router_cfg = resolve_ai_router(domain="hermes_deep", override_mode=router_mode)
         raw_report = await self.invoke_agent(
             messages,
             temperature=0.2,
             max_tokens=1600,
-            timeout_seconds=15.0,
-            router_domain="xau",
+            timeout_seconds=45.0,
+            router_domain="hermes_deep",
             router_mode=router_mode,
         )
         report = self._clean_institutional_markdown(raw_report)
@@ -453,9 +456,9 @@ Struktur Analisis (Teks Rapi Tanpa Tabel):
                 "Central Bank Physical Reserve Demand & Invalidation Triggers",
             ],
             latency_seconds=duration,
-            engine="hermes-agent" if active_router == "default" else f"ai-router-{active_router}",
+            engine="hermes-agent" if active_router in ("default", "hermes") else f"ai-router-{active_router}",
             router_used=active_router,
-            model=(router_cfg["model"] if router_cfg else settings.GEMINI_MODEL or self.model),
+            model=(router_cfg["model"] if router_cfg else getattr(settings, "GEMINI_MODEL", None) or self.model),
         )
 
     # 3. BTC (BITCOIN) MACRO FORENSICS & CROSS-ASSET SYNTHESIS
@@ -529,7 +532,13 @@ Konteks Tambahan: {context or 'Permintaan institusional ETF spot terus menyerap 
             {"role": "user", "content": user_prompt},
         ]
 
-        raw_report = await self.invoke_agent(messages, temperature=0.2, max_tokens=1600, timeout_seconds=15.0)
+        raw_report = await self.invoke_agent(
+            messages,
+            temperature=0.2,
+            max_tokens=1600,
+            timeout_seconds=15.0,
+            router_domain="global",  # Phase 2 BTC Forensics: "hermes_deep"
+        )
         report = self._clean_institutional_markdown(raw_report)
         duration = round(time.perf_counter() - start_time, 2)
 
@@ -597,7 +606,12 @@ Sistematika Laporan Audit:
             {"role": "user", "content": user_prompt},
         ]
 
-        raw_report = await self.invoke_agent(messages, temperature=0.1, timeout_seconds=60.0)
+        raw_report = await self.invoke_agent(
+            messages,
+            temperature=0.1,
+            timeout_seconds=60.0,
+            router_domain="global",  # Phase 2 System Audit: "hermes_deep"
+        )
         report = self._clean_institutional_markdown(raw_report)
         duration = round(time.perf_counter() - start_time, 2)
 
@@ -673,6 +687,160 @@ Sistematika Laporan Audit:
         if not isinstance(parsed, list):
             raise ValueError("LLM output JSON root is not a list")
         return [item for item in parsed if isinstance(item, dict)]
+
+    @staticmethod
+    def _extract_json_object(raw_text: str) -> Dict[str, Any]:
+        """Extracts a single JSON object from LLM output, stripping <think> tags and fences."""
+        cleaned = re.sub(r"<think>.*?</think>", "", raw_text, flags=re.DOTALL | re.IGNORECASE).strip()
+        if "```" in cleaned:
+            fence_matches = re.findall(r"```(?:json)?\s*([\s\S]*?)```", cleaned, flags=re.IGNORECASE)
+            if fence_matches:
+                cleaned = fence_matches[-1].strip()
+        start_idx = cleaned.find("{")
+        end_idx = cleaned.rfind("}")
+        if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
+            cleaned = cleaned[start_idx:end_idx + 1]
+        parsed = json.loads(cleaned)
+        if not isinstance(parsed, dict):
+            raise ValueError("LLM output JSON root is not an object")
+        return parsed
+
+    @staticmethod
+    def _sanitize_plain_conclusion_text(text: str) -> str:
+        """Normalize whitespace and strip markdown formatting for plain UI prose."""
+        cleaned = clean_institutional_markdown(HermesService._sanitize_no_buffett(text))
+        cleaned = re.sub(r"^\s*[\"'“”]+|[\"'“”]+\s*$", "", cleaned).strip()
+        return re.sub(r"\s+", " ", cleaned)
+
+    @staticmethod
+    def _build_plain_macro_fallback(market: str, snapshot: Dict[str, Any]) -> Dict[str, str]:
+        """Minimal plain-language fallback used only when the LLM gateway fails or times out."""
+        stance = str(snapshot.get("stance", "SIDEWAYS")).upper()
+        if market == "idx":
+            gdp = float(snapshot.get("gdp_last", 0.0))
+            rate = float(snapshot.get("rate_last", 0.0))
+            usd_idr = snapshot.get("usd_idr_display", "Rp 16.000")
+            if stance == "BULLISH":
+                return {
+                    "id": (
+                        f"Suasana ekonomi Indonesia sedang mendukung untuk mulai berinvestasi. Pertumbuhan ekonomi di {gdp:.1f}% "
+                        f"dengan suku bunga {rate:.2f}% dan kurs sekitar {usd_idr} memberi ruang sehat bagi perusahaan mencetak laba. "
+                        "Anda bisa mulai mencicil saham perusahaan berfundamental kuat yang rutin membagi keuntungan tanpa perlu masuk sekaligus."
+                    ),
+                    "en": (
+                        f"Indonesia's economic backdrop is supportive for steady investing. With growth at {gdp:.1f}%, "
+                        f"interest rates at {rate:.2f}%, and the Rupiah near {usd_idr}, local businesses have solid room to grow. "
+                        "Consider gradually accumulating financially healthy companies rather than rushing in all at once."
+                    ),
+                    "source": "fallback",
+                }
+            if stance == "SIDEWAYS":
+                return {
+                    "id": (
+                        f"Pasar saham Indonesia cenderung bergerak datar sambil menunggu kepastian arah baru. Ekonomi tumbuh di {gdp:.1f}%, "
+                        f"tetapi suku bunga {rate:.2f}% dan kurs {usd_idr} membuat pemodal besar masih berhati-hati. "
+                        "Sebaiknya belanja saham secara bertahap pada perusahaan yang bisnisnya stabil sambil tetap menjaga uang cadangan."
+                    ),
+                    "en": (
+                        f"Indonesia's stock market is moving sideways while investors wait for clearer direction. Economic growth stands at {gdp:.1f}%, "
+                        f"yet rates at {rate:.2f}% and the Rupiah near {usd_idr} keep big investors cautious. "
+                        "Stick to gradual buying in steady businesses while keeping healthy cash reserves."
+                    ),
+                    "source": "fallback",
+                }
+            return {
+                "id": (
+                    f"Saat ini pasar saham Indonesia sedang cenderung berhati-hati. Walaupun ekonomi tetap tumbuh {gdp:.1f}%, "
+                    f"suku bunga di {rate:.2f}% dan kurs Rupiah di kisaran {usd_idr} membuat biaya perusahaan lebih ketat sehingga pemodal besar menahan belanja dulu. "
+                    "Untuk sementara, lebih aman menjaga dana cadangan dan menghindari mengejar harga yang naik sesaat sampai kurs lebih tenang."
+                ),
+                "en": (
+                    f"Indonesia's stock market is in a cautious mood right now. Although growth holds at {gdp:.1f}%, "
+                    f"interest rates at {rate:.2f}% and the Rupiah around {usd_idr} tighten financing and import costs, keeping large investors selective. "
+                    "For now, focus on protecting your capital and avoid chasing short rebounds until the currency settles."
+                ),
+                "source": "fallback",
+            }
+
+        gdp = float(snapshot.get("gdp_last", 0.0))
+        inf = float(snapshot.get("inf_last", 0.0))
+        us10y = float(snapshot.get("us10y", 0.0))
+        if stance == "BULLISH":
+            return {
+                "id": (
+                    f"Ekonomi Amerika bergerak cukup sehat dengan pertumbuhan {gdp:.1f}% dan inflasi di kisaran {inf:.1f}%. "
+                    f"Selama imbal hasil obligasi AS stabil di sekitar {us10y:.2f}%, pasar saham punya pijakan kuat untuk tumbuh. "
+                    "Anda bisa berinvestasi bertahap pada perusahaan besar yang arus kasnya terbukti sehat."
+                ),
+                "en": (
+                    f"The US economy is on healthy footing with {gdp:.1f}% growth and inflation around {inf:.1f}%. "
+                    f"As long as US bond yields stay calm near {us10y:.2f}%, stocks have solid support to climb. "
+                    "Focus on steadily building positions in cash-generative companies."
+                ),
+                "source": "fallback",
+            }
+        if stance == "SIDEWAYS":
+            return {
+                "id": (
+                    f"Ekonomi Amerika masih bertahan di {gdp:.1f}%, namun inflasi sekitar {inf:.1f}% dan imbal hasil obligasi {us10y:.2f}% "
+                    "membuat pasar saham bergerak naik-turun mencari keseimbangan baru. "
+                    "Sebaiknya pilih perusahaan yang keuntungannya nyata dan tahan terhadap biaya pinjaman tinggi."
+                ),
+                "en": (
+                    f"The US economy stays resilient at {gdp:.1f}% growth, but inflation near {inf:.1f}% and {us10y:.2f}% bond yields "
+                    "are keeping stocks range-bound as investors reassess borrowing costs. "
+                    "Stick with profitable businesses backed by real cash flow rather than chasing short-term swings."
+                ),
+                "source": "fallback",
+            }
+        return {
+            "id": (
+                f"Pasar saham Amerika sedang lebih waspada karena inflasi {inf:.1f}% dan imbal hasil obligasi tinggi di {us10y:.2f}% menekan harga saham, "
+                f"meskipun ekonomi masih tumbuh {gdp:.1f}%. Lebih bijak menahan agresi belanja dan mengutamakan perlindungan modal sampai tekanan suku bunga mereda."
+            ),
+            "en": (
+                f"Wall Street is turning cautious as {inf:.1f}% inflation and {us10y:.2f}% Treasury yields pressure stock valuations despite {gdp:.1f}% growth. "
+                "Staying defensive and prioritizing capital preservation is wiser until rate pressure eases."
+            ),
+            "source": "fallback",
+        }
+
+    async def _generate_ai_plain_conclusion(self, market: str, snapshot: Dict[str, Any]) -> Dict[str, str]:
+        """Ask the LLM to explain live macro data in plain everyday Indonesian and English."""
+        system_prompt = (
+            "Kamu adalah mentor investasi yang menjelaskan kondisi pasar modal kepada orang biasa (pemula). "
+            "Aturan wajib:\n"
+            "1. Tulis tepat 2 sampai 3 kalimat singkat dalam bahasa sehari-hari yang hangat, mengalir, dan langsung ke inti (bukan laporan kaku).\n"
+            "2. Sertakan HANYA 2 sampai 3 angka kunci yang paling membantu pemahaman (seperlunya saja, misal suku bunga, kurs Rupiah, pertumbuhan ekonomi, atau inflasi). "
+            "DILARANG menumpuk semua indikator, kode '1Q'/'1Y', istilah 'PMI', 'ekuitas', 'kelipatan valuasi', atau label skor mesin.\n"
+            "3. Jelaskan apa artinya kondisi data saat ini bagi investor ritel biasa serta saran praktis yang aman.\n"
+            "4. DILARANG KERAS menyebut angka persentase alokasi portofolio (misal '5% portofolio' atau '10% dana'). Gunakan arahan kualitatif saja.\n"
+            "5. Output HARUS berupa JSON valid dengan kunci persis: {\"id\": \"...\", \"en\": \"...\"} tanpa teks di luar JSON."
+        )
+        user_prompt = (
+            f"Pasar: {'Indonesia (IHSG)' if market == 'idx' else 'Amerika Serikat (S&P 500)'}\n"
+            f"Data real-time terbaru (gunakan sebagai dasar fakta dinamis):\n{json.dumps(snapshot, ensure_ascii=False)}"
+        )
+        try:
+            raw = await self.invoke_agent(
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                temperature=0.35,
+                max_tokens=900,
+                timeout_seconds=25.0,
+                router_domain="idx" if market == "idx" else "global",
+            )
+            parsed = self._extract_json_object(raw)
+            id_text = self._sanitize_plain_conclusion_text(str(parsed.get("id") or ""))
+            en_text = self._sanitize_plain_conclusion_text(str(parsed.get("en") or ""))
+            if len(id_text) >= 40 and len(en_text) >= 40:
+                return {"id": id_text, "en": en_text, "source": "ai"}
+        except Exception as e:
+            logger.warning(f"[_generate_ai_plain_conclusion:{market}] LLM generation skipped, using fallback: {e}")
+
+        return self._build_plain_macro_fallback(market, snapshot)
 
     @staticmethod
     def _map_conglomerate_lookup(
@@ -2147,7 +2315,7 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
         try:
             raw_output = await asyncio.wait_for(
                 self.invoke_agent(
-                    messages, temperature=0.2, max_tokens=4500, timeout_seconds=8.0
+                    messages, temperature=0.2, max_tokens=4500, timeout_seconds=45.0
                 ),
                 timeout=48.0,
             )
@@ -3078,7 +3246,11 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
         global _IDX_MACRO_IN_MEMORY_CACHE, _IDX_MACRO_IN_MEMORY_TS
 
         if not force_refresh:
-            if _IDX_MACRO_IN_MEMORY_CACHE is not None and (now - _IDX_MACRO_IN_MEMORY_TS) < _IDX_MACRO_TTL_SECONDS:
+            if (
+                _IDX_MACRO_IN_MEMORY_CACHE is not None
+                and _IDX_MACRO_IN_MEMORY_CACHE.get("narrative_version") == _MACRO_NARRATIVE_VERSION
+                and (now - _IDX_MACRO_IN_MEMORY_TS) < _IDX_MACRO_TTL_SECONDS
+            ):
                 return _IDX_MACRO_IN_MEMORY_CACHE
 
             try:
@@ -3088,7 +3260,11 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
                     raw_redis = await r.get(_IDX_MACRO_REDIS_KEY)
                     if raw_redis:
                         data = json.loads(raw_redis)
-                        if isinstance(data, dict) and data.get("composite_macro_score") is not None:
+                        if (
+                            isinstance(data, dict)
+                            and data.get("composite_macro_score") is not None
+                            and data.get("narrative_version") == _MACRO_NARRATIVE_VERSION
+                        ):
                             _IDX_MACRO_IN_MEMORY_CACHE = data
                             _IDX_MACRO_IN_MEMORY_TS = now
                             return data
@@ -3098,7 +3274,11 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
             if _IDX_MACRO_DISK_CACHE_PATH.exists() and _IDX_MACRO_DISK_CACHE_PATH.is_file():
                 try:
                     disk_data = await read_json_async(_IDX_MACRO_DISK_CACHE_PATH)
-                    if isinstance(disk_data, dict) and disk_data.get("composite_macro_score") is not None:
+                    if (
+                        isinstance(disk_data, dict)
+                        and disk_data.get("composite_macro_score") is not None
+                        and disk_data.get("narrative_version") == _MACRO_NARRATIVE_VERSION
+                    ):
                         _IDX_MACRO_IN_MEMORY_CACHE = disk_data
                         _IDX_MACRO_IN_MEMORY_TS = now
                         return disk_data
@@ -3342,54 +3522,45 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
             wow_note_en = f" Compared to last week's archived baseline, the score shifted {wow_diff:+.1f} pts."
 
         idx_curr_str = f"{idx_curr:,.0f}".replace(",", ".")
-        idx_60d_str = f"{idx_60d:,.0f}".replace(",", ".")
         usd_idr_str = f"Rp {int(usd_idr):,}".replace(",", ".")
 
-        y1_part_id = f" · 1Y {idx_pct_1y:+.1f}%" if idx_pct_1y is not None else ""
-        y1_part_en = f" · 1Y {idx_pct_1y:+.1f}%" if idx_pct_1y is not None else ""
-        idx_summary_id = f"IHSG di {idx_curr_str} vs {idx_60d_str} (1Q {idx_pct_60d:+.1f}%{y1_part_id})"
-        idx_summary_en = f"IHSG at {idx_curr:,.0f} vs {idx_60d:,.0f} (1Q {idx_pct_60d:+.1f}%{y1_part_en})"
+        idx_snapshot = {
+            "stance": stance,
+            "composite_score": composite_score,
+            "market_phase": health_label,
+            "ihsg_now": idx_curr_str,
+            "ihsg_change_3m_pct": round(float(idx_pct_60d), 1),
+            "gdp_last": round(gdp_last, 2),
+            "gdp_prev": round(gdp_prev, 2),
+            "inf_last": round(inf_last, 2),
+            "rate_last": round(rate_last, 2),
+            "rate_prev": round(rate_prev, 2),
+            "usd_idr": int(usd_idr),
+            "usd_idr_display": usd_idr_str,
+            "fx_change_3m_pct": round(float(fx_pct_60d), 1),
+            "budget_deficit_pct": round(budget_last, 2),
+            "retail_sales_mom_pct": round(ret_last, 1),
+        }
+        if weekly_prev and weekly_prev.get("composite_macro_score") is not None:
+            idx_snapshot["weekly_score_diff"] = round(
+                composite_score - float(weekly_prev["composite_macro_score"]), 1
+            )
 
-        y1_clause_id = (
-            f" dan tren 1 tahun sebesar {idx_pct_1y:+.1f}% (dari {f'{idx_1y:,.0f}'.replace(',', '.')})"
-            if idx_pct_1y is not None and idx_1y
-            else ""
-        )
-        y1_clause_en = (
-            f" and a 1-year trend of {idx_pct_1y:+.1f}% (from {idx_1y:,.0f})"
-            if idx_pct_1y is not None and idx_1y
-            else ""
-        )
-
-        summary_id = (
-            f"Berdasarkan perbandingan objektif terhadap data historis, indeks IHSG berada pada fase {health_label.lower()} "
-            f"dengan IHSG di {idx_curr_str} dibanding {idx_60d_str} 1 kuartal lalu ({idx_pct_60d:+.1f}%), perubahan 1 bulan {idx_pct_20d:+.1f}%{y1_clause_id}. "
-            f"Meskipun pertumbuhan PDB melaju ke {gdp_last:.2f}% dari {gdp_prev:.2f}% dan PMI manufaktur di {pmi_last:.1f}, "
-            f"tekanan makro dominan datang dari kenaikan BI-Rate ke {rate_last:.2f}% dari {rate_prev:.2f}%, "
-            f"pelemahan Rupiah ke {usd_idr_str} sebesar {fx_pct_60d:+.1f}% dalam 3 bulan, pelebaran defisit APBN ke {budget_last:.2f}% PDB, "
-            f"serta kontraksi ritel {ret_last:+.1f}%. Disarankan mempertahankan strategi proteksi modal, menghindari mengejar reli sesaat, dan menunggu stabilisasi kurs sebelum akumulasi agresif.{wow_note_id}"
-        )
-
-        summary_en = (
-            f"Based on objective comparison against historical baselines, IHSG is currently in a {health_label_en.lower()} phase "
-            f"with IHSG at {idx_curr:,.0f} vs {idx_60d:,.0f} one quarter ago ({idx_pct_60d:+.1f}%), 1M change of {idx_pct_20d:+.1f}%{y1_clause_en}. "
-            f"While annual GDP growth accelerated to {gdp_last:.2f}% from {gdp_prev:.2f}% and manufacturing PMI holds at {pmi_last:.1f}, "
-            f"dominant macro headwinds stem from Bank Indonesia hiking rates to {rate_last:.2f}% from {rate_prev:.2f}%, "
-            f"Rupiah depreciation to Rp {int(usd_idr):,} by {fx_pct_60d:+.1f}% over 3 months, fiscal deficit widening to {budget_last:.2f}% of GDP, "
-            f"and retail sales contracting {ret_last:+.1f}%. Prioritizing capital preservation and waiting for FX stabilization before aggressive accumulation is advised.{wow_note_en}"
-        )
+        conclusion_res = await self._generate_ai_plain_conclusion("idx", idx_snapshot)
 
         payload = {
+            "narrative_version": _MACRO_NARRATIVE_VERSION,
+            "conclusion_source": conclusion_res["source"],
             "composite_macro_score": composite_score,
             "macro_health_label": health_label,
             "macro_health_label_en": health_label_en,
             "stance_badge": stance,
             "ihsg_direction": direction,
             "ihsg_direction_en": direction_en,
-            "market_index_summary": idx_summary_id,
-            "market_index_summary_en": idx_summary_en,
-            "summary_conclusion": summary_id,
-            "summary_conclusion_en": summary_en,
+            "market_index_summary": "",
+            "market_index_summary_en": "",
+            "summary_conclusion": conclusion_res["id"],
+            "summary_conclusion_en": conclusion_res["en"],
             "evaluated_variables": evaluated_variables,
             "leading_sectors": ["Komoditas Ekspor CPO & Batubara", "Energi & Utilitas Defensif"],
             "leading_sectors_en": ["Export Commodities CPO & Coal", "Defensive Energy & Utilities"],
@@ -3674,7 +3845,11 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
         global _US_MACRO_IN_MEMORY_CACHE, _US_MACRO_IN_MEMORY_TS
 
         if not force_refresh:
-            if _US_MACRO_IN_MEMORY_CACHE is not None and (now - _US_MACRO_IN_MEMORY_TS) < _US_MACRO_TTL_SECONDS:
+            if (
+                _US_MACRO_IN_MEMORY_CACHE is not None
+                and _US_MACRO_IN_MEMORY_CACHE.get("narrative_version") == _MACRO_NARRATIVE_VERSION
+                and (now - _US_MACRO_IN_MEMORY_TS) < _US_MACRO_TTL_SECONDS
+            ):
                 return _US_MACRO_IN_MEMORY_CACHE
 
             try:
@@ -3684,7 +3859,11 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
                     raw_redis = await r.get(_US_MACRO_REDIS_KEY)
                     if raw_redis:
                         data = json.loads(raw_redis)
-                        if isinstance(data, dict) and data.get("composite_macro_score") is not None:
+                        if (
+                            isinstance(data, dict)
+                            and data.get("composite_macro_score") is not None
+                            and data.get("narrative_version") == _MACRO_NARRATIVE_VERSION
+                        ):
                             _US_MACRO_IN_MEMORY_CACHE = data
                             _US_MACRO_IN_MEMORY_TS = now
                             return data
@@ -3694,7 +3873,11 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
             if _US_MACRO_DISK_CACHE_PATH.exists() and _US_MACRO_DISK_CACHE_PATH.is_file():
                 try:
                     disk_data = await read_json_async(_US_MACRO_DISK_CACHE_PATH)
-                    if isinstance(disk_data, dict) and disk_data.get("composite_macro_score") is not None:
+                    if (
+                        isinstance(disk_data, dict)
+                        and disk_data.get("composite_macro_score") is not None
+                        and disk_data.get("narrative_version") == _MACRO_NARRATIVE_VERSION
+                    ):
                         _US_MACRO_IN_MEMORY_CACHE = disk_data
                         _US_MACRO_IN_MEMORY_TS = now
                         return disk_data
@@ -3896,19 +4079,24 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
         spx_summary_id = f"S&P 500 di {spx_curr:,.0f} vs {spx_60d:,.0f} tiga bulan lalu · {spx_pct_60d:+.1f}%"
         spx_summary_en = f"S&P 500 at {spx_curr:,.0f} vs {spx_60d:,.0f} 3M ago · {spx_pct_60d:+.1f}%"
 
-        summary_id = (
-            f"Secara objektif terhadap data historis, ekonomi riil Amerika Serikat mencatat pertumbuhan PDB kuat ke {gdp_last:.1f}% dari {gdp_prev:.1f}% dan penciptaan lapangan kerja NFP +{int(nfp_last)}K. "
-            f"Namun pasar ekuitas S&P 500 saat ini terkonsolidasi dengan posisi di {spx_curr:,.0f} dibanding {spx_60d:,.0f} tiga bulan lalu serta pergerakan sebulan {spx_pct_20d:+.1f}% akibat akselerasi inflasi ke {inf_last:.1f}% dari {inf_prev:.1f}% "
-            f"dan tingginya imbal hasil obligasi US 10Y di {us10y:.2f}% yang menekan kelipatan valuasi saham teknologi. "
-            f"Prioritaskan akumulasi selektif pada emiten berarus kas bebas kuat dan eksposur pertumbuhan AI teruji."
-        )
-
-        summary_en = (
-            f"Objectively compared against historical baselines, the US real economy posted strong GDP growth of {gdp_last:.1f}% vs {gdp_prev:.1f}% and NFP job additions of +{int(nfp_last)}K. "
-            f"However, Wall Street equities are consolidating with S&P 500 at {spx_curr:,.0f} vs {spx_60d:,.0f} three months ago and 1M change of {spx_pct_20d:+.1f}% as inflation ticked up to {inf_last:.1f}% from {inf_prev:.1f}% "
-            f"and elevated US 10Y Treasury yields at {us10y:.2f}% weigh on high-multiple valuations. "
-            f"Focus selectively on quality compounders with strong free cash flow and proven earnings durability."
-        )
+        us_snapshot = {
+            "stance": stance,
+            "composite_score": composite_score,
+            "market_phase": health_label,
+            "sp500_now": round(float(spx_curr), 0),
+            "sp500_change_3m_pct": round(float(spx_pct_60d), 1),
+            "gdp_last": round(gdp_last, 1),
+            "gdp_prev": round(gdp_prev, 1),
+            "inf_last": round(inf_last, 1),
+            "inf_prev": round(inf_prev, 1),
+            "fed_rate_last": round(rate_last, 2),
+            "us10y": round(float(us10y), 2),
+            "nfp_k": int(nfp_last),
+            "unemployment_pct": round(unemp_last, 1),
+        }
+        us_conclusion_res = await self._generate_ai_plain_conclusion("us", us_snapshot)
+        summary_id = us_conclusion_res["id"]
+        summary_en = us_conclusion_res["en"]
 
         sector_proxies = [
             {
@@ -4013,6 +4201,8 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
         ]
 
         payload = {
+            "narrative_version": _MACRO_NARRATIVE_VERSION,
+            "conclusion_source": us_conclusion_res["source"],
             "composite_macro_score": composite_score,
             "macro_health_label": health_label,
             "macro_health_label_en": health_label_en,

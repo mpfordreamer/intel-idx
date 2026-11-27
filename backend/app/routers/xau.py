@@ -425,7 +425,11 @@ async def conduct_gold_council_debate(
     - Zero-crash fallback ke calibrated simulation jika container Hermes sedang sibuk.
     """
     try:
-        return await council_service.conduct_debate(request=request, router_mode=router_mode)
+        return await council_service.conduct_debate(
+            request=request,
+            router_mode=router_mode,
+            router_domain="hermes_deep",
+        )
     except Exception as e:
         logger.error(f"Error conducting gold council debate: {e}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
@@ -466,7 +470,11 @@ async def arbitrate_gold_cascade(
     dirilis bersamaan menggunakan hierarki makro emas Grand Master Vance via Hermes Agent Gateway (:8642).
     """
     try:
-        return await council_service.arbitrate_cascade(request=request, router_mode=router_mode)
+        return await council_service.arbitrate_cascade(
+            request=request,
+            router_mode=router_mode,
+            router_domain="hermes_deep",
+        )
     except Exception as e:
         logger.error(f"Error arbitrating gold cascade debate: {e}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))

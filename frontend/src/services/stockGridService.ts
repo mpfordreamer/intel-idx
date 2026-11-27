@@ -256,30 +256,30 @@ export const stockGridService = {
             ? 7200000
             : 21600000;
 
-        // Discard any corrupt cache (e.g. stale EIDO data < 500 or legacy seed anomaly <= 5200)
+        // Discard out-of-bounds cache entries outside 2026 index ranges
         const isCorruptIhsg =
           sym === "IHSG" &&
           Array.isArray(cached?.points) &&
           cached.points.length > 0 &&
-          (cached.points[cached.points.length - 1] <= 5200 || cached.points[cached.points.length - 1] > 9500);
+          (cached.points[cached.points.length - 1] <= 2500 || cached.points[cached.points.length - 1] > 15000);
 
         const isCorruptSpx =
           sym === "SPX" &&
           Array.isArray(cached?.points) &&
           cached.points.length > 0 &&
-          (cached.points[cached.points.length - 1] >= 7000 || cached.points[cached.points.length - 1] < 4000);
+          (cached.points[cached.points.length - 1] >= 12000 || cached.points[cached.points.length - 1] < 2500);
 
-        // Invalidate flat/stuck cached lines
+        // Reject flat baseline caches so live multi-bar recovery takes effect immediately
         const isStuckPoints =
           Array.isArray(cached?.points) &&
-          cached.points.length >= 5 &&
+          cached.points.length >= 2 &&
           Math.min(...cached.points) === Math.max(...cached.points);
 
-        const isOldFallback =
-          cached?.source === "postgresql_ssot_fallback" &&
-          Date.now() - (cached.cached_at || 0) > 30000;
+        const isBaselineFallback =
+          cached?.source === "postgresql_ssot_fallback" ||
+          cached?.source === "postgresql_ssot_baseline";
 
-        // Invalidate legacy cached series missing candlestick OHLCV data
+        // Reject legacy cached series without OHLCV candles
         const hasValidCandles =
           Array.isArray(cached?.candles) && cached.candles.length > 0;
 
@@ -288,7 +288,7 @@ export const stockGridService = {
           !isCorruptIhsg &&
           !isCorruptSpx &&
           !isStuckPoints &&
-          !isOldFallback &&
+          !isBaselineFallback &&
           hasValidCandles &&
           Date.now() - cached.cached_at < ttlMs &&
           cached.points?.length > 0
@@ -298,24 +298,28 @@ export const stockGridService = {
 
         const fetchSym = (sym === 'USD/IDR' || sym === 'USDIDR') ? 'USDIDR' : encodeURIComponent(sym);
         const fresh = await apiFetch<any>(`/api/v1/macro/charts/${fetchSym}?timeframe=${tf}`);
-        if (fresh?.points?.length > 0) {
+        const freshPoints: number[] = Array.isArray(fresh?.points) ? fresh.points : [];
+        const isFreshFlat = freshPoints.length >= 2 && Math.min(...freshPoints) === Math.max(...freshPoints);
+        if (freshPoints.length > 0 && !isFreshFlat && fresh?.source !== "postgresql_ssot_baseline") {
           saveAssetTimeframeChart(asset, tf, fresh);
-          return fresh;
         }
+        return fresh;
       } catch (err) {
         console.warn(`Timeframe chart fetch error for ${sym} (${tf}):`, err);
       }
     }
 
     const fresh = await apiFetch<any>(`/api/v1/macro/charts/${sym}?timeframe=${tf}`);
-    if (asset && fresh?.points?.length > 0) {
+    const freshPoints: number[] = Array.isArray(fresh?.points) ? fresh.points : [];
+    const isFreshFlat = freshPoints.length >= 2 && Math.min(...freshPoints) === Math.max(...freshPoints);
+    if (asset && freshPoints.length > 0 && !isFreshFlat && fresh?.source !== "postgresql_ssot_baseline") {
       saveAssetTimeframeChart(asset, tf, fresh);
     }
     return fresh;
   },
 
   /**
-   * Retrieves real-time quotes, momentum stances, and SVG chart curves for 11 benchmark commodities
+   * Retrieves real-time quotes, momentum stances, and SVG chart curves for benchmark commodities
    */
   async getCommoditiesCharts(timeframe: string = "1D"): Promise<CommoditiesChartsResponse> {
     const tf = timeframe.toUpperCase();

@@ -5,6 +5,8 @@ and broadcasts live sub-second/1-second market ticks to all active WebSocket cli
 """
 
 import asyncio
+from collections import deque
+from datetime import datetime, timezone
 import json
 import time
 from typing import Any, Dict, List, Set
@@ -168,6 +170,12 @@ async def hydrate_live_prices_from_db():
                         "low_24h": q.low_24h,
                         "volume_24h": getattr(q, "market_cap", "N/A"),
                     }
+                    # Hydrate rolling intraday buffer from persisted sparkline_points
+                    db_sparks = getattr(q, "sparkline_points", None) or []
+                    base_ts = int(time.time()) - max(0, len(db_sparks) - 1) * 60
+                    for idx_s, s_val in enumerate(db_sparks):
+                        if s_val and float(s_val) > 0:
+                            record_intraday_tick(ticker, float(s_val), ts=base_ts + idx_s * 60)
                     logger.info(f"Hydrated {ticker} from PostgreSQL SSOT: price={q.price} ({q.change_pct}%)")
                 else:
                     if ticker in ("BTC", "XAU"):
@@ -254,10 +262,14 @@ async def fetch_live_binance_ticker_24h(symbol: str = "BTCUSDT") -> Dict[str, An
 STOOQ_SYMBOL_MAP = {
     # Equity Indices
     "^JKSE": "^jkse",
+    "IHSG": "^jkse",
     "^GSPC": "^spx",
+    "SPX": "^spx",
     "^IXIC": "^ndq",
+    "IXIC": "^ndq",
     # Commodities
     "GC=F": "xauusd",
+    "XAU": "xauusd",
     "SI=F": "xagusd",
     "CL=F": "cl.f",
     "BZ=F": "cb.f",
@@ -269,6 +281,8 @@ STOOQ_SYMBOL_MAP = {
     "FCPO.KL": "cpo",
     # Currencies & Macro Proxies
     "IDR=X": "usdidr",
+    "USDIDR": "usdidr",
+    "USD/IDR": "usdidr",
     "EURUSD=X": "eurusd",
     "GBPUSD=X": "gbpusd",
     "JPY=X": "usdjpy",
@@ -279,10 +293,128 @@ STOOQ_SYMBOL_MAP = {
     "AUDUSD=X": "audusd",
     "CHF=X": "usdchf",
     "DX-Y.NYB": "usd_i",
+    "DXY": "usd_i",
     "^TNX": "10usy.b",
+    "US10Y": "10usy.b",
     # Crypto
     "BTC-USD": "btcusd",
+    "BTC": "btcusd",
 }
+
+_STOOQ_INTERVAL_MAP = {
+    "1D": "d",
+    "1W": "d",
+    "1M": "d",
+    "YTD": "d",
+    "1Y": "w",
+    "3Y": "w",
+    "5Y": "m",
+}
+
+_STOOQ_BAR_LIMIT_MAP = {
+    "1D": 25,
+    "1W": 10,
+    "1M": 25,
+    "YTD": 260,
+    "1Y": 54,
+    "3Y": 156,
+    "5Y": 60,
+}
+
+# Rolling intraday tick store keyed by canonical ticker (IHSG, SPX, BTC, XAU)
+LIVE_INTRADAY_SERIES: Dict[str, deque] = {}
+
+
+def record_intraday_tick(ticker: str, price: float, ts: int | None = None) -> None:
+    """Appends an authentic live price tick into the rolling 90-point intraday buffer."""
+    if not price or price <= 0:
+        return
+    clean_t = ticker.strip().upper()
+    buf = LIVE_INTRADAY_SERIES.setdefault(clean_t, deque(maxlen=90))
+    now_ts = int(ts or time.time())
+    px = round(float(price), 2)
+    if buf and buf[-1]["close"] == px and (now_ts - buf[-1]["time"]) < 15:
+        return
+    prev_px = buf[-1]["close"] if buf else px
+    buf.append({
+        "time": now_ts,
+        "open": prev_px,
+        "high": max(prev_px, px),
+        "low": min(prev_px, px),
+        "close": px,
+        "volume": 0.0,
+    })
+
+
+def get_intraday_series(ticker: str) -> List[Dict[str, Any]]:
+    """Returns a copy of recorded intraday OHLC bars for the given ticker."""
+    buf = LIVE_INTRADAY_SERIES.get(ticker.strip().upper())
+    return list(buf) if buf else []
+
+
+async def fetch_stooq_historical_bars(symbol: str, timeframe: str = "1D") -> List[Dict[str, Any]]:
+    """
+    Fetches historical OHLCV bars from Stooq CSV API (datacenter-friendly, zero Cloudflare).
+    Returns ascending chronological candle dicts: {time, open, high, low, close, volume}.
+    """
+    sym_upper = symbol.strip().upper()
+    stooq_sym = STOOQ_SYMBOL_MAP.get(sym_upper) or STOOQ_SYMBOL_MAP.get(symbol.strip())
+    if not stooq_sym:
+        if len(sym_upper) <= 5 and sym_upper.isalpha():
+            stooq_sym = f"{sym_upper.lower()}.us"
+        else:
+            return []
+
+    tf = (timeframe or "1D").strip().upper()
+    interval = _STOOQ_INTERVAL_MAP.get(tf, "d")
+    limit = _STOOQ_BAR_LIMIT_MAP.get(tf, 30)
+    url = f"https://stooq.com/q/d/l/?s={stooq_sym}&i={interval}"
+
+    try:
+        import csv
+        import io
+        client = get_http_client()
+        resp = await client.get(url, headers={"User-Agent": BROWSER_HEADERS["User-Agent"]}, timeout=5.5)
+        if resp.status_code != 200 or not resp.text or "Date,Open" not in resp.text[:80]:
+            return []
+
+        bars: List[Dict[str, Any]] = []
+        current_year = datetime.now(timezone.utc).year
+        reader = csv.DictReader(io.StringIO(resp.text.strip()))
+        for row in reader:
+            d_str = (row.get("Date") or "").strip()
+            c_str = (row.get("Close") or "").strip()
+            if not d_str or not c_str or c_str == "N/D":
+                continue
+            try:
+                dt = datetime.strptime(d_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                if tf == "YTD" and dt.year < current_year:
+                    continue
+                c_val = round(float(c_str), 2)
+                if c_val <= 0:
+                    continue
+                o_val = round(float(row["Open"]), 2) if row.get("Open") not in (None, "", "N/D") else c_val
+                h_val = round(float(row["High"]), 2) if row.get("High") not in (None, "", "N/D") else max(o_val, c_val)
+                l_val = round(float(row["Low"]), 2) if row.get("Low") not in (None, "", "N/D") else min(o_val, c_val)
+                v_val = float(row["Volume"]) if row.get("Volume") not in (None, "", "N/D") else 0.0
+                bars.append({
+                    "time": int(dt.timestamp()),
+                    "open": o_val,
+                    "high": max(h_val, o_val, c_val),
+                    "low": min(l_val, o_val, c_val),
+                    "close": c_val,
+                    "volume": v_val,
+                })
+            except (ValueError, TypeError):
+                continue
+
+        if not bars:
+            return []
+        bars.sort(key=lambda b: b["time"])
+        return bars[-limit:]
+    except Exception as e:
+        logger.debug(f"Stooq historical fetch error for {symbol} ({stooq_sym}): {e}")
+        return []
 
 
 async def fetch_stooq_macro_quote(symbol: str) -> Dict[str, Any] | None:
@@ -334,26 +466,25 @@ async def fetch_stooq_macro_quote(symbol: str) -> Dict[str, Any] | None:
     return None
 
 
-async def fetch_live_yahoo_macro_quote(symbol: str) -> Dict[str, Any] | None:
+async def fetch_live_yahoo_macro_quote(symbol: str, bypass_quote_cache: bool = False) -> Dict[str, Any] | None:
     """
     Fetches live public quote for IHSG (^JKSE), SPX (^GSPC), and Gold (GC=F).
-    Protected by YahooCircuitBreaker and automatically falls back to Stooq API & DB SSOT
+    Protected by YahooCircuitBreaker and automatically falls back to TradingView/Stooq & DB SSOT
     when Yahoo returns HTTP 429 Too Many Requests on Datacenter VPS IPs.
     """
     cache_key = f"quote:{symbol}"
-    cached = await YahooRateLimiterAndCache.get_cached(cache_key)
-    if cached and isinstance(cached, dict) and cached.get("price"):
-        c_price = float(cached["price"])
-        # Sanity check cached quote: reject corrupt stale entries
-        is_corrupt_cache = False
-        if ("^JKSE" in symbol or "IHSG" in symbol) and (c_price <= 2500.0 or c_price > 15000.0):
-            is_corrupt_cache = True
-        elif ("^GSPC" in symbol or "SPX" in symbol) and (c_price >= 12000.0 or c_price < 2500.0):
-            is_corrupt_cache = True
+    if not bypass_quote_cache:
+        cached = await YahooRateLimiterAndCache.get_cached(cache_key)
+        if cached and isinstance(cached, dict) and cached.get("price"):
+            c_price = float(cached["price"])
+            is_corrupt_cache = False
+            if ("^JKSE" in symbol or "IHSG" in symbol) and (c_price <= 2500.0 or c_price > 15000.0):
+                is_corrupt_cache = True
+            elif ("^GSPC" in symbol or "SPX" in symbol) and (c_price >= 12000.0 or c_price < 2500.0):
+                is_corrupt_cache = True
 
-        if not is_corrupt_cache:
-            return cached
-        else:
+            if not is_corrupt_cache:
+                return cached
             logger.warning(f"Bypassing and invalidating corrupt cached price for {symbol}: {c_price}")
 
     # 1. Attempt Yahoo Finance ONLY if Circuit Breaker is AVAILABLE (with Session Crumb handshake)
@@ -624,13 +755,13 @@ async def start_1s_broadcaster_loop():
                 except Exception as b_err:
                     logger.debug(f"Binance tick poll error: {b_err}")
 
-            # Refresh macro quotes once every 60s (unified cadence)
-            if counter == 1 or counter % 60 == 0:
+            # Refresh macro quotes every 15s when clients are connected (TradingView/Yahoo/Stooq failover), else 60s
+            if counter == 1 or (has_clients and counter % 15 == 0) or counter % 60 == 0:
                 try:
                     macro_results = await asyncio.gather(
-                        fetch_live_yahoo_macro_quote("^JKSE"),
-                        fetch_live_yahoo_macro_quote("^GSPC"),
-                        fetch_live_yahoo_macro_quote("GC=F"),
+                        fetch_live_yahoo_macro_quote("^JKSE", bypass_quote_cache=has_clients),
+                        fetch_live_yahoo_macro_quote("^GSPC", bypass_quote_cache=has_clients),
+                        fetch_live_yahoo_macro_quote("GC=F", bypass_quote_cache=False),
                         return_exceptions=True,
                     )
 
@@ -639,12 +770,14 @@ async def start_1s_broadcaster_loop():
                         for k, v in ihsg_res.items():
                             if v is not None:
                                 LIVE_PRICES_STATE["IHSG"][k] = v
+                        record_intraday_tick("IHSG", float(ihsg_res["price"]))
 
                     spx_res = macro_results[1]
                     if isinstance(spx_res, dict) and spx_res.get("price"):
                         for k, v in spx_res.items():
                             if v is not None:
                                 LIVE_PRICES_STATE["SPX"][k] = v
+                        record_intraday_tick("SPX", float(spx_res["price"]))
 
                     xau_res = macro_results[2]
                     if isinstance(xau_res, dict):
@@ -693,6 +826,9 @@ async def start_1s_broadcaster_loop():
                                     existing.price = item["price"]
                                     existing.change_pct = item["change_pct"]
                                     existing.change_value = item.get("change_value")
+                                    series = get_intraday_series(ticker)
+                                    if len(series) >= 2:
+                                        existing.sparkline_points = [b["close"] for b in series[-40:]]
                 except Exception as dbe:
                     logger.debug(f"Periodic PG tick sync error: {dbe}")
 

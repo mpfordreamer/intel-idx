@@ -27,6 +27,18 @@ from app.utils.logger import get_logger
 logger = get_logger("services.llm_factory")
 settings = get_settings()
 
+_REASONING_MODEL_HINTS = ("gemini-3.5", "deepseek", "o1", "o3", "gpt-oss")
+_MIN_REASONING_MAX_TOKENS = 1000
+
+
+def effective_reasoning_max_tokens(max_tokens: Optional[int], model_name: Optional[str]) -> int:
+    """Ensure reasoning models retain token budget after internal thinking tokens."""
+    requested = int(max_tokens or 3000)
+    low_model = str(model_name or "").lower()
+    if requested < _MIN_REASONING_MAX_TOKENS and any(h in low_model for h in _REASONING_MODEL_HINTS):
+        return _MIN_REASONING_MAX_TOKENS
+    return requested
+
 
 class LLMFactory:
     """Centralized Factory managing resilient LLM execution with multi-tier failover."""
@@ -35,38 +47,66 @@ class LLMFactory:
 
     @classmethod
     def get_tier_configs(cls) -> List[Dict[str, Any]]:
-        """
-        Returns definition for each of the 3 tiers.
-        """
-        return [
-            {
-                "tier": 1,
-                "name": "Google AI Studio (Gemini)",
-                "model": settings.GEMINI_MODEL or "gemini-3.8-flash",
-                "base_url": settings.GEMINI_BASE_URL or "https://generativelanguage.googleapis.com/v1beta/openai/",
-                "api_key": settings.GEMINI_API_KEY,
-                "timeout": 60.0,
-                "max_tokens": 3000,
-            },
-            {
-                "tier": 2,
-                "name": "Groq Cloud (Fast Failover)",
-                "model": settings.GROQ_MODEL or "openai/gpt-oss-120b",
-                "base_url": settings.GROQ_BASE_URL or "https://api.groq.com/openai/v1",
-                "api_key": settings.GROQ_API_KEY,
-                "timeout": 60.0,
-                "max_tokens": 3000,
-            },
-            {
-                "tier": 3,
-                "name": "Local Docker Qwen (On-Premise)",
-                "model": settings.LOCAL_QWEN_MODEL or "qwen2.5:7b",
-                "base_url": settings.LOCAL_QWEN_URL or "http://11.20.2.201:11434/v1",
-                "api_key": settings.LOCAL_QWEN_API_KEY or "ollama",
-                "timeout": 60.0,
-                "max_tokens": 2048,
-            },
-        ]
+        """Return configured LLM provider tiers, prioritizing Bifrost Gateway when active."""
+        tiers: List[Dict[str, Any]] = []
+        bifrost_url = (getattr(settings, "BIFROST_BASE_URL", None) or getattr(settings, "OPENAI_BASE_URL", None) or "").strip().rstrip("/")
+        bifrost_key = (getattr(settings, "BIFROST_API_KEY", None) or getattr(settings, "OPENAI_API_KEY", None) or "").strip()
+        if bifrost_url and bifrost_key:
+            tiers.append(
+                {
+                    "tier": 1,
+                    "name": "Bifrost Gateway",
+                    "model": (getattr(settings, "LLM_MODEL_NAME", None) or "gemini/gemini-3.5-flash").strip(),
+                    "base_url": bifrost_url,
+                    "api_key": bifrost_key,
+                    "timeout": 60.0,
+                    "max_tokens": 3000,
+                }
+            )
+
+        gemini_key = getattr(settings, "GEMINI_API_KEY", None)
+        if gemini_key:
+            tiers.append(
+                {
+                    "tier": len(tiers) + 1,
+                    "name": "Google AI Studio (Gemini)",
+                    "model": getattr(settings, "GEMINI_MODEL", None) or "gemini-3.8-flash",
+                    "base_url": getattr(settings, "GEMINI_BASE_URL", None) or "https://generativelanguage.googleapis.com/v1beta/openai/",
+                    "api_key": gemini_key,
+                    "timeout": 60.0,
+                    "max_tokens": 3000,
+                }
+            )
+
+        groq_key = getattr(settings, "GROQ_API_KEY", None)
+        if groq_key:
+            tiers.append(
+                {
+                    "tier": len(tiers) + 1,
+                    "name": "Groq Cloud (Fast Failover)",
+                    "model": getattr(settings, "GROQ_MODEL", None) or "openai/gpt-oss-120b",
+                    "base_url": getattr(settings, "GROQ_BASE_URL", None) or "https://api.groq.com/openai/v1",
+                    "api_key": groq_key,
+                    "timeout": 60.0,
+                    "max_tokens": 3000,
+                }
+            )
+
+        local_qwen_url = getattr(settings, "LOCAL_QWEN_URL", None)
+        if local_qwen_url:
+            tiers.append(
+                {
+                    "tier": len(tiers) + 1,
+                    "name": "Local Docker Qwen (On-Premise)",
+                    "model": getattr(settings, "LOCAL_QWEN_MODEL", None) or "qwen2.5:7b",
+                    "base_url": local_qwen_url,
+                    "api_key": getattr(settings, "LOCAL_QWEN_API_KEY", None) or "ollama",
+                    "timeout": 60.0,
+                    "max_tokens": 2048,
+                }
+            )
+
+        return tiers
 
     @classmethod
     def create_chat_model_for_tier(
@@ -76,7 +116,10 @@ class LLMFactory:
         max_tokens: Optional[int] = None,
     ) -> ChatOpenAI:
         """Return a cached ChatOpenAI client for the given tier and sampling parameters."""
-        effective_max_tokens = max_tokens or tier_cfg.get("max_tokens", 3000)
+        effective_max_tokens = effective_reasoning_max_tokens(
+            max_tokens or tier_cfg.get("max_tokens", 3000),
+            str(tier_cfg.get("model", "")),
+        )
         cache_key = (
             int(tier_cfg.get("tier", 0)),
             str(tier_cfg["model"]),
