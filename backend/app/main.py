@@ -261,7 +261,7 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
     Factory function for FastAPI application instance.
     """
     application = FastAPI(
-        title="IDX-Intel AI & US-Intel AI Enterprise API",
+        title="IDX-Intel AI & Global Market Intel AI Enterprise API",
         description=(
             "Multi-asset capital market intelligence REST & WebSocket API covering IDX (BEI), "
             "Wall Street, Global Macro, Precious Metals, Crypto, and automated multi-channel alerts."

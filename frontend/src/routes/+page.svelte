@@ -18,7 +18,7 @@
   <!-- Hero Section -->
   <HeroSection />
 
-  <!-- Infinite Marquee: What Index Intelligence Analyzes -->
+  <!-- Infinite Marquee: What Market Intel Terminal Analyzes -->
   <AnalyzedMarketsMarquee />
 
   <!-- Problem Timeline Section -->

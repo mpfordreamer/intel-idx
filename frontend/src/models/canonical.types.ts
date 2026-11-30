@@ -94,6 +94,7 @@ export interface ChatMessagePayload {
   persona?: string;
   ticker?: string;
   include_scraped_context?: boolean;
+  scope?: 'market' | 'landing';
 }
 
 export interface ChatResponseData {

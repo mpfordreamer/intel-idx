@@ -156,8 +156,12 @@ import { t, language } from '../../lib/i18n';
         {/each}
 
         {#if $isChatLoading}
-          <div class="flex items-center gap-3 text-slate-400 text-xs py-2 px-3">
-            <div class="w-4 h-4 border-2 border-[#E1242E] border-t-transparent rounded-full animate-spin"></div>
+          <div class="flex items-center gap-3 text-slate-300 text-xs py-2.5 px-3.5 rounded-xl bg-slate-900/80 border border-slate-800 w-fit ai-bubble-animate" role="status" aria-live="polite">
+            <div class="flex items-center gap-1" aria-hidden="true">
+              <span class="tanya-typing-dot" style="animation-delay: 0ms"></span>
+              <span class="tanya-typing-dot" style="animation-delay: 160ms"></span>
+              <span class="tanya-typing-dot" style="animation-delay: 320ms"></span>
+            </div>
             <span>{$language === 'en' ? 'AI is analyzing & filtering market data...' : 'AI sedang berpikir & menyaring data pasar...'}</span>
           </div>
         {/if}

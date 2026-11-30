@@ -1,10 +1,12 @@
 /**
- * chatController.ts — Controller Layer for AI Chat Terminal & AUTO_HERMES (MVC Controller).
+ * chatController.ts — Controller Layer for Scoped AI Chat (Landing Guide vs Market Analyst).
  */
 
-import { writable, get } from 'svelte/store';
+import { writable, get, type Writable } from 'svelte/store';
 import { aiChatService } from '../services/aiChatService';
 import { t, language } from '../lib/i18n';
+
+export type ChatScope = 'market' | 'landing';
 
 export interface ChatMessage {
   id: string;
@@ -16,78 +18,99 @@ export interface ChatMessage {
   timestamp: string;
 }
 
-function getInitialMessage(): ChatMessage {
+export interface CompletedAiSignal {
+  scope: ChatScope;
+  id: string;
+}
+
+function getInitialMessage(scope: ChatScope): ChatMessage {
   const currentT = get(t);
   const currentLang = get(language);
+  const welcomeKey = scope === 'landing' ? 'floating.landing.welcome' : 'chat.welcome.message';
   return {
-    id: "init",
-    sender: "ai",
-    text: currentT("chat.welcome.message"),
-    timestamp: currentLang === 'en' ? "Just now" : "Baru saja",
+    id: 'init',
+    sender: 'ai',
+    text: currentT(welcomeKey),
+    timestamp: currentLang === 'en' ? 'Just now' : 'Baru saja',
   };
 }
 
-export const chatMessages = writable<ChatMessage[]>([getInitialMessage()]);
-
-// Keep initial welcome message reactive to language toggle before user interacts
-language.subscribe(($lang) => {
-  chatMessages.update((msgs) => {
-    if (msgs.length === 1 && msgs[0].id === 'init') {
-      const currentT = get(t);
-      return [
-        {
-          id: 'init',
-          sender: 'ai',
-          text: currentT('chat.welcome.message'),
-          timestamp: $lang === 'en' ? 'Just now' : 'Baru saja',
-        },
-      ];
-    }
-    return msgs;
-  });
-});
-
+export const chatMessages = writable<ChatMessage[]>([getInitialMessage('market')]);
 export const inputChatText = writable<string>('');
 export const selectedChatPersona = writable<string>('AUTO_HERMES');
 export const selectedChatTicker = writable<string>('');
 export const isChatLoading = writable<boolean>(false);
 
-export async function submitChatMessage(): Promise<void> {
-  const text = get(inputChatText).trim();
-  if (!text || get(isChatLoading)) return;
+export const landingChatMessages = writable<ChatMessage[]>([getInitialMessage('landing')]);
+export const landingInputChatText = writable<string>('');
+export const isLandingChatLoading = writable<boolean>(false);
 
-  const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+export const lastAiCompleted = writable<CompletedAiSignal | null>(null);
+
+function refreshInitialWelcome(store: Writable<ChatMessage[]>, scope: ChatScope) {
+  store.update((msgs) => {
+    if (msgs.length === 1 && msgs[0].id === 'init') {
+      return [getInitialMessage(scope)];
+    }
+    return msgs;
+  });
+}
+
+language.subscribe(() => {
+  refreshInitialWelcome(chatMessages, 'market');
+  refreshInitialWelcome(landingChatMessages, 'landing');
+});
+
+export async function submitChatMessage(scope: ChatScope = 'market'): Promise<void> {
+  const isLanding = scope === 'landing';
+  const msgStore = isLanding ? landingChatMessages : chatMessages;
+  const inputStore = isLanding ? landingInputChatText : inputChatText;
+  const loadingStore = isLanding ? isLandingChatLoading : isChatLoading;
+
+  const text = get(inputStore).trim();
+  if (!text || get(loadingStore)) return;
+
   const userMsg: ChatMessage = {
     id: `usr_${Date.now()}`,
     sender: 'user',
     text,
-    timestamp: now,
+    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
   };
 
-  chatMessages.update((prev) => [...prev, userMsg]);
-  inputChatText.set('');
-  isChatLoading.set(true);
+  msgStore.update((prev) => [...prev, userMsg]);
+  inputStore.set('');
+  loadingStore.set(true);
 
   const isEn = get(language) === 'en';
+  const persona = isLanding ? 'CUSTOMER_SERVICE' : get(selectedChatPersona);
 
   try {
     const res = await aiChatService.sendMessage({
+      session_id: isLanding ? 'landing_guide_session' : 'market_terminal_session',
       message: text,
-      persona: get(selectedChatPersona),
-      ticker: get(selectedChatTicker) || undefined,
+      persona,
+      ticker: isLanding ? undefined : get(selectedChatTicker) || undefined,
       include_scraped_context: true,
+      scope,
     });
 
     const cleanReply = res.reply
       ? res.reply.replace(/\*\*/g, '')
       : (isEn ? 'Analysis data is currently unavailable.' : 'Data analisis tidak tersedia saat ini.');
 
-    const cleanPersona = (res.persona_name && !res.persona_name.toLowerCase().includes('hermes') && res.persona_name !== 'AUTO_HERMES')
-      ? res.persona_name
+    const defaultPersonaLabel = isLanding
+      ? (isEn ? 'Platform Guide AI' : 'Panduan Platform AI')
       : 'AI Analyst';
+    const cleanPersona =
+      res.persona_name &&
+      !res.persona_name.toLowerCase().includes('hermes') &&
+      res.persona_name !== 'AUTO_HERMES'
+        ? res.persona_name
+        : defaultPersonaLabel;
 
+    const msgId = `ai_${Date.now()}`;
     const aiMsg: ChatMessage = {
-      id: `ai_${Date.now()}`,
+      id: msgId,
       sender: 'ai',
       text: cleanReply,
       thinking: (res as any).thinking_process || undefined,
@@ -96,19 +119,21 @@ export async function submitChatMessage(): Promise<void> {
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
-    chatMessages.update((prev) => [...prev, aiMsg]);
+    msgStore.update((prev) => [...prev, aiMsg]);
+    lastAiCompleted.set({ scope, id: msgId });
   } catch (err: any) {
+    const errId = `err_${Date.now()}`;
     const errorMsg: ChatMessage = {
-      id: `err_${Date.now()}`,
+      id: errId,
       sender: 'ai',
       text: isEn
         ? `⚠️ Sorry, an issue occurred while processing your request: ${err?.message || 'Backend server is currently busy.'}`
         : `⚠️ Maaf, terjadi kendala saat memproses permintaan: ${err?.message || 'Server backend sedang sibuk.'}`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
-    chatMessages.update((prev) => [...prev, errorMsg]);
+    msgStore.update((prev) => [...prev, errorMsg]);
+    lastAiCompleted.set({ scope, id: errId });
   } finally {
-    isChatLoading.set(false);
+    loadingStore.set(false);
   }
 }
-

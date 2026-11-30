@@ -808,14 +808,11 @@ Sistematika Laporan Audit:
     async def _generate_ai_plain_conclusion(self, market: str, snapshot: Dict[str, Any]) -> Dict[str, str]:
         """Ask the LLM to explain live macro data in plain everyday Indonesian and English."""
         system_prompt = (
-            "Kamu adalah mentor investasi yang menjelaskan kondisi pasar modal kepada orang biasa (pemula). "
-            "Aturan wajib:\n"
-            "1. Tulis tepat 2 sampai 3 kalimat singkat dalam bahasa sehari-hari yang hangat, mengalir, dan langsung ke inti (bukan laporan kaku).\n"
-            "2. Sertakan HANYA 2 sampai 3 angka kunci yang paling membantu pemahaman (seperlunya saja, misal suku bunga, kurs Rupiah, pertumbuhan ekonomi, atau inflasi). "
-            "DILARANG menumpuk semua indikator, kode '1Q'/'1Y', istilah 'PMI', 'ekuitas', 'kelipatan valuasi', atau label skor mesin.\n"
-            "3. Jelaskan apa artinya kondisi data saat ini bagi investor ritel biasa serta saran praktis yang aman.\n"
-            "4. DILARANG KERAS menyebut angka persentase alokasi portofolio (misal '5% portofolio' atau '10% dana'). Gunakan arahan kualitatif saja.\n"
-            "5. Output HARUS berupa JSON valid dengan kunci persis: {\"id\": \"...\", \"en\": \"...\"} tanpa teks di luar JSON."
+            "Role: Beginner-friendly investment mentor (Caveman concise + Auto-Clarity). "
+            "Write 2-3 short everyday sentences explaining the market mood and action without filler. "
+            "Include ONLY 2-3 key live numbers (e.g. policy rate, FX USD/IDR, GDP growth, or inflation). "
+            "Ban jargon ('1Q','1Y','PMI','kelipatan valuasi'), ban machine scores, ban portfolio %. "
+            "Output STRICT JSON ONLY: {\"id\": \"...\", \"en\": \"...\"}"
         )
         user_prompt = (
             f"Pasar: {'Indonesia (IHSG)' if market == 'idx' else 'Amerika Serikat (S&P 500)'}\n"

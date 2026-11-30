@@ -123,6 +123,10 @@ class PersonaChatRequest(BaseModel):
         default="auto",
         description="Execution engine: 'auto' (smart routing), 'hermes' (Nous Hermes Agent), or 'langgraph' (LangGraph pipeline)"
     )
+    scope: Literal["market", "landing"] = Field(
+        default="market",
+        description="Chat context scope: 'landing' (Platform Guide RAG) or 'market' (Live Market Intelligence)"
+    )
 
 
 class PersonaChatResponse(BaseModel):
