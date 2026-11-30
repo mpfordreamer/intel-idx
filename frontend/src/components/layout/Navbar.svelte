@@ -19,10 +19,10 @@
       </div>
       <div class="flex items-center gap-2 -mt-1">
         <span class="font-outfit font-semibold text-xs text-slate-400">
-          US-Intel AI
+          Global Market Intel AI
         </span>
         <span class="bg-[#2563EB] text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full uppercase tracking-wider">
-          S&P 500 & NASDAQ
+          GLOBAL
         </span>
       </div>
     </a>

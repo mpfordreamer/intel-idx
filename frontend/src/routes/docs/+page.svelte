@@ -256,10 +256,10 @@ print("Notifikasi Terkirim:", res.status_code == 200)`,
 </script>
 
 <svelte:head>
-  <title>API Documentation & Developer Reference - Index Intelligence</title>
+  <title>API Documentation & Developer Reference - Market Intel Terminal</title>
   <meta
     name="description"
-    content="Official API Documentation and Reference for Index Intelligence platform. Complete guides, parameters, cURL examples, and endpoints."
+    content="Official API Documentation and Reference for Market Intel Terminal platform. Complete guides, parameters, cURL examples, and endpoints."
   />
 </svelte:head>
 
@@ -290,7 +290,7 @@ print("Notifikasi Terkirim:", res.status_code == 200)`,
         <!-- Brand Identity -->
         <div class="flex items-center gap-2">
           <span class="font-outfit font-extrabold text-base md:text-lg text-white tracking-tight">
-            Index Intelligence
+            Market Intel Terminal
           </span>
           <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
             API v1.1
@@ -529,8 +529,8 @@ print("Notifikasi Terkirim:", res.status_code == 200)`,
         
         <p class="text-sm text-slate-300 leading-relaxed font-inter max-w-3xl">
           {$language === 'en'
-            ? 'Index Intelligence provides clean RESTful endpoints delivering structured multi-asset market data, autonomous Smart Money classification, and quantitative LLM agents.'
-            : 'Index Intelligence menyediakan endpoint RESTful berkinerja tinggi untuk data pasar multi-aset terstruktur, klasifikasi otomatis Smart Money konglomerat, dan agen kuantitatif berbasis LLM.'}
+            ? 'Market Intel Terminal provides clean RESTful endpoints delivering structured multi-asset market data, autonomous Smart Money classification, and quantitative LLM agents.'
+            : 'Market Intel Terminal menyediakan endpoint RESTful berkinerja tinggi untuk data pasar multi-aset terstruktur, klasifikasi otomatis Smart Money konglomerat, dan agen kuantitatif berbasis LLM.'}
         </p>
 
         <!-- Quick Spec Highlights -->

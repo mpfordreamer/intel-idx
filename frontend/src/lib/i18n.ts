@@ -6,9 +6,9 @@ export const translations: Record<Language, Record<string, string>> = {
   id: {
     // Navbar
     "nav.brand": "IDX-Intel AI",
-    "nav.us_brand": "US-Intel AI",
+    "nav.us_brand": "Global Market Intel AI",
     "nav.badge": "IHSG",
-    "nav.badge_us": "S&P 500 & NASDAQ",
+    "nav.badge_us": "GLOBAL",
     "nav.ihsg": "IHSG",
     "nav.sp500": "S&P 500",
     "nav.btc": "Crypto",
@@ -17,18 +17,18 @@ export const translations: Record<Language, Record<string, string>> = {
     "nav.global_macro": "Makro Global",
     "nav.commodities": "Komoditas",
     "nav.stocks": "Grid Saham",
-    "nav.demoSystem": "Index Intelligence",
+    "nav.demoSystem": "Market Intel Terminal",
     "nav.docs": "Docs",
     "nav.why": "Kenapa",
     "nav.features": "Fitur",
     "nav.pricing": "Harga",
     "nav.faq": "FAQ",
-    "nav.demo": "Tanya AI",
+    "nav.demo": "Tanya Market AI",
     "nav.back": "Kembali ke Dashboard",
     "nav.getStarted": "Gabung Sekarang",
 
     // Stocks Grid Dashboard
-    "stocks.title": "Index Intelligence Terminal",
+    "stocks.title": "Market Intel Terminal",
     "stocks.subtitle": "Pemantauan Index Real-Time BEI, Wall Street S&P 500, Kongres AS, Bitcoin & Komoditas",
     "stocks.ihsg_ai_analysis": "Analisis AI IHSG",
     "stocks.ihsg_ai_analysis_sub": "Sintesis Kondisi Makroekonomi Domestik & Komparasi Data Historis Pasar Modal",
@@ -81,9 +81,13 @@ export const translations: Record<Language, Record<string, string>> = {
     "stocks.card.marketCap": "Market Cap",
     "stocks.card.range52w": "Rentang 52 Minggu",
     "stocks.card.congressBadge": "Transaksi STOCK Act",
-    "floating.tanyaAi": "Tanya AI",
+    "floating.tanyaAi": "Tanya Market AI",
     "floating.onlineStatus": "AI Online 24/7",
     "floating.tooltip": "Konsultasi Pasar, Saham & Portofolio 24/7",
+    "floating.landing.subtitle": "Panduan Platform & Komunitas",
+    "floating.landing.welcome": "Halo! Ada yang bisa saya bantu hari ini?",
+    "floating.landing.placeholder": "Tanya cara kerja platform, fitur, atau cara gabung...",
+    "floating.landing.tooltip": "Tanya Panduan Platform & Cara Gabung",
     "chat.welcome.message": "Halo! Ada yang bisa saya bantu terkait pasar saham, kripto, atau ekonomi makro hari ini?",
     "chat.input.placeholder": "Tanya pergerakan saham, BTC, emas, atau ekonomi makro...",
     "stocks.modal.forensic": "Ulasan Mendalam Saham",
@@ -104,8 +108,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "hero.title":
       "Bangun Sistem yang Mengubah Informasi Pasar Menjadi Keputusan Investasi yang Tepat.",
     "hero.subtitle":
-      "IDX-Intel AI & US-Intel AI memantau pergerakan pasar saham BEI, Wall Street S&P 500 & NASDAQ, serta komoditas global 24/7 dan mengirimkan ringkasan penting langsung ke WhatsApp Anda.",
-    "hero.btn.primary": "Index Intelligence Terminal",
+      "IDX-Intel AI & Global Market Intel AI memantau pergerakan pasar saham BEI, Wall Street S&P 500 & NASDAQ, serta komoditas global 24/7 dan mengirimkan ringkasan penting langsung ke WhatsApp Anda.",
+    "hero.btn.primary": "Market Intel Terminal",
     "hero.btn.secondary": "Gabung Komunitas",
 
     // Problem Section
@@ -133,7 +137,7 @@ export const translations: Record<Language, Record<string, string>> = {
       "Tanpa agen AI yang bekerja otomatis memfilter data bursa setiap detik, anomali pergerakan uang pintar dan akumulasi pengendali baru akan terus terlewat dari radar Anda.",
 
     // Filter Section
-    "filter.title": "IDX-Intel AI & US-Intel AI bukan untuk semua orang.",
+    "filter.title": "IDX-Intel AI & Global Market Intel AI bukan untuk semua orang.",
     "filter.btn": "Gabung Komunitas",
     "filter.not.title": "Sistem ini bukan untuk Anda jika:",
     "filter.not.1": "Mencari sinyal beli instan tanpa analisa.",
@@ -225,11 +229,11 @@ export const translations: Record<Language, Record<string, string>> = {
       "Cukup klik tombol Gabung Sekarang, scan QR Code atau gunakan link undangan grup WhatsApp yang disediakan.",
     "faq.q5": "Apakah saya bisa bertanya ke AI?",
     "faq.a5":
-      "Ya, Anda bisa berinteraksi melalui menu Tanya AI untuk berkonsultasi seputar informasi bursa.",
+      "Ya, Anda bisa berinteraksi melalui menu Tanya Market AI untuk berkonsultasi seputar informasi bursa.",
 
     // Footer
     "footer.tagline":
-      "Index Intelligence · Platform Intelijen Pasar Modal Multi-Aset Indonesia & Global",
+      "Market Intel Terminal · Platform Intelijen Pasar Modal Multi-Aset Indonesia & Global",
     "footer.copy": "© 2026 Ternak Automation. All rights reserved.",
 
     // Connect / Gabung Komunitas
@@ -476,9 +480,9 @@ export const translations: Record<Language, Record<string, string>> = {
   en: {
     // Navbar
     "nav.brand": "IDX-Intel AI",
-    "nav.us_brand": "US-Intel AI",
+    "nav.us_brand": "Global Market Intel AI",
     "nav.badge": "IHSG",
-    "nav.badge_us": "S&P 500 & NASDAQ",
+    "nav.badge_us": "GLOBAL",
     "nav.ihsg": "IHSG",
     "nav.sp500": "S&P 500",
     "nav.btc": "Crypto",
@@ -487,19 +491,19 @@ export const translations: Record<Language, Record<string, string>> = {
     "nav.global_macro": "Global Macro",
     "nav.commodities": "Commodities",
     "nav.stocks": "Stocks Grid",
-    "nav.demoSystem": "Index Intelligence",
+    "nav.demoSystem": "Market Intel Terminal",
     "nav.docs": "Docs",
     "nav.why": "Why Us",
     "nav.features": "Features",
     "nav.pricing": "Pricing",
     "nav.faq": "FAQ",
-    "nav.demo": "Ask AI",
+    "nav.demo": "Ask Market AI",
     "nav.back": "Back to Dashboard",
     "nav.getStarted": "Join Now",
 
     // Stocks Grid Dashboard
-    "stocks.title": "Index Intelligence Terminal",
-    "stocks.subtitle": "Real-Time Index Intelligence for IDX, Wall Street S&P 500, US Congress, Bitcoin & Commodities",
+    "stocks.title": "Market Intel Terminal",
+    "stocks.subtitle": "Real-Time Market Intelligence for IDX, Wall Street S&P 500, US Congress, Bitcoin & Commodities",
     "stocks.ihsg_ai_analysis": "IHSG AI Analysis",
     "stocks.ihsg_ai_analysis_sub": "Synthesis of Domestic Macroeconomics & Historical Market Data Comparison",
     "stocks.macro_composite_score": "AI Composite Score",
@@ -551,9 +555,13 @@ export const translations: Record<Language, Record<string, string>> = {
     "stocks.card.marketCap": "Market Cap",
     "stocks.card.range52w": "52-Week Range",
     "stocks.card.congressBadge": "STOCK Act Trades",
-    "floating.tanyaAi": "Ask AI",
+    "floating.tanyaAi": "Ask Market AI",
     "floating.onlineStatus": "AI Online 24/7",
     "floating.tooltip": "Ask AI Market, Stock & Portfolio Forensics 24/7",
+    "floating.landing.subtitle": "Platform Guide & Onboarding",
+    "floating.landing.welcome": "Hi! What can I help you with today?",
+    "floating.landing.placeholder": "Ask how the platform works, features, or how to join...",
+    "floating.landing.tooltip": "Ask Platform Guide & Onboarding",
     "chat.welcome.message": "Hello! How can I assist you with the stock market, crypto, or macro economy today?",
     "chat.input.placeholder": "Ask about stocks, BTC, gold, or macro economy...",
     "stocks.modal.forensic": "Deep Stock Insights",
@@ -574,8 +582,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "hero.title":
       "Build a System That Turns Market Information Into Smarter Investment Decisions.",
     "hero.subtitle":
-      "IDX-Intel AI & US-Intel AI monitor IDX disclosures, Wall Street S&P 500 & NASDAQ, and global commodities 24/7, sending intelligent summaries directly to your WhatsApp.",
-    "hero.btn.primary": "Index Intelligence Terminal",
+      "IDX-Intel AI & Global Market Intel AI monitor IDX disclosures, Wall Street S&P 500 & NASDAQ, and global commodities 24/7, sending intelligent summaries directly to your WhatsApp.",
+    "hero.btn.primary": "Market Intel Terminal",
     "hero.btn.secondary": "Join Community",
 
     // Problem Section
@@ -603,7 +611,7 @@ export const translations: Record<Language, Record<string, string>> = {
       "Without autonomous AI agents filtering exchange data every second, critical smart money signals and major controlling shareholder shifts will slip past your radar.",
 
     // Filter Section
-    "filter.title": "IDX-Intel AI & US-Intel AI is not for everyone.",
+    "filter.title": "IDX-Intel AI & Global Market Intel AI is not for everyone.",
     "filter.btn": "Join Community",
     "filter.not.title": "This system is not for you if you:",
     "filter.not.1": "Are looking for instant buy signals without analysis.",
@@ -686,7 +694,7 @@ export const translations: Record<Language, Record<string, string>> = {
       "No. Currently, access is 100% FREE from a normal value of Rp 999.000. You can join our WhatsApp groups right away.",
     "faq.q2": "Are these stock signal groups?",
     "faq.a2":
-      "No. IDX-Intel AI & US-Intel AI are data monitoring and filtering platforms, helping you get facts faster and objectively.",
+      "No. IDX-Intel AI & Global Market Intel AI are data monitoring and filtering platforms, helping you get facts faster and objectively.",
     "faq.q3": "Where is the data sourced from?",
     "faq.a3":
       "The system monitors official Indonesia Stock Exchange announcements, Wall Street indices, and trusted global financial media in real-time.",
@@ -695,11 +703,11 @@ export const translations: Record<Language, Record<string, string>> = {
       "Simply click the Join Now button, scan the QR Code, or use the provided WhatsApp group invitation links.",
     "faq.q5": "Can I ask the AI questions?",
     "faq.a5":
-      "Yes, you can consult with the AI through the Ask AI menu for exchange insights.",
+      "Yes, you can consult with the AI through the Ask Market AI menu for exchange insights.",
 
     // Footer
     "footer.tagline":
-      "Index Intelligence · Multi-Asset Capital Market Intelligence Platform",
+      "Market Intel Terminal · Multi-Asset Capital Market Intelligence Platform",
     "footer.copy": "© 2026 Ternak Automation. All rights reserved.",
 
     // Connect / Join Community

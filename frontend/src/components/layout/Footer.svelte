@@ -7,7 +7,7 @@
     <div class="flex flex-col items-center md:items-start text-center md:text-left md:justify-self-start">
       <div class="flex items-center gap-2">
         <span class="font-outfit font-extrabold text-lg text-white tracking-tight">
-          Index Intelligence
+          Market Intel Terminal
         </span>
         <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-white/10 text-slate-300 border border-white/10 tracking-wider">
           v1.1

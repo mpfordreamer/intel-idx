@@ -409,6 +409,26 @@ body {
   }
 }
 
+@keyframes tanyaDotBounce {
+  0%, 80%, 100% {
+    transform: translateY(0) scale(0.85);
+    opacity: 0.45;
+  }
+  40% {
+    transform: translateY(-4px) scale(1);
+    opacity: 1;
+  }
+}
+
+.tanya-typing-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: #E1242E;
+  animation: tanyaDotBounce 1.15s infinite ease-in-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fly-in-up,
   .animate-fly-in-down,
@@ -418,7 +438,8 @@ body {
   .animate-ping,
   .animate-bounce,
   .animate-spin,
-  .ai-bubble-animate {
+  .ai-bubble-animate,
+  .tanya-typing-dot {
     animation: none !important;
     transition: none !important;
     opacity: 1 !important;

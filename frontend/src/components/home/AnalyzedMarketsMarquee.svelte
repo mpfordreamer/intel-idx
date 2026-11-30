@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t, language } from "../../lib/i18n";
 
-  // 5 core market instruments analyzed by Index Intelligence
+  // 5 core market instruments analyzed by Market Intel Terminal
   const marketLogos = [
     {
       name: "IDX / BEI",
@@ -63,7 +63,7 @@
     </div>
     
     <h2 class="section-title-landing mb-3">
-      {$language === "en" ? "What Does Index Intelligence Analyze?" : "Apa yang Dianalisis Index Intelligence?"}
+      {$language === "en" ? "What Does Market Intel Terminal Analyze?" : "Apa yang Dianalisis Market Intel Terminal?"}
     </h2>
     
     <p class="text-xs sm:text-sm text-slate-400 max-w-2xl mx-auto font-inter">
