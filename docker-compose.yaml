@@ -100,8 +100,13 @@ services:
   worker:
     image: idx_intel_backend:latest
     container_name: idx_intel_worker
+    init: true
     restart: unless-stopped
-    mem_limit: 1024m
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
     command: python -m app.worker
     environment:
       ENVIRONMENT: production

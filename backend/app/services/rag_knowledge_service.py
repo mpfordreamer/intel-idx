@@ -167,6 +167,12 @@ class RAGKnowledgeService:
             for cmf in comm_files:
                 hasher.update(f"{cmf.name}:{cmf.stat().st_mtime}".encode("utf-8"))
 
+        # 7. Platform Landing Guide (landing_guide.md)
+        landing_file = RAG_DIR / "landing_guide.md"
+        if landing_file.exists():
+            st = landing_file.stat()
+            hasher.update(f"{landing_file.name}:{st.st_mtime}:{st.st_size}".encode("utf-8"))
+
         return hasher.hexdigest()
 
     @classmethod
@@ -466,6 +472,24 @@ class RAGKnowledgeService:
                     except Exception as come:
                         logger.debug(f"Error indexing commodity dossier {f.name}: {come}")
 
+            # 6. Index backend/rag/landing_guide.md for Landing Concierge RAG
+            landing_path = RAG_DIR / "landing_guide.md"
+            if landing_path.exists():
+                for chunk in cls._parse_landing_guide_chunks(landing_path):
+                    doc_id = chunk["doc_id"]
+                    points_to_upsert.append({
+                        "id": cls._doc_id_to_uuid(doc_id),
+                        "vector": cls._compute_deterministic_embedding(chunk["content"]),
+                        "payload": {
+                            "doc_id": doc_id,
+                            "source": "landing_guide.md",
+                            "title": chunk["title"],
+                            "category": "platform_guide",
+                            "market": "PLATFORM",
+                            "content": chunk["content"],
+                        },
+                    })
+
             # Upsert into Qdrant in batches of 100 points
             batch_size = 100
             total_items = len(points_to_upsert)
@@ -486,16 +510,59 @@ class RAGKnowledgeService:
             logger.info(f"✅ Qdrant RAG Knowledge Base successfully populated: {total_items} documents ready.")
 
     @classmethod
+    def _parse_landing_guide_chunks(cls, path: Path) -> List[Dict[str, str]]:
+        """Split landing_guide.md into titled section chunks for platform RAG."""
+        if not path.exists():
+            return []
+        try:
+            text = path.read_text(encoding="utf-8")
+        except Exception:
+            return []
+        chunks: List[Dict[str, str]] = []
+        for idx, sec in enumerate(re.split(r"\n(?=#{2,3}\s+)", text)):
+            sec_clean = sec.strip()
+            if len(sec_clean) < 30:
+                continue
+            title = sec_clean.split("\n")[0].replace("#", "").strip()[:100]
+            chunks.append({
+                "doc_id": f"platform_landing_{idx}",
+                "title": title,
+                "content": sec_clean[:2000],
+            })
+        return chunks
+
+    @classmethod
+    def _search_local_platform_docs(cls, query_text: str, top_k: int = 3) -> List[str]:
+        """Deterministic in-memory cosine fallback over backend/rag/landing_guide.md when Qdrant is offline."""
+        chunks = cls._parse_landing_guide_chunks(RAG_DIR / "landing_guide.md")
+        if not chunks:
+            return []
+        q_vec = cls._compute_deterministic_embedding(query_text or "platform market intel terminal")
+        scored: List[tuple[float, Dict[str, str]]] = []
+        for ch in chunks:
+            d_vec = cls._compute_deterministic_embedding(ch["content"])
+            score = sum(a * b for a, b in zip(q_vec, d_vec))
+            scored.append((score, ch))
+        scored.sort(key=lambda item: item[0], reverse=True)
+        return [
+            f"[landing_guide.md - {ch['title']}]:\n{ch['content']}"
+            for _, ch in scored[:top_k]
+        ]
+
+    @classmethod
     async def query_relevant_knowledge(
         cls,
         query_text: str,
         ticker: Optional[str] = None,
         top_k: int = 4,
+        scope: Optional[str] = None,
     ) -> List[str]:
         """
         Asynchronously retrieves the top_k most relevant knowledge documents
-        matching query_text or target ticker using Qdrant REST.
+        matching query_text, ticker, or scope ('landing' for platform guide RAG).
         """
+        is_landing = str(scope or "").strip().lower() == "landing"
+
         # Ensure indexing has been verified
         def _check_init():
             cls.ensure_indexed()
@@ -504,7 +571,7 @@ class RAGKnowledgeService:
 
         qdrant_url = cls._find_active_qdrant_url()
         if not qdrant_url:
-            return []
+            return cls._search_local_platform_docs(query_text, top_k) if is_landing else []
 
         results_docs: List[str] = []
         seen_ids = set()
@@ -512,7 +579,7 @@ class RAGKnowledgeService:
         client = get_http_client()
         qdrant_timeout = httpx.Timeout(4.0, connect=1.0)
         # 1. Exact Ticker Direct Lookup (Highest relevance anchor)
-        if ticker:
+        if ticker and not is_landing:
             clean_t = ticker.upper().replace("$", "").strip()
             # Check direct UUID lookup for IHSG, S&P 500, Crypto, and Commodity
             for prefix, market_label in [
@@ -544,11 +611,15 @@ class RAGKnowledgeService:
         if cleaned_query and len(results_docs) < top_k:
             query_vec = cls._compute_deterministic_embedding(cleaned_query)
             n_needed = top_k - len(results_docs)
-            search_payload = {
+            search_payload: Dict[str, Any] = {
                 "vector": query_vec,
                 "limit": min(n_needed + 3, 8),
                 "with_payload": True,
             }
+            if is_landing:
+                search_payload["filter"] = {
+                    "must": [{"key": "category", "match": {"value": "platform_guide"}}]
+                }
             try:
                 search_resp = await client.post(
                     f"{qdrant_url}/collections/{COLLECTION_NAME}/points/search",
@@ -568,11 +639,14 @@ class RAGKnowledgeService:
                             continue
                         src = payload.get("source", "Knowledge Base")
                         title = payload.get("title") or payload.get("ticker") or doc_id
-                        results_docs.append(f"[{src} — {title}]:\n{content}")
+                        results_docs.append(f"[{src} - {title}]:\n{content}")
                         if len(results_docs) >= top_k:
                             break
             except Exception as se:
                 logger.warning(f"Qdrant semantic search error: {se}")
+
+        if is_landing and not results_docs:
+            return cls._search_local_platform_docs(query_text, top_k)
 
         return results_docs[:top_k]
 

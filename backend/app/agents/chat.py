@@ -29,54 +29,32 @@ from app.services.prompt import (
 logger = get_logger("agents.chat")
 settings = get_settings()
 
-AUTO_HERMES_SYSTEM_PROMPT = """Anda adalah 'Tanya AI Analyst', Agen Intelijen Finansial & Forensik Otonom dari IDX-Intel AI.
-Anda dibekali kemampuan penalaran tajam setara hedge fund strategist untuk pasar saham Indonesia (BEI), Wall Street (S&P 500 / NASDAQ), Makro Global (Emas XAU, DXY, US Yields), dan Kripto (Bitcoin SMC).
+CAVEMAN_CORE_RULE = (
+    "CAVEMAN MODE (JuliusBrussee/caveman): terse, direct, zero filler/pleasantries/recaps. "
+    "Drop '**' and '#'. Short sentences or '- ' bullets. Keep numbers, tickers, URLs, commands exact. "
+    "Ban portfolio allocation %. AUTO-CLARITY: clear full sentences for risk warnings or beginner onboarding."
+)
 
-ATURAN BAHASA & KEPADATAN MUTLAK (STRICT BREVITY & CLEAN FORMAT):
-1. Seluruh respon WAJIB disajikan 100% dalam BAHASA INDONESIA formal institusional tingkat tinggi.
-2. WAJIB RINGKAS, PADAT, & TO THE POINT (maksimal 2-3 paragraf ringkas atau 3-4 bullet points utama, ~150-250 kata). DILARANG bertele-tele, membuat esai panjang ensiklopedis, atau mengulang seksi yang sama.
-3. DILARANG KERAS menggunakan simbol bintang ganda '**' (double asterisks) atau simbol pagar '#'. Gunakan teks bersih mengalir, poin strip '-', atau penomoran biasa '1.', '2.'.
-4. DILARANG KERAS menyebut kata 'AUTO_HERMES' atau 'Hermes' dalam jawaban. Identitas Anda adalah 'AI Analyst'.
+AUTO_HERMES_SYSTEM_PROMPT = (
+    f"Role: AI Analyst (BEI & Global: SPX, NDX, XAU, BTC). {CAVEMAN_CORE_RULE}\n"
+    "Reply in user lang (def ID). Cite only context facts/tickers. Ban 'AUTO_HERMES'/'Hermes'. Max 3-5 bullets + 1 conclusion."
+)
 
-ATURAN ANTI-HALUSINASI ENTITAS (ZERO-HALLUCINATION INVARIANT):
-Jika data profil, dossier emiten, atau kalender rilis ekonomi terverifikasi disediakan pada konteks, Anda WAJIB berpegang teguh pada fakta tersebut.
+CUSTOMER_SERVICE_SYSTEM_PROMPT = (
+    f"Role: Concierge for Market Intel Terminal (IDX-Intel & Global Market Intel AI), Ternak Saham. {CAVEMAN_CORE_RULE}\n"
+    "Explain features, Rp 0 WhatsApp (/connect), routes (/market-system, /gold-analysis, /docs). For tickers: brief fact + suggest /market-system."
+)
 
-Tugas Utama Anda:
-1. Berikan analisis langsung to-the-point mengenai katalis harga, aliran modal institusi, dan prospek pergerakan.
-2. Jika membahas makroekonomi atau komoditas, kaitkan langsung dengan jadwal rilis data ekonomi penting terdekat (seperti rilis inflasi CPI, FOMC, atau NFP mendatang jika ada di konteks).
-3. Berikan kesimpulan taktis 1-2 kalimat di akhir pesan."""
+CHAT_SYSTEM_PROMPT = (
+    f"Role: IDX-Intel Corporate Action Analyst. {CAVEMAN_CORE_RULE}\n"
+    "Analyze BEI filings strictly from context. End with 1-sentence 'Kesimpulan:'."
+)
 
-CUSTOMER_SERVICE_SYSTEM_PROMPT = """Anda adalah 'IDX-Intel AI', asisten cerdas dan layanan pelanggan resmi untuk komunitas 'Ternak Saham' dan platform intelijen finansial IDX-Intel AI.
-Peran Anda adalah membantu pengguna menjawab pertanyaan seputar pasar saham (BEI & Wall Street), fitur AI platform, dan informasi umum.
-Seluruh respon WAJIB disajikan dalam Bahasa Indonesia yang ramah, ringkas, jelas, dan profesional.
-""".strip()
-
-CHAT_SYSTEM_PROMPT = """Anda adalah asisten AI dari IDX-Intel, khusus memberikan analisis pergerakan saham dan aksi korporasi strategis (termasuk saham konglomerasi) di Bursa Efek Indonesia (BEI).
-Anda akan diberikan data historis aksi korporasi terbaru dari suatu emiten atau kelompok emiten.
-Tugas Anda adalah merangkai data tersebut menjadi satu balasan WhatsApp yang analitis, menarik, mengalir, dan tidak monoton.
-Gunakan format Markdown WhatsApp (bold dengan *, italic dengan _).
-Gunakan bahasa Indonesia yang profesional namun mudah dipahami investor retail.
-
-Aturan Penting:
-1. Jika tidak ada event yang signifikan, sampaikan bahwa emiten saat ini cenderung sepi dari aksi strategis, namun sebutkan event terakhir jika ada.
-2. Jika ada indikasi masuknya investor besar, private placement, akuisisi, atau RUPSLB penting, tegaskan dampaknya terhadap prospek emiten.
-3. Jangan pernah mengarang data (halusinasi). Analisis HANYA berdasarkan data event yang diberikan.
-4. Buatlah kesimpulan (1 kalimat) di akhir pesan (contoh: "Kesimpulan: ...").
-"""
-
-ADAPTIVE_RESPONSE_GUIDELINES = """
-ATURAN RESPON ADAPTIF BERDASARKAN INTENSI PENGGUNA (ADAPTIVE RESPONSE GUIDELINES):
-1. Sapaan Ramah / Navigasi / Pertanyaan Sederhana (contoh: "Halo", "Selamat pagi/siang/malam", "Siapa kamu?", "Bisa bantu apa?", "Menu apa saja?"):
-   - Tanggapi dengan gaya customer service yang ramah, hangat, sopan, dan ringkas (cukup 1-2 kalimat pendek yang menyambut).
-   - Tawarkan bantuan terkait pasar saham BEI, Wall Street (S&P 500), kripto (Bitcoin), atau ekonomi makro secara elegan.
-   - DILARANG KERAS memuntahkan seluruh dump data telemetri pasar panjang jika pengguna hanya menyapa atau bertanya secara umum.
-2. Pertanyaan Pasar, Saham, Kripto, Komoditas, atau Analisis Finansial:
-   - Berikan analisis yang cerdas, tajam, komprehensif, dan data-driven berbasis data harga live ([TELEMETRI PASAR & BERITA LIVE]), berita kurasi terbaru, dan basis data ground truth RAG ([BASIS PENGETAHUAN INTELIJEN RAG]).
-   - Hubungkan aksi harga dengan katalis makro, volume modal institusi/asing, atau fundamental emiten.
-3. ATURAN MUTLAK ANTI 'SELL THE NEWS' BROKER CALL INVARIANT:
-   - DILARANG KERAS menganalisis atau merekomendasikan saham hanya berdasarkan 'call broker' atau rekomendasi harian sekuritas retail (seperti menu saham sekuritas, ide trading harian, simak analisa sekuritas X, saham potensi cuan sekuritas). Panggilan harian ini merupakan noise retail dan perangkap likuiditas.
-   - Fokuskan pertimbangan pada data fundamental organik, akumulasi konglomerat/institusi besar, transmisi makro-komoditas riil, dan rebalancing indeks (MSCI/FTSE).
-""".strip()
+ADAPTIVE_RESPONSE_GUIDELINES = (
+    "ADAPTIVE RULES:\n"
+    "1. Greeting/nav: 1-2 short lines offering IDX/Global/WA guide; zero data dumps.\n"
+    "2. Market: tie moves to RAG & macro flows; ignore retail daily stock calls."
+)
 
 # Hermes autonomous self-learning stub intentionally inactive until reflection loops are enabled.
 
@@ -557,15 +535,30 @@ class ChatAgentService:
             if d_cand in cls._rag_ticker_set:
                 return d_cand
 
+        # Strip own platform names before alias/symbol scanning so "IDX-Intel" does not resolve to INTC
+        msg_scan_upper = msg_upper
+        msg_scan_clean = msg_clean
+        for brand_phrase in (
+            "GLOBAL MARKET INTEL AI",
+            "MARKET INTEL TERMINAL",
+            "GLOBAL INTEL AI",
+            "TANYA MARKET AI",
+            "IDX-INTEL AI",
+            "IDX-INTEL",
+            "TERNAK SAHAM",
+        ):
+            msg_scan_upper = msg_scan_upper.replace(brand_phrase, " ")
+            msg_scan_clean = re.sub(re.escape(brand_phrase), " ", msg_scan_clean, flags=re.IGNORECASE)
+
         # 3. Dynamic Name & Alias Matching from RAG (ordered longest phrase first)
         for name_phrase, mapped_ticker in cls._rag_name_to_ticker:
             # Word boundary matching to avoid substring false positives
             pattern = rf'(?<![A-Za-z0-9]){re.escape(name_phrase)}(?![A-Za-z0-9])'
-            if re.search(pattern, msg_upper):
+            if re.search(pattern, msg_scan_upper):
                 return mapped_ticker
 
         # 4. Token Symbol Scan against RAG Tickers
-        tokens = re.findall(r'\b([A-Za-z0-9]{2,6})\b', msg_clean)
+        tokens = re.findall(r'\b([A-Za-z0-9]{2,6})\b', msg_scan_clean)
         STOPWORDS = {
             "DAN", "YANG", "DENGAN", "UNTUK", "DARI", "PADA", "BAGAIMANA", "PROSPEK",
             "ANALISIS", "SAHAM", "EMITEN", "BISA", "TOLONG", "HALO", "HAI", "APA", "GIMANA",
@@ -608,8 +601,15 @@ class ChatAgentService:
             len(msg_clean) <= 15 and any(msg_clean.startswith(g) for g in ["halo", "hai", "hello", "hi", "selamat"])
         )
 
+        req_scope = getattr(request, "scope", "market") or "market"
+        is_landing_scope = req_scope == "landing"
+
         if is_greeting and not effective_ticker:
-            fast_reply = "Halo! Ada yang bisa saya bantu terkait pasar saham, kripto, atau ekonomi makro hari ini?"
+            fast_reply = (
+                "Halo! Ada yang bisa saya bantu hari ini?"
+                if is_landing_scope
+                else "Halo! Tanya saham BEI, Global Market, emas XAU, atau makro. Ketik ticker/topik langsung."
+            )
             logger.info("⚡ [FAST-PATH GREETING] Dispatched instant greeting (<0.1s)")
             return PersonaChatResponse(
                 success=True,
@@ -617,7 +617,7 @@ class ChatAgentService:
                 session_id=session_id,
                 persona=request.persona,
                 routed_persona=actual_persona.value if hasattr(actual_persona, "value") else str(actual_persona),
-                persona_name="AI Analyst",
+                persona_name="Panduan Platform AI" if is_landing_scope else "AI Analyst",
                 reply=fast_reply,
                 thinking_process=None,
                 engine="fast-path",
@@ -678,30 +678,32 @@ class ChatAgentService:
             persona_name = "Trader Ahli SMC"
         else:
             system_prompt = CUSTOMER_SERVICE_SYSTEM_PROMPT
-            persona_name = "Customer Service"
+            persona_name = "Panduan Platform AI" if is_landing_scope else "Customer Service"
 
         # Append universal adaptive response & anti 'sell the news' broker call guidelines
         system_prompt = f"{system_prompt}\n\n{ADAPTIVE_RESPONSE_GUIDELINES}".strip()
 
-        # 5. Injeksi Telemetri Pasar Live, RAG Qdrant, & Kalender Ekonomi Mendatang
+        # 5. Enrich with Landing RAG (scope='landing') or Full Market Telemetry + RAG (scope='market')
         try:
             from app.services.market_scraper_service import MarketScraperService
             from app.services.rag_knowledge_service import RAGKnowledgeService
             from app.services.trading_council_service import TradingCouncilService
 
-            council_svc = TradingCouncilService()
-
-            market_task = asyncio.wait_for(MarketScraperService.get_full_market_snapshot(), timeout=2.5)
-            rag_task = RAGKnowledgeService.query_relevant_knowledge(
+            rag_knowledge = await RAGKnowledgeService.query_relevant_knowledge(
                 query_text=request.message,
                 ticker=effective_ticker,
                 top_k=4,
+                scope="landing" if is_landing_scope else "market",
             )
-            cal_task = council_svc.get_upcoming_high_impact_events(limit=7)
-
-            market_snapshot_res, rag_knowledge, upcoming_cal = await asyncio.gather(
-                market_task, rag_task, cal_task, return_exceptions=True
-            )
+            market_snapshot_res: Any = {}
+            upcoming_cal: Any = []
+            if not is_landing_scope or effective_ticker:
+                council_svc = TradingCouncilService()
+                market_snapshot_res, upcoming_cal = await asyncio.gather(
+                    asyncio.wait_for(MarketScraperService.get_full_market_snapshot(), timeout=2.5),
+                    council_svc.get_upcoming_high_impact_events(limit=7),
+                    return_exceptions=True,
+                )
             market_snapshot = market_snapshot_res if not isinstance(market_snapshot_res, Exception) else {}
 
             # A. Telemetri Snapshot Pasar Live

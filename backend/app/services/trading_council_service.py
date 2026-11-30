@@ -933,10 +933,11 @@ class TradingCouncilService:
                         messages=prompt_messages,
                         temperature=0.2,
                         max_tokens=3200,
+                        timeout_seconds=32.0,
                         router_domain="xau",
                         router_mode=router_mode,
                     ),
-                    timeout=14.0
+                    timeout=35.0
                 )
                 match = re.search(r'\[\s*\{.*\}\s*\]', ai_raw, re.DOTALL)
                 if match:
