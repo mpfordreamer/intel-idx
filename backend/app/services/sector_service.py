@@ -6,7 +6,6 @@ import re
 from typing import Any
 import httpx
 from langchain_core.messages import SystemMessage, HumanMessage
-from langchain_openai import ChatOpenAI
 from app.utils.redis import get_redis_client
 from app.config import get_settings
 from app.schemas.event_schema import ScrapedRawDocument
@@ -28,7 +27,7 @@ from app.services.sector_mapping import (
     classify_document_to_sectors,
 )
 from app.services.waha import WAHAClient
-from app.services.llm_factory import build_bifrost_streaming_kwargs
+from app.services.llm_factory import LLMFactory
 from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 from app.utils.yahoo_rate_limiter import YahooRateLimiterAndCache
@@ -303,20 +302,16 @@ class SectorIntelligenceService:
                 data = r.json()
                 content = data.get("message", {}).get("content", "").strip()
             else:
-                llm = ChatOpenAI(
-                    model=settings.LLM_MODEL,
-                    temperature=0.1,
-                    api_key=settings.ORCAROUTER_API_KEY,
-                    base_url=settings.LLM_MODEL_URL,
-                    timeout=45,
-                    max_retries=1,
-                    **build_bifrost_streaming_kwargs(settings.LLM_MODEL_URL),
-                )
-                resp = await llm.ainvoke([
-                    SystemMessage(content=SECTOR_SYSTEM_PROMPT),
-                    HumanMessage(content=user_msg),
-                ])
-                content = resp.content.strip() if isinstance(resp.content, str) else str(resp.content).strip()
+                content = (
+                    await LLMFactory.invoke_for_broadcast(
+                        [
+                            SystemMessage(content=SECTOR_SYSTEM_PROMPT),
+                            HumanMessage(content=user_msg),
+                        ],
+                        temperature=0.1,
+                        max_tokens=700,
+                    )
+                ).strip()
             match = re.search(r"\{.*\}", content, re.DOTALL)
             if match:
                 data = json.loads(match.group(0))
@@ -749,23 +744,15 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
             )
             user_prompt = f"Data Komoditas Terkini:\n{live_comm_body or 'Minyak Brent menguat, Emas stabil'}\nTop Mover Komoditas: {top_name or 'Minyak Mentah Brent'} ({top_pct or '+2.5%'})"
 
-            llm = ChatOpenAI(
-                model=settings.LLM_MODEL,
+            raw_text = await LLMFactory.invoke_for_broadcast(
+                [
+                    SystemMessage(content=system_prompt),
+                    HumanMessage(content=user_prompt),
+                ],
                 temperature=0.2,
-                api_key=settings.ORCAROUTER_API_KEY,
-                base_url=settings.LLM_MODEL_URL,
-                timeout=45,
-                max_retries=1,
-                **build_bifrost_streaming_kwargs(settings.LLM_MODEL_URL),
+                max_tokens=900,
             )
-            resp = await llm.ainvoke([
-                SystemMessage(content=system_prompt),
-                HumanMessage(content=user_prompt),
-            ])
-            raw_text = resp.content.strip() if isinstance(resp.content, str) else str(resp.content).strip()
-            raw_text = re.sub(r"^```(?:json)?\s*", "", raw_text)
-            raw_text = re.sub(r"\s*```$", "", raw_text)
-            parsed = json.loads(raw_text)
+            parsed = LLMFactory.extract_json_dict(raw_text)
             if parsed.get("macro_text"):
                 macro_text = parsed["macro_text"]
             if parsed.get("bullish_sectors"):
@@ -1769,20 +1756,16 @@ Tolong berikan sintesis dan prospek pasarnya sekarang dalam Bahasa Indonesia tan
                 data = r.json()
                 text = data.get("message", {}).get("content", "").strip()
             else:
-                llm = ChatOpenAI(
-                    model=settings.LLM_MODEL,
-                    temperature=0.3,
-                    api_key=settings.ORCAROUTER_API_KEY,
-                    base_url=settings.LLM_MODEL_URL,
-                    timeout=45,
-                    max_retries=1,
-                    **build_bifrost_streaming_kwargs(settings.LLM_MODEL_URL),
-                )
-                resp = await llm.ainvoke([
-                    SystemMessage(content=system_prompt),
-                    HumanMessage(content=user_prompt),
-                ])
-                text = resp.content.strip() if isinstance(resp.content, str) else str(resp.content).strip()
+                text = (
+                    await LLMFactory.invoke_for_broadcast(
+                        [
+                            SystemMessage(content=system_prompt),
+                            HumanMessage(content=user_prompt),
+                        ],
+                        temperature=0.3,
+                        max_tokens=700,
+                    )
+                ).strip()
 
             text = re.sub(r"\b(AI|Kecerdasan Buatan|WAHA)\b", "analis pasar", text, flags=re.IGNORECASE)
             return text

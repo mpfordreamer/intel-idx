@@ -75,25 +75,33 @@ class Settings(BaseSettings):
         description="Redis connection URL for caching and rate limiting",
     )
 
-    # AI Router Mode Switcher ("bifrost" active for global; "hermes" for IHSG/Gold Phase 1 deep reasoning)
+    # AI Router Mode Switcher ("default"/9router global; "bifrost" for IHSG Macro & Gold; "hermes" for Tanya AI Terminal)
     AI_ROUTER_MODE: str = Field(
-        default="bifrost",
+        default="default",
         description="Global AI router default ('default', 'bifrost', 'hermes', or '9router')",
     )
     XAU_AI_ROUTER_MODE: str = Field(
         default="bifrost",
-        description="AI router mode for fast /gold-analysis (XAU) calls: 'default', 'bifrost', 'hermes', or '9router'",
+        description="AI router mode for /gold-analysis (XAU): 'default', 'bifrost', 'hermes', or '9router'",
     )
     IHSG_AI_ROUTER_MODE: str = Field(
         default="bifrost",
-        description="AI router mode for fast /ihsg (IDX) calls: 'default', 'bifrost', 'hermes', or '9router'",
+        description="AI router mode for /ihsg (IDX macro): 'default', 'bifrost', 'hermes', or '9router'",
+    )
+    STOCKS_AI_ROUTER_MODE: str = Field(
+        default="9router",
+        description="AI router mode for single-stock ticker forensics (/idx/stocks & /us/stocks)",
+    )
+    BROADCAST_AI_ROUTER_MODE: str = Field(
+        default="9router",
+        description="AI router mode for all broadcast and worker pipeline jobs",
     )
     HERMES_DEEP_ROUTER_MODE: str = Field(
         default="hermes",
-        description="AI router mode for deep forensic/council endpoints (Phase 1: IHSG & Gold)",
+        description="AI router mode for Hermes Agent Terminal / deep chat",
     )
 
-    # Remote Hermes Agent Configuration (Phase 1 active for IHSG & Gold deep reasoning)
+    # Remote Hermes Agent Configuration
     HERMES_BASE_URL: str | None = Field(default=None, description="Hermes OpenAI-compatible base URL (/v1)")
     HERMES_API_URL: str | None = Field(default=None, description="Hermes base API URL (without /v1)")
     HERMES_CHAT_ENDPOINT: str | None = Field(default=None, description="Hermes chat completions endpoint")
@@ -102,12 +110,18 @@ class Settings(BaseSettings):
     HERMES_MODEL: str = Field(default="hermes", description="Target Hermes Model name")
     HERMES_API_SERVER_KEY: str | None = Field(default=None, description="API server key for Hermes Gateway")
 
-    # BIFROST GATEWAY (Active Primary LLM Provider)
+    # BIFROST GATEWAY (IHSG Macro & Gold XAU Primary Router)
     BIFROST_BASE_URL: str | None = Field(default=None, description="Bifrost OpenAI-compatible gateway URL")
     BIFROST_API_KEY: str | None = Field(default=None, description="Bifrost Virtual API Key")
-    LLM_MODEL_NAME: str = Field(default="gemini/gemini-3.5-flash", description="Target model identifier for Bifrost gateway")
-    OPENAI_BASE_URL: str | None = Field(default=None, description="Optional OpenAI-compatible base URL override")
-    OPENAI_API_KEY: str | None = Field(default=None, description="Optional OpenAI-compatible API key override")
+    LLM_MODEL_NAME: str = Field(default="default", description="Target model identifier for Bifrost gateway")
+
+    # 9ROUTER / OpenAI-compatible Free Combo Gateway (Broadcast, Landing Chat, Stock Tickers, Failover)
+    OPENAI_BASE_URL: str | None = Field(default=None, description="OpenAI-compatible base URL (9Router)")
+    OPENAI_API_KEY: str | None = Field(default=None, description="OpenAI-compatible API key (9Router)")
+    OPENAI_MODEL: str | None = Field(default=None, description="OpenAI-compatible model identifier (e.g. free-model-combo)")
+    NINE_ROUTER_BASE_URL: str | None = Field(default=None, description="9Router OpenAI-compatible gateway URL")
+    NINE_ROUTER_API_KEY: str | None = Field(default=None, description="9Router API Key")
+    NINE_ROUTER_MODEL: str = Field(default="free-model-combo", description="Target model identifier for 9Router gateway")
 
     # Other LLM Providers (Commented out - routed through Bifrost Gateway)
     # LLM_PROVIDER: str = Field(default="tiered", description="LLM Provider Strategy (tiered/gemini/groq/orcarouter/local)")
@@ -133,26 +147,45 @@ class Settings(BaseSettings):
     # HERMES_API_KEY: str = Field(default="hermes-secret-api-key-2026", description="API Key for Hermes authentication")
     # HERMES_MODEL: str = Field(default="hermes", description="Target Hermes Model name")
     # HERMES_GATEWAY_URL: str = Field(default="http://localhost:8642", description="Nous Research Hermes Agent Gateway URL")
-    # HERMES_API_SERVER_KEY: str = Field(default="...", description="API server key for Hermes Agent Gateway")
-    #
-    # NINE_ROUTER_BASE_URL: str = Field(default="http://127.0.0.1:20128/v1", description="9Router OpenAI-compatible gateway URL")
-    # NINE_ROUTER_API_KEY: str | None = Field(default=None, description="9Router API Key")
-    # NINE_ROUTER_MODEL: str = Field(default="gemini-2.5-flash", description="Target model identifier for 9Router gateway")
+    @property
+    def NINE_ROUTER_EFFECTIVE_URL(self) -> str:
+        raw = (self.NINE_ROUTER_BASE_URL or "").strip().rstrip("/")
+        if raw:
+            return raw
+        openai_url = (self.OPENAI_BASE_URL or "").strip().rstrip("/")
+        bifrost_url = (self.BIFROST_BASE_URL or "").strip().rstrip("/")
+        if openai_url and openai_url != bifrost_url:
+            return openai_url
+        return ""
+
+    @property
+    def NINE_ROUTER_EFFECTIVE_KEY(self) -> str:
+        return (self.NINE_ROUTER_API_KEY or self.OPENAI_API_KEY or "").strip()
+
+    @property
+    def NINE_ROUTER_EFFECTIVE_MODEL(self) -> str:
+        return (self.OPENAI_MODEL or self.NINE_ROUTER_MODEL or "free-model-combo").strip()
 
     @property
     def LLM_PROVIDER(self) -> str:
-        return "bifrost"
+        return "9router" if self.NINE_ROUTER_EFFECTIVE_URL else "bifrost"
 
     @property
     def LLM_MODEL(self) -> str:
+        if self.NINE_ROUTER_EFFECTIVE_URL:
+            return self.NINE_ROUTER_EFFECTIVE_MODEL
         return self.LLM_MODEL_NAME
 
     @property
     def LLM_MODEL_URL(self) -> str:
+        if self.NINE_ROUTER_EFFECTIVE_URL:
+            return self.NINE_ROUTER_EFFECTIVE_URL
         return (self.BIFROST_BASE_URL or self.OPENAI_BASE_URL or "").strip().rstrip("/")
 
     @property
     def ORCAROUTER_API_KEY(self) -> str:
+        if self.NINE_ROUTER_EFFECTIVE_URL:
+            return self.NINE_ROUTER_EFFECTIVE_KEY
         return (self.BIFROST_API_KEY or self.OPENAI_API_KEY or "").strip()
 
     # Qdrant Vector Database Configuration

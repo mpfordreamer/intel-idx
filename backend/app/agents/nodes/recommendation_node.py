@@ -1,11 +1,10 @@
 import json
 import re
 from langchain_core.messages import SystemMessage, HumanMessage
-from langchain_openai import ChatOpenAI
 from app.agents.state import AgentState
 from app.config import get_settings
 from app.repositories.event_repository import EventRepository
-from app.services.llm_factory import build_bifrost_streaming_kwargs
+from app.services.llm_factory import LLMFactory
 from app.services.prompt import RECOMMENDATION_SYSTEM_PROMPT
 from app.services.rating_engine import (
     calculate_objective_rating,
@@ -352,20 +351,10 @@ async def recommendation_node(state: AgentState) -> dict:
         except Exception as e:
             logger.debug(f"Could not load historical events for {doc.ticker}: {e}")
 
-    if not LLMCircuitBreaker.is_available():
+    if not LLMFactory.is_purpose_available("broadcast"):
         return _fallback_recommendation(cat, extracted, doc.title, doc.raw_text, doc.ticker, is_us=is_us)
 
     try:
-        llm = ChatOpenAI(
-            model=settings.LLM_MODEL,
-            temperature=0,
-            api_key=settings.ORCAROUTER_API_KEY,
-            base_url=settings.LLM_MODEL_URL,
-            timeout=600,
-            max_retries=0,
-            **build_bifrost_streaming_kwargs(settings.LLM_MODEL_URL),
-        )
-
         dossier_section = f"\n{state.get('emiten_dossier')}\n" if state.get("emiten_dossier") else ""
 
         user_content = (
@@ -385,18 +374,12 @@ async def recommendation_node(state: AgentState) -> dict:
             HumanMessage(content=user_content),
         ]
 
-        res = await llm.ainvoke(prompt_messages)
+        content_str = (
+            await LLMFactory.invoke_for_broadcast(prompt_messages, temperature=0.0, max_tokens=900)
+        ).strip()
         LLMCircuitBreaker.record_success()
-        content_str = res.content.strip() if isinstance(res.content, str) else str(res.content).strip()
 
-        # Try to parse JSON output
-        parsed_json = None
-        json_match = re.search(r"\{.*\}", content_str, re.DOTALL)
-        if json_match:
-            try:
-                parsed_json = json.loads(json_match.group(0))
-            except Exception:
-                pass
+        parsed_json = LLMFactory.extract_json_dict(content_str) or None
 
         if parsed_json and isinstance(parsed_json, dict):
             rec_class = parsed_json.get("primary_stance", "").strip()
