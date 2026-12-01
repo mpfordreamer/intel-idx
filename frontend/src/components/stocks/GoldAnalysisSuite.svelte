@@ -530,11 +530,6 @@
           {$language === 'en' ? 'DATA ARBITRAGE ENGINE' : 'MESIN ARBITRASE DATA'}
         </span>
       </div>
-      <p class="section-subtitle-dashboard">
-        {$language === 'en'
-          ? 'Unified Spot Gold (XAU/USD) quantitative intelligence: data divergence evaluation, Expert AI Agent consensus, and official economic calendar.'
-          : 'Pusat analisis terpadu Spot Gold (XAU/USD): evaluasi divergensi data rilis simultan, konsensus Expert AI Agent, dan kalender ekonomi resmi.'}
-      </p>
     </div>
 
     <div class="flex items-center text-xs shrink-0">
@@ -652,9 +647,6 @@
           <h2 class="section-title-dashboard">
             {activeArbitrageTemplate ? activeArbitrageTemplate.catalyst_name : ($language === 'en' ? "Simultaneous Release Arbitrage Evaluation" : "Evaluasi Arbitrase Data Rilis")}
           </h2>
-          <p class="section-subtitle-dashboard max-w-2xl leading-relaxed">
-            {activeArbitrageTemplate ? activeArbitrageTemplate.dominant_rule : ($language === 'en' ? "Analyzing simultaneous sub-data prints (Actual vs Forecast vs Previous) to detect market divergence and headline trap risks." : "Menganalisis sub-data simultan (Actual vs Forecast vs Previous) untuk mendeteksi divergensi pasar dan jebakan headline.")}
-          </p>
         </div>
 
         <!-- Catalyst Pills & Single What-If Simulation Control -->
@@ -954,11 +946,6 @@
               {$language === 'en' ? 'LIVE TV SYNC' : 'SINKRONISASI TV LIVE'}
             </span>
           </div>
-          <p class="section-subtitle-dashboard">
-            {$language === 'en'
-              ? "Schedule of institutional macroeconomic releases, inflation prints, and central bank catalysts."
-              : "Jadwal rilis resmi indikator makroekonomi, inflasi, tenaga kerja, dan suku bunga acuan bank sentral."}
-          </p>
         </div>
       </div>
 

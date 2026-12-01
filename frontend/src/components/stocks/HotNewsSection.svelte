@@ -783,9 +783,6 @@
               {$t("news.top_stories")}
             </h3>
           </div>
-          <p class="section-subtitle-dashboard">
-            {$t("news.feed_subtitle")}
-          </p>
         </div>
 
         <div class="flex items-center gap-3 flex-wrap">

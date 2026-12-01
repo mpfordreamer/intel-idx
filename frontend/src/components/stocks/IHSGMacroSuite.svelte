@@ -163,9 +163,6 @@
           <h2 class="section-title-dashboard flex items-center gap-2">
             {$t("stocks.ihsg_ai_analysis")}
           </h2>
-          <p class="section-subtitle-dashboard">
-            {$t("stocks.ihsg_ai_analysis_sub")}
-          </p>
         </div>
       </div>
 
@@ -336,9 +333,6 @@
           <Coins size={20} class="text-amber-400" />
           {$t("stocks.commodity_radar")}
         </h3>
-        <p class="section-subtitle-dashboard max-w-3xl">
-          {$t("stocks.commodity_radar_sub")}
-        </p>
       </div>
 
       <!-- Classification Filter Buttons: Bullish / Bearish / All -->

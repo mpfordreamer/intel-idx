@@ -139,9 +139,6 @@
           <h2 class="section-title-dashboard flex items-center gap-2">
             {$t("stocks.us_ai_analysis")}
           </h2>
-          <p class="section-subtitle-dashboard">
-            {$t("stocks.us_ai_analysis_sub")}
-          </p>
         </div>
       </div>
 
@@ -320,9 +317,6 @@
           <Buildings size={20} class="text-blue-400" />
           {$t("stocks.us_sector_radar")}
         </h3>
-        <p class="section-subtitle-dashboard max-w-3xl">
-          {$t("stocks.us_sector_radar_sub")}
-        </p>
       </div>
       <div class="flex items-center gap-2">
         <span class="px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-slate-800/80 text-slate-300 border border-white/5">

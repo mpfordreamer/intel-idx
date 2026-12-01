@@ -275,11 +275,6 @@
       <h2 class="section-title-dashboard">
         {$language === 'en' ? 'Global Economic Wire & Transmission Vectors' : 'Kawat Berita Ekonomi Global & Vektor Transmisi'}
       </h2>
-      <p class="section-subtitle-dashboard max-w-2xl">
-        {$language === 'en'
-          ? 'Comprehensive top-down surveillance of central bank rate policies, currency valuation indexes, inflation dynamics, and capital flow transmission for institutional investors.'
-          : 'Pemantauan berjenjang kebijakan suku bunga bank sentral dunia, indeks valas, tren inflasi, dan transmisi arus modal bagi keputusan investasi portofolio.'}
-      </p>
     </div>
 
     <div class="flex items-center gap-3 shrink-0">

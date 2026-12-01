@@ -121,11 +121,6 @@
             ? 'Cross-Asset Macro & Commodity AI Advisor'
             : 'Keputusan Investasi Lintas Aset (Makro & Komoditas)'}
         </h2>
-        <p class="text-xs text-slate-400 mt-0.5">
-          {$language === 'en'
-            ? 'Powered by Hermes AI · Daily 06:15 WIB Sync · 6 Sector Sub-Agents + RSI, MA Reversals & SMC S&R'
-            : 'Ditenagai Hermes AI · Sinkronisasi Harian 06:15 WIB · 6 Sub-Agent Sektor + RSI, MA Reversals & SMC S&R'}
-        </p>
       </div>
     </div>
 

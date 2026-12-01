@@ -112,20 +112,21 @@ async def get_commodities_charts(
 
 @router.get(
     "/charts/{ticker:path}",
-    summary="Get multi-timeframe chart points (1D, 1W, 1M, YTD, 1Y, 3Y, 5Y) from open-source feeds",
+    summary="Get multi-timeframe chart points (1D, 1W, 1M, YTD, 1Y, 3Y, 5Y) with selectable candle interval",
     status_code=status.HTTP_200_OK,
 )
 async def get_multi_timeframe_chart(
     ticker: str,
     timeframe: str = Query(default="1D", description="Timeframe: '1D', '1W', '1M', 'YTD', '1Y', '3Y', or '5Y'"),
+    interval: str | None = Query(default=None, description="Optional candle duration: '1m', '5m', '15m', '30m', '1h', '4h', '1D', '1W', '1M'"),
 ):
     """
-    Returns time series close points and metadata for interactive SVG charts.
-    Sourced from 100% free, open-source Binance Klines and Yahoo Finance v8 Rapid API.
+    Returns time series close points, OHLCV candles, and metadata for interactive SVG charts.
+    Sourced from 100% free, open-source Binance Klines and Yahoo/CNBC feeds.
     """
     from app.services.market_data_service import MarketDataService
     try:
-        return await MarketDataService.get_chart_data(ticker=ticker, timeframe=timeframe)
+        return await MarketDataService.get_chart_data(ticker=ticker, timeframe=timeframe, interval=interval)
     except Exception as e:
         logger.error(f"[ROUTER_ERROR] Error fetching chart data for {ticker}: {e}", endpoint=f"/charts/{ticker}", ticker=ticker, timeframe=timeframe, error=str(e), exc_info=True)
         raise HTTPException(

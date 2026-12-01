@@ -153,9 +153,6 @@
           <h1 class="font-outfit font-extrabold text-2xl sm:text-3xl md:text-4xl text-white tracking-tight">
             {$t("stocks.title")}
           </h1>
-          <p class="text-sm md:text-base text-slate-400 mt-2 max-w-3xl">
-            {$t("stocks.subtitle")}
-          </p>
         </div>
         <!-- Hermes AI Action Buttons -->
         <div class="flex items-center gap-2 shrink-0 mt-1">

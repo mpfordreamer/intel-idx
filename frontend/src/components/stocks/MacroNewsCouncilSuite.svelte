@@ -329,11 +329,6 @@
               {$language === 'en' ? 'DATA ARBITRAGE ENGINE' : 'MESIN ARBITRASE DATA'}
             </span>
           </div>
-          <p class="section-subtitle-dashboard leading-relaxed max-w-2xl">
-            {$language === 'en'
-              ? 'Unified Spot Gold (XAU/USD) quantitative intelligence: data divergence evaluation, Expert AI Agent consensus, and official economic calendar.'
-              : 'Pusat analisis terpadu Spot Gold (XAU/USD): evaluasi divergensi data rilis simultan, konsensus Expert AI Agent, dan kalender ekonomi resmi.'}
-          </p>
         </div>
 
         <!-- Right: Single CTA Button to New Dedicated Page -->

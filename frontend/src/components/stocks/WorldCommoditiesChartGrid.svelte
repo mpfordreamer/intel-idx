@@ -193,9 +193,6 @@
       <h2 class="section-title-dashboard">
         {$t("macro.title")}
       </h2>
-      <p class="section-subtitle-dashboard">
-        {$t("macro.subtitle")}
-      </p>
     </div>
 
     <!-- Live indicator badge with active pulsing indicator -->

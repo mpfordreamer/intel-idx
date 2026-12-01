@@ -32,11 +32,6 @@
             ? 'Hermes News Classification & Summary'
             : 'Klasifikasi & Ringkasan Berita Lintas Pasar'}
         </h2>
-        <p class="text-xs text-slate-400 mt-0.5">
-          {$language === 'en'
-            ? 'Concise sector digests across Indonesian Macro, US Macro, Global Macro, Gold, Silver, and Crypto.'
-            : 'Ringkasan padat lintas kategori Makro Indonesia, Makro AS, Makro Global, Emas, Perak, dan Kripto.'}
-        </p>
       </div>
     </div>
 

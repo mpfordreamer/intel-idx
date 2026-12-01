@@ -81,6 +81,18 @@ BINANCE_TIMEFRAME_CONFIG = {
     "5Y": {"interval": "1M", "limit": 60},
 }
 
+INTERVAL_MAP: Dict[str, Dict[str, Any]] = {
+    "1M": {"binance": "1m", "yahoo": "1m", "bucket_seconds": 60, "binance_limit": 180},
+    "5M": {"binance": "5m", "yahoo": "5m", "bucket_seconds": 300, "binance_limit": 120},
+    "15M": {"binance": "15m", "yahoo": "15m", "bucket_seconds": 900, "binance_limit": 96},
+    "30M": {"binance": "30m", "yahoo": "30m", "bucket_seconds": 1800, "binance_limit": 96},
+    "1H": {"binance": "1h", "yahoo": "60m", "bucket_seconds": 3600, "binance_limit": 120},
+    "4H": {"binance": "4h", "yahoo": "60m", "bucket_seconds": 14400, "binance_limit": 120},
+    "1D": {"binance": "1d", "yahoo": "1d", "bucket_seconds": 86400, "binance_limit": 120},
+    "1W": {"binance": "1w", "yahoo": "1wk", "bucket_seconds": 604800, "binance_limit": 156},
+    "1MO": {"binance": "1M", "yahoo": "1mo", "bucket_seconds": 2592000, "binance_limit": 60},
+}
+
 SYMBOL_MAP = {
     "BTC": "BTC-USD",
     "IHSG": "^JKSE",
@@ -126,15 +138,34 @@ class MarketDataService:
     and PostgreSQL SSOT fallbacks.
     """
 
+    @staticmethod
+    def _normalize_interval(timeframe: str, interval: Optional[str]) -> Optional[str]:
+        if not interval or not str(interval).strip():
+            return None
+        raw = str(interval).strip().upper()
+        if raw == "1M" and timeframe.strip().upper() in ("1Y", "3Y", "5Y"):
+            return "1MO"
+        if raw == "1MO":
+            return "1MO"
+        if raw in INTERVAL_MAP:
+            return raw
+        return None
+
     @classmethod
-    async def get_chart_data(cls, ticker: str, timeframe: str = "1D") -> Dict[str, Any]:
+    async def get_chart_data(
+        cls,
+        ticker: str,
+        timeframe: str = "1D",
+        interval: Optional[str] = None,
+    ) -> Dict[str, Any]:
         sym = ticker.strip().upper()
         tf = timeframe.strip().upper()
         if tf not in TIMEFRAME_CONFIG:
             tf = "1D"
+        eff_interval = cls._normalize_interval(tf, interval)
 
         # 0. Check Two-Tier Cache (L1 Redis + L2 Persistent SQLite) — skip flat baseline caches
-        cache_key = f"chart:{sym}:{tf}"
+        cache_key = f"chart:{sym}:{tf}:{eff_interval}" if eff_interval else f"chart:{sym}:{tf}"
         cached = await YahooRateLimiterAndCache.get_cached(cache_key)
         if (
             cached
@@ -148,7 +179,7 @@ class MarketDataService:
         # 1. Primary Route for BTC & XAU (Gold): Binance Public Kline API (Zero Cloudflare, Zero Auth, 100% Reliable)
         if sym in ("BTC", "XAU"):
             binance_sym = "BTCUSDT" if sym == "BTC" else "PAXGUSDT"
-            binance_res = await cls._fetch_binance_klines(binance_sym, tf, sym)
+            binance_res = await cls._fetch_binance_klines(binance_sym, tf, sym, interval=eff_interval)
             if binance_res:
                 ttl = TTL_1D_CHART if tf == "1D" else TTL_HISTORICAL_CHART
                 await YahooRateLimiterAndCache.set_cached(cache_key, binance_res, ttl_seconds=ttl)
@@ -162,8 +193,9 @@ class MarketDataService:
             ]
 
             cfg = TIMEFRAME_CONFIG[tf]
-            intervals_to_try = [cfg["interval"]]
-            if tf == "1W":
+            req_yahoo_itv = INTERVAL_MAP[eff_interval]["yahoo"] if eff_interval else cfg["interval"]
+            intervals_to_try = [req_yahoo_itv]
+            if tf == "1W" and not eff_interval:
                 intervals_to_try = ["60m", "1h", "30m", "15m", "1d"]
 
             yahoo_mirrors = [
@@ -285,7 +317,7 @@ class MarketDataService:
 
         # 3. Cloudflare-immune Fallback for XAU (Gold): Binance PAXG/USDT
         if sym == "XAU":
-            paxg_res = await cls._fetch_binance_klines("PAXGUSDT", tf, sym)
+            paxg_res = await cls._fetch_binance_klines("PAXGUSDT", tf, sym, interval=eff_interval)
             if paxg_res:
                 logger.info("Successfully fetched XAU chart series via Binance PAXGUSDT (Cloudflare-immune fallback)")
                 ttl = TTL_1D_CHART if tf == "1D" else TTL_HISTORICAL_CHART
@@ -293,7 +325,7 @@ class MarketDataService:
                 return paxg_res
 
         # 3.5 Datacenter-Resilient CNBC Harmony OHLCV Failover (IHSG, SPX, Global Indices & US Equities)
-        cnbc_res = await cls._fetch_cnbc_chart(sym, tf)
+        cnbc_res = await cls._fetch_cnbc_chart(sym, tf, interval=eff_interval)
         if cnbc_res:
             ttl = TTL_1D_CHART if tf == "1D" else TTL_HISTORICAL_CHART
             await YahooRateLimiterAndCache.set_cached(cache_key, cnbc_res, ttl_seconds=ttl)
@@ -462,18 +494,23 @@ class MarketDataService:
 
     @classmethod
     async def _fetch_binance_klines(
-        cls, binance_symbol: str, timeframe: str, display_ticker: str
+        cls,
+        binance_symbol: str,
+        timeframe: str,
+        display_ticker: str,
+        interval: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """
         Fetches authentic candle OHLCV series from Binance Public REST API.
         100% Free, zero-auth, and completely immune to Cloudflare / anti-bot challenges.
         """
         cfg = BINANCE_TIMEFRAME_CONFIG.get(timeframe, BINANCE_TIMEFRAME_CONFIG["1D"])
+        itv_cfg = INTERVAL_MAP.get(interval or "", {})
         url = "https://api.binance.com/api/v3/klines"
         params = {
             "symbol": binance_symbol,
-            "interval": cfg["interval"],
-            "limit": cfg["limit"],
+            "interval": itv_cfg.get("binance") or cfg["interval"],
+            "limit": itv_cfg.get("binance_limit") or cfg["limit"],
         }
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -614,7 +651,9 @@ class MarketDataService:
         return sampled[-max_bars:]
 
     @classmethod
-    async def _fetch_cnbc_chart(cls, sym: str, timeframe: str) -> Optional[Dict[str, Any]]:
+    async def _fetch_cnbc_chart(
+        cls, sym: str, timeframe: str, interval: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
         """
         Fetches authentic OHLCV candles from CNBC Harmony REST API.
         Resilient on datacenter VPS IPs when Yahoo Finance v8 returns HTTP 429.
@@ -670,22 +709,23 @@ class MarketDataService:
             latest_ts = parsed[-1]["time"]
             latest_year = datetime.fromtimestamp(latest_ts, tz=timezone.utc).year
 
+            custom_bucket = INTERVAL_MAP.get(interval or "", {}).get("bucket_seconds", 0)
             if tf == "1D":
                 session_cut = latest_ts - (36 * 3600)
                 windowed = [b for b in parsed if b["time"] >= session_cut]
                 if len(windowed) >= 5:
                     parsed = windowed
-                candles = cls._bucket_and_cap_candles(parsed, bucket_seconds=300, max_bars=90)
+                candles = cls._bucket_and_cap_candles(parsed, bucket_seconds=custom_bucket or 300, max_bars=120)
             elif tf == "1W":
-                candles = cls._bucket_and_cap_candles(parsed, bucket_seconds=3600, max_bars=85)
+                candles = cls._bucket_and_cap_candles(parsed, bucket_seconds=custom_bucket or 3600, max_bars=110)
             elif tf == "1M":
                 cutoff = latest_ts - (31 * 86400)
                 windowed = [b for b in parsed if b["time"] >= cutoff]
-                candles = windowed if len(windowed) >= 5 else parsed[-22:]
+                candles = cls._bucket_and_cap_candles(windowed or parsed[-22:], bucket_seconds=custom_bucket, max_bars=110)
             elif tf == "YTD":
                 jan1 = int(datetime(latest_year, 1, 1, tzinfo=timezone.utc).timestamp())
                 windowed = [b for b in parsed if b["time"] >= jan1]
-                candles = cls._bucket_and_cap_candles(windowed or parsed, bucket_seconds=0, max_bars=120)
+                candles = cls._bucket_and_cap_candles(windowed or parsed, bucket_seconds=custom_bucket, max_bars=120)
             elif tf == "1Y":
                 cutoff = latest_ts - (366 * 86400)
                 windowed = [b for b in parsed if b["time"] >= cutoff]

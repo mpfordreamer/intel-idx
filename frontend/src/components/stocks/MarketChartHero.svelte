@@ -21,6 +21,48 @@
   type TimeframeOption = typeof timeframes[number];
   let timeframe: TimeframeOption = '1D';
 
+  const INTERVAL_OPTIONS: Record<TimeframeOption, string[]> = {
+    '1D': ['1m', '5m', '15m', '30m', '1h'],
+    '1W': ['15m', '30m', '1h', '4h'],
+    '1M': ['1h', '4h', '1D'],
+    'YTD': ['1h', '4h', '1D'],
+    '1Y': ['1D', '1W'],
+    '3Y': ['1D', '1W'],
+    '5Y': ['1W', '1M'],
+  };
+  const DEFAULT_INTERVAL: Record<TimeframeOption, string> = {
+    '1D': '5m',
+    '1W': '1h',
+    '1M': '1D',
+    'YTD': '1D',
+    '1Y': '1W',
+    '3Y': '1W',
+    '5Y': '1M',
+  };
+  const INTERVAL_SECONDS: Record<string, number> = {
+    '1m': 60,
+    '5m': 300,
+    '15m': 900,
+    '30m': 1800,
+    '1h': 3600,
+    '4h': 14400,
+    '1D': 86400,
+    '1W': 604800,
+    '1M': 2592000,
+  };
+  let selectedInterval: string = '5m';
+  $: availableIntervals = INTERVAL_OPTIONS[timeframe] || ['5m'];
+  $: activeIntervalSeconds = INTERVAL_SECONDS[selectedInterval] || 300;
+
+  function selectTimeframe(tf: TimeframeOption) {
+    timeframe = tf;
+    const opts = INTERVAL_OPTIONS[tf];
+    if (!opts.includes(selectedInterval)) {
+      selectedInterval = DEFAULT_INTERVAL[tf];
+    }
+    liveTickHistory = {};
+  }
+
   // Dual-mode chart presentation: Lilin [Candlestick] or Garis [Line & Area]
   let chartType: 'line' | 'candlestick' = 'candlestick';
 
@@ -44,9 +86,9 @@
 
   async function syncHeroChart(silent: boolean = true) {
     if (!activeAsset?.ticker) return;
-    const reqKey = `${activeAsset.ticker}_${timeframe}`;
+    const reqKey = `${activeAsset.ticker}_${timeframe}_${selectedInterval}`;
     try {
-      const res = await stockGridService.getMultiTimeframeChart(activeAsset.ticker, timeframe, silent);
+      const res = await stockGridService.getMultiTimeframeChart(activeAsset.ticker, timeframe, silent, selectedInterval);
       if (activeReqKey === reqKey && res?.points && res.points.length > 0) {
         timeframePoints = res.points;
         timeframeTimestamps = res.timestamps || [];
@@ -75,20 +117,22 @@
     if (heroSyncTimer) clearInterval(heroSyncTimer);
   });
 
-  // Record incoming WebSocket ticks on 1D so index & macro charts visibly extend live
+  // Group incoming WebSocket ticks according to the active 1L candle interval setting
   $: if (timeframe === '1D' && activeAsset?.ticker) {
     const tick = $marketTicks[activeAsset.ticker];
     if (tick?.price && tick.price > 0) {
-      const key = activeAsset.ticker;
+      const key = `${activeAsset.ticker}_${selectedInterval}`;
       const buf = liveTickHistory[key] || [];
       const ts = tick.timestamp || Math.floor(Date.now() / 1000);
+      const stepSec = activeIntervalSeconds || 300;
+      const bucketTs = Math.floor(ts / stepSec) * stepSec;
       const lastBar = buf[buf.length - 1];
-      if (!lastBar || ts - lastBar.time >= 15 || lastBar.close !== tick.price) {
+      if (!lastBar || bucketTs > lastBar.time) {
         const anchor = lastBar?.close ?? (timeframePoints?.length ? timeframePoints[timeframePoints.length - 1] : tick.price);
         const diffPct = anchor > 0 ? Math.abs((tick.price - anchor) / anchor) * 100 : 0;
         if (diffPct <= 5.0) {
           const nextBar: CandleDataPoint = {
-            time: ts,
+            time: bucketTs,
             timestamp: ts,
             open: anchor,
             high: Math.max(anchor, tick.price),
@@ -101,6 +145,18 @@
             [key]: [...buf.slice(-29), nextBar],
           };
         }
+      } else if (bucketTs === lastBar.time && lastBar.close !== tick.price) {
+        const updatedBar: CandleDataPoint = {
+          ...lastBar,
+          timestamp: ts,
+          high: Math.max(lastBar.high, tick.price),
+          low: Math.min(lastBar.low, tick.price),
+          close: tick.price,
+        };
+        liveTickHistory = {
+          ...liveTickHistory,
+          [key]: [...buf.slice(0, -1), updatedBar],
+        };
       }
     }
   }
@@ -109,7 +165,7 @@
     if (isRefreshing || !activeAsset.ticker) return;
     isRefreshing = true;
     try {
-      const res = await stockGridService.getMultiTimeframeChart(activeAsset.ticker, timeframe, true);
+      const res = await stockGridService.getMultiTimeframeChart(activeAsset.ticker, timeframe, true, selectedInterval);
       if (res?.points && res.points.length > 0) {
         timeframePoints = res.points;
         timeframeTimestamps = res.timestamps || [];
@@ -374,16 +430,16 @@
   $: srcMeta = getSourceMeta(activeAsset.ticker, activeAsset.market);
   $: tvChartUrl = getTradingViewChartUrl(activeAsset.ticker, activeAsset.market);
 
-  // Fetch timeframe chart series when active asset or timeframe changes
-  $: if (activeAsset.ticker && timeframe) {
-    const reqKey = `${activeAsset.ticker}_${timeframe}`;
+  // Fetch timeframe + candle interval chart series whenever selection changes
+  $: if (activeAsset.ticker && timeframe && selectedInterval) {
+    const reqKey = `${activeAsset.ticker}_${timeframe}_${selectedInterval}`;
     activeReqKey = reqKey;
     isTimeframeLoading = true;
     hoverIndex = null;
     isPinned = false;
 
     stockGridService
-      .getMultiTimeframeChart(activeAsset.ticker, timeframe)
+      .getMultiTimeframeChart(activeAsset.ticker, timeframe, false, selectedInterval)
       .then((res) => {
         if (activeReqKey === reqKey && res?.points && res.points.length > 0) {
           timeframePoints = res.points;
@@ -416,7 +472,7 @@
         : [];
 
     if (timeframe === '1D') {
-      const appended = liveTickHistory[activeAsset.ticker] || [];
+      const appended = liveTickHistory[`${activeAsset.ticker}_${selectedInterval}`] || [];
       const lastBaseTs = timeframeTimestamps.length > 0 ? timeframeTimestamps[timeframeTimestamps.length - 1] : 0;
       for (const bar of appended) {
         if (bar.time > lastBaseTs && base.length > 0) {
@@ -466,7 +522,7 @@
     }
 
     if (timeframe === '1D' && base.length > 0) {
-      const appended = liveTickHistory[activeAsset.ticker] || [];
+      const appended = liveTickHistory[`${activeAsset.ticker}_${selectedInterval}`] || [];
       for (const bar of appended) {
         const lastBase = base[base.length - 1];
         if (bar.time > (lastBase.time || 0)) {
@@ -474,6 +530,14 @@
           if (diffPct <= 3.5) {
             base.push({ ...bar });
           }
+        } else if (bar.time === lastBase.time) {
+          base[base.length - 1] = {
+            ...lastBase,
+            timestamp: bar.timestamp || lastBase.timestamp,
+            high: Math.max(lastBase.high, bar.high),
+            low: Math.min(lastBase.low, bar.low),
+            close: bar.close,
+          };
         }
       }
 
@@ -484,6 +548,7 @@
         if (diffPct <= 3.5) {
           const last = { ...base[base.length - 1] };
           last.close = liveTick.price;
+          last.timestamp = liveTick.timestamp || Math.floor(Date.now() / 1000);
           last.high = Math.max(last.high, liveTick.price);
           last.low = Math.min(last.low, liveTick.price);
           base[base.length - 1] = last;
@@ -646,22 +711,9 @@
 
       let rawTs = timeframeTimestamps && timeframeTimestamps[idx];
       if (!rawTs) {
-        // Dynamic sliding window from client clock: time is running (zero hardcoded strings)
-        if (timeframe === '1D') {
-          rawTs = nowSec - Math.floor((1 - ratio) * 86400);
-        } else if (timeframe === '1W') {
-          rawTs = nowSec - Math.floor((1 - ratio) * 7 * 86400);
-        } else if (timeframe === '1M') {
-          rawTs = nowSec - Math.floor((1 - ratio) * 30 * 86400);
-        } else if (timeframe === 'YTD') {
-          rawTs = jan1Sec + Math.floor(ratio * (nowSec - jan1Sec));
-        } else if (timeframe === '1Y') {
-          rawTs = nowSec - Math.floor((1 - ratio) * 365 * 86400);
-        } else if (timeframe === '3Y') {
-          rawTs = nowSec - Math.floor((1 - ratio) * 3 * 365 * 86400);
-        } else {
-          rawTs = nowSec - Math.floor((1 - ratio) * 5 * 365 * 86400);
-        }
+        const stepSec = activeIntervalSeconds || 300;
+        const nowBucket = Math.floor(nowSec / stepSec) * stepSec;
+        rawTs = nowBucket - (coords.length - 1 - idx) * stepSec;
       }
 
       const d = new Date(rawTs * 1000);
@@ -699,25 +751,8 @@
   }
 
   function formatXCoord(idx: number): string {
-    const rawTs = timeframeTimestamps && timeframeTimestamps[idx];
-    if (rawTs) {
-      const d = new Date(rawTs * 1000);
-      if (timeframe === '1D') {
-        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WITA';
-      } else if (timeframe === '1W' || timeframe === '1M') {
-        const dateStr = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
-        const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-        return `${dateStr}, ${timeStr} WITA`;
-      } else if (timeframe === 'YTD') {
-        return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-      } else {
-        return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-      }
-    }
-    if (timeframe === '1D') {
-      return `Pukul 10:${String(idx * 5 % 60).padStart(2, '0')} WITA`;
-    }
-    return `Sesi #${idx + 1}`;
+    const candle = candles && candles[idx];
+    return formatCandleXCoord(idx, candle?.time, candle?.timestamp);
   }
 
   function getCandlePeriodShort(tf: TimeframeOption): string {
@@ -747,21 +782,32 @@
     }
   }
 
-  function formatCandleXCoord(idx: number, rawTimestamp?: number): string {
-    const rawTs = rawTimestamp || (timeframeTimestamps && timeframeTimestamps[idx]);
+  function formatCandleXCoord(idx: number, rawTimestamp?: number, liveTimestamp?: number): string {
+    const stepSec = activeIntervalSeconds || 300;
+    const isIntradayInterval = ['1m', '5m', '15m', '30m', '1h', '4h'].includes(selectedInterval);
+    let rawTs = rawTimestamp || (timeframeTimestamps && timeframeTimestamps[idx]);
     if (!rawTs) {
-      if (timeframe === '1D') {
-        return $language === 'en'
-          ? `10:${String(idx * 5 % 60).padStart(2, '0')} WITA`
-          : `Pukul 10:${String(idx * 5 % 60).padStart(2, '0')} WITA`;
-      }
-      return $language === 'en' ? `Bar #${idx + 1}` : `Batang #${idx + 1}`;
+      const nowBucket = Math.floor(Date.now() / 1000 / stepSec) * stepSec;
+      const total = Math.max(candles.length, points.length, 1);
+      rawTs = nowBucket - (total - 1 - idx) * stepSec;
     }
-    const d = new Date(rawTs * 1000);
-    if (timeframe === '1D') {
-      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WITA';
+
+    const activeTs =
+      idx === Math.max(candles.length, points.length) - 1 && liveTimestamp && liveTimestamp > rawTs
+        ? liveTimestamp
+        : rawTs;
+
+    const d = new Date(activeTs * 1000);
+    if (timeframe === '1D' && isIntradayInterval) {
+      const timeStr = d.toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        ...(selectedInterval === '1m' ? { second: '2-digit' } : {}),
+        hour12: false,
+      });
+      return `${timeStr} WITA`;
     }
-    if (timeframe === '1W') {
+    if (isIntradayInterval || timeframe === '1W') {
       const dateStr = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
       const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
       return `${dateStr}, ${timeStr} WITA`;
@@ -851,19 +897,25 @@
           </button>
         </div>
 
-        {#if chartType === 'candlestick'}
-          <!-- Badge Durasi 1 Batang Lilin Sesuai Timeframe -->
-          <div class="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-white/5 text-[11px] font-mono text-slate-300 select-none">
-            <span class="text-slate-500 font-semibold">1L:</span>
-            <span class="text-amber-400 font-bold">{getCandlePeriodShort(timeframe)}</span>
-          </div>
-        {/if}
+        <!-- Dropdown Durasi 1 Batang Candle (1L) -->
+        <label class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-white/5 text-[11px] font-mono text-slate-300 select-none cursor-pointer">
+          <span class="text-slate-500 font-semibold">1L:</span>
+          <select
+            bind:value={selectedInterval}
+            aria-label={$language === 'en' ? 'Candle interval duration' : 'Durasi per batang candle'}
+            class="bg-transparent text-amber-400 font-bold focus:outline-none cursor-pointer pr-1"
+          >
+            {#each availableIntervals as opt}
+              <option value={opt} class="bg-[#0A0E17] text-white">{opt}</option>
+            {/each}
+          </select>
+        </label>
 
         <div class="flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-white/5 overflow-x-auto max-w-full">
           {#each timeframes as tf}
             <button
               type="button"
-              on:click={() => (timeframe = tf)}
+              on:click={() => selectTimeframe(tf)}
               class={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                 timeframe === tf
                   ? "bg-[#E1242E] text-white shadow-sm"
@@ -1228,11 +1280,11 @@
           <div class="flex items-center justify-between text-[11px] text-slate-400 mb-2 pb-1.5 border-b border-slate-800">
             <div class="flex items-center gap-1.5">
               <Clock size={12} class="text-[#E1242E]" />
-              <span>{formatCandleXCoord(c.idx, c.raw.time)}</span>
+              <span>{formatCandleXCoord(c.idx, c.raw.time, c.raw.timestamp)}</span>
             </div>
             <div class="flex items-center gap-1.5">
               <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-amber-400 border border-slate-700/60 font-semibold">
-                1L: {getCandlePeriodShort(timeframe)}
+                1L: {selectedInterval}
               </span>
               <span class={`font-bold px-1.5 py-0.2 rounded text-[10px] ${barChange >= 0 ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'}`}>
                 {barChange >= 0 ? '+' : ''}{barChange.toFixed(2)}%

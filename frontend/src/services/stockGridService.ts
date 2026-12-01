@@ -231,15 +231,19 @@ export const stockGridService = {
   async getMultiTimeframeChart(
     ticker: string,
     timeframe: string = "1D",
-    forceRefresh: boolean = false
+    forceRefresh: boolean = false,
+    interval?: string
   ): Promise<any> {
     const sym = ticker.toUpperCase();
     const tf = timeframe.toUpperCase();
+    const effItv = interval ? interval.trim() : "";
+    const cacheKeySuffix = effItv ? `${tf}_${effItv}` : tf;
+    const itvParam = effItv ? `&interval=${encodeURIComponent(effItv)}` : "";
     const asset = ["BTC", "IHSG", "SPX", "XAU"].includes(sym) ? (sym as any) : null;
 
     if (asset && !forceRefresh) {
       try {
-        const cached = await getAssetTimeframeChart(asset, tf);
+        const cached = await getAssetTimeframeChart(asset, cacheKeySuffix);
         // TTL: 1D = 60s, 1W = 5m, 1M = 15m, 1Y = 1h, 3Y = 2h, 5Y = 6h
         const ttlMs =
           tf === "1D"
@@ -297,11 +301,11 @@ export const stockGridService = {
         }
 
         const fetchSym = (sym === 'USD/IDR' || sym === 'USDIDR') ? 'USDIDR' : encodeURIComponent(sym);
-        const fresh = await apiFetch<any>(`/api/v1/macro/charts/${fetchSym}?timeframe=${tf}`);
+        const fresh = await apiFetch<any>(`/api/v1/macro/charts/${fetchSym}?timeframe=${tf}${itvParam}`);
         const freshPoints: number[] = Array.isArray(fresh?.points) ? fresh.points : [];
         const isFreshFlat = freshPoints.length >= 2 && Math.min(...freshPoints) === Math.max(...freshPoints);
         if (freshPoints.length > 0 && !isFreshFlat && fresh?.source !== "postgresql_ssot_baseline") {
-          saveAssetTimeframeChart(asset, tf, fresh);
+          saveAssetTimeframeChart(asset, cacheKeySuffix, fresh);
         }
         return fresh;
       } catch (err) {
@@ -309,11 +313,11 @@ export const stockGridService = {
       }
     }
 
-    const fresh = await apiFetch<any>(`/api/v1/macro/charts/${sym}?timeframe=${tf}`);
+    const fresh = await apiFetch<any>(`/api/v1/macro/charts/${sym}?timeframe=${tf}${itvParam}`);
     const freshPoints: number[] = Array.isArray(fresh?.points) ? fresh.points : [];
     const isFreshFlat = freshPoints.length >= 2 && Math.min(...freshPoints) === Math.max(...freshPoints);
     if (asset && freshPoints.length > 0 && !isFreshFlat && fresh?.source !== "postgresql_ssot_baseline") {
-      saveAssetTimeframeChart(asset, tf, fresh);
+      saveAssetTimeframeChart(asset, cacheKeySuffix, fresh);
     }
     return fresh;
   },
