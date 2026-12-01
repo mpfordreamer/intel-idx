@@ -1,10 +1,9 @@
 import re
 import random
 from langchain_core.messages import SystemMessage, HumanMessage
-from langchain_openai import ChatOpenAI
 from app.agents.state import AgentState
 from app.config import get_settings
-from app.services.llm_factory import build_bifrost_streaming_kwargs
+from app.services.llm_factory import LLMFactory
 from app.services.prompt import IMPACT_SYSTEM_PROMPT
 from app.services.sector_mapping import GLOBAL_SOURCES, SP500_TAXONOMY
 from app.utils.llm_circuit_breaker import LLMCircuitBreaker
@@ -140,7 +139,7 @@ async def impact_node(state: AgentState) -> dict:
         or doc.ticker.upper() in us_tickers
     )
 
-    if not LLMCircuitBreaker.is_available():
+    if not LLMFactory.is_purpose_available("broadcast"):
         return {
             "impact_analysis": _fallback_impact_analysis(
                 doc.ticker, cat, extracted, is_us=is_us, title=doc.title, raw_text=doc.raw_text
@@ -148,17 +147,6 @@ async def impact_node(state: AgentState) -> dict:
         }
 
     try:
-        # === CPU-Optimized Configuration ===
-        llm = ChatOpenAI(
-            model=settings.LLM_MODEL,
-            temperature=0,
-            api_key=settings.ORCAROUTER_API_KEY,
-            base_url=settings.LLM_MODEL_URL,
-            timeout=600,
-            max_retries=0,
-            **build_bifrost_streaming_kwargs(settings.LLM_MODEL_URL),
-        )
-
         if is_us:
             sys_prompt = (
                 "You are an expert US Capital Market (Wall Street, S&P 500, NASDAQ, Global Macro) Financial Analyst.\n"
@@ -184,9 +172,8 @@ async def impact_node(state: AgentState) -> dict:
                 )
             ),
         ]
-        res = await llm.ainvoke(prompt_messages)
+        content_str = await LLMFactory.invoke_for_broadcast(prompt_messages, temperature=0.0, max_tokens=700)
         LLMCircuitBreaker.record_success()
-        content_str = res.content if isinstance(res.content, str) else str(res.content)
         return {"impact_analysis": content_str.strip()}
     except Exception as e:
         LLMCircuitBreaker.record_failure(str(e))

@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import re
 import time
@@ -41,8 +42,9 @@ AUTO_HERMES_SYSTEM_PROMPT = (
 )
 
 CUSTOMER_SERVICE_SYSTEM_PROMPT = (
-    f"Role: Concierge for Market Intel Terminal (IDX-Intel & Global Market Intel AI), Ternak Saham. {CAVEMAN_CORE_RULE}\n"
-    "Explain features, Rp 0 WhatsApp (/connect), routes (/market-system, /gold-analysis, /docs). For tickers: brief fact + suggest /market-system."
+    f"Role: Concierge for Ternak Saham (IDX-Intel & Global Market Intel AI). {CAVEMAN_CORE_RULE}\n"
+    "Answer features & Rp 0 WhatsApp alert (/connect) in 2-4 direct lines. Mention UI routes ONLY if asked navigation. "
+    "For tickers: brief fact + suggest /market-system."
 )
 
 CHAT_SYSTEM_PROMPT = (
@@ -552,15 +554,6 @@ class ChatAgentService:
             msg_scan_upper = msg_scan_upper.replace(brand_phrase, " ")
             msg_scan_clean = re.sub(re.escape(brand_phrase), " ", msg_scan_clean, flags=re.IGNORECASE)
 
-        # 3. Dynamic Name & Alias Matching from RAG (ordered longest phrase first)
-        for name_phrase, mapped_ticker in cls._rag_name_to_ticker:
-            # Word boundary matching to avoid substring false positives
-            pattern = rf'(?<![A-Za-z0-9]){re.escape(name_phrase)}(?![A-Za-z0-9])'
-            if re.search(pattern, msg_scan_upper):
-                return mapped_ticker
-
-        # 4. Token Symbol Scan against RAG Tickers
-        tokens = re.findall(r'\b([A-Za-z0-9]{2,6})\b', msg_scan_clean)
         STOPWORDS = {
             "DAN", "YANG", "DENGAN", "UNTUK", "DARI", "PADA", "BAGAIMANA", "PROSPEK",
             "ANALISIS", "SAHAM", "EMITEN", "BISA", "TOLONG", "HALO", "HAI", "APA", "GIMANA",
@@ -568,8 +561,21 @@ class ChatAgentService:
             "KABAR", "BERITA", "TENTANG", "SOAL", "MENGAPA", "KENAPA", "APAKAH", "KALAU",
             "SEPERTI", "TERKAIT", "MENURUT", "PANDANGAN", "ULASAN", "REKOMENDASI", "TARGET",
             "STRATEGI", "HARGA", "YAH", "DONG", "NIH", "DEH", "THE", "AND", "FOR", "WITH",
-            "FROM", "HOW", "WHAT", "ABOUT", "TODAY", "PRICE", "NEWS", "STOCK", "STOCKS"
+            "FROM", "HOW", "WHAT", "ABOUT", "TODAY", "PRICE", "NEWS", "STOCK", "STOCKS",
+            "ADA", "CARA", "FITUR", "GRATIS", "KEUNGGULAN", "PLATFORM", "ALL", "NOW", "NEW",
         }
+
+        # 3. Dynamic Name & Alias Matching from RAG (ordered longest phrase first)
+        for name_phrase, mapped_ticker in cls._rag_name_to_ticker:
+            if name_phrase in STOPWORDS:
+                continue
+            # Word boundary matching to avoid substring false positives
+            pattern = rf'(?<![A-Za-z0-9]){re.escape(name_phrase)}(?![A-Za-z0-9])'
+            if re.search(pattern, msg_scan_upper):
+                return mapped_ticker
+
+        # 4. Token Symbol Scan against RAG Tickers
+        tokens = re.findall(r'\b([A-Za-z0-9]{2,6})\b', msg_scan_clean)
 
         for tok in tokens:
             cand = tok.upper()
@@ -638,18 +644,45 @@ class ChatAgentService:
         context_content: list[str] = []
         context_learning_used: list[str] = []
 
-        # 3. Retrieve Multi-Turn Context Learning Memory (Redis)
+        # 3. Retrieve Multi-Turn Context Learning Memory & Landing FAQ Cache (Redis)
         r_client = await cls._get_redis()
-        if r_client:
+        landing_faq_key: Optional[str] = None
+        if is_landing_scope and not effective_ticker and msg_clean:
+            norm_faq_q = re.sub(r"\s+", " ", msg_clean).strip()
+            landing_faq_key = f"chat:landing:faq:{hashlib.sha256(norm_faq_q.encode('utf-8')).hexdigest()[:24]}"
+            if r_client:
+                try:
+                    cached_faq = await r_client.get(landing_faq_key)
+                    if cached_faq:
+                        faq_text = cached_faq.decode("utf-8") if isinstance(cached_faq, bytes) else str(cached_faq)
+                        return PersonaChatResponse(
+                            success=True,
+                            status="success",
+                            session_id=session_id,
+                            persona=request.persona,
+                            routed_persona=actual_persona.value if hasattr(actual_persona, "value") else str(actual_persona),
+                            persona_name="Panduan Platform AI",
+                            reply=faq_text,
+                            thinking_process=None,
+                            engine="landing-faq-cache",
+                            context_used=["Landing FAQ Redis Cache"],
+                            context_learning_used=[],
+                            social_text=faq_text,
+                            formatted_social_text=faq_text,
+                        )
+                except Exception as fc_err:
+                    logger.debug(f"Landing FAQ cache lookup skipped: {fc_err}")
+
+        if r_client and not is_landing_scope:
             try:
                 redis_key = f"chat:session:{session_id}:history"
-                raw_history = await r_client.lrange(redis_key, -6, -1)
+                raw_history = await r_client.lrange(redis_key, -4, -1)
                 if raw_history:
-                    turns = [h.decode("utf-8") if isinstance(h, bytes) else str(h) for h in raw_history]
+                    turns = [(h.decode("utf-8") if isinstance(h, bytes) else str(h))[:220] for h in raw_history]
                     context_learning_used = turns
                     history_block = "\n".join(turns)
                     context_content.append(
-                        f"[HISTORI PERCAKAPAN SEBELUMNYA (Context Learning Memory)]:\n{history_block}"
+                        f"[HISTORI PERCAKAPAN SEBELUMNYA]:\n{history_block}"
                     )
                     context_sources.append(f"Session Context Memory ({session_id})")
             except Exception as re_err:
@@ -694,12 +727,17 @@ class ChatAgentService:
             rag_knowledge = await RAGKnowledgeService.query_relevant_knowledge(
                 query_text=request.message,
                 ticker=effective_ticker,
-                top_k=4,
+                top_k=2 if is_landing_scope else 4,
                 scope="landing" if is_landing_scope else "market",
             )
             market_snapshot_res: Any = {}
             upcoming_cal: Any = []
-            if not is_landing_scope or effective_ticker:
+            macro_asked = any(
+                w in msg_clean
+                for w in ("ihsg", "makro", "macro", "s&p", "nasdaq", "pasar global", "komoditas", "dxy", "fed", "bi rate")
+            )
+            need_full_telemetry = (not is_landing_scope and not effective_ticker) or macro_asked
+            if need_full_telemetry:
                 council_svc = TradingCouncilService()
                 market_snapshot_res, upcoming_cal = await asyncio.gather(
                     asyncio.wait_for(MarketScraperService.get_full_market_snapshot(), timeout=2.5),
@@ -897,20 +935,35 @@ class ChatAgentService:
                 details={"provider": settings.LLM_PROVIDER, "model": settings.LLM_MODEL},
             )
 
-            # Engine routing: 'hermes' forces Hermes (:8642), 'langgraph' forces LangGraph, 'auto' routes AUTO_HERMES to Hermes
+            # Engine routing: Landing -> 9Router; Terminal AUTO_HERMES/Hermes -> Hermes #1 (failover 9Router #2); LangGraph/Persona -> 9Router
             req_engine = getattr(request, "engine", "auto")
-            if req_engine == "hermes":
+            if is_landing_scope:
+                use_hermes = False
+            elif req_engine == "hermes":
                 use_hermes = True
             elif req_engine == "langgraph":
                 use_hermes = False
             else:
                 use_hermes = (actual_persona == AIPersonaType.AUTO_HERMES)
 
-            executed_engine = "hermes-agent" if use_hermes else "langgraph"
+            executed_engine = "9router-landing" if is_landing_scope else ("hermes-agent" if use_hermes else "9router-terminal")
             ai_start = time.perf_counter()
-            logger.info(f"🧠 [AI ENGINE INVOKE] Engine: {executed_engine} | Persona: {persona_name} | MaxTokens: 1500")
+            chat_max_tokens = 350 if is_landing_scope else 1500
+            logger.info(f"🧠 [AI ENGINE INVOKE] Engine: {executed_engine} | Persona: {persona_name} | MaxTokens: {chat_max_tokens}")
 
-            if use_hermes:
+            if is_landing_scope:
+                from app.services.llm_factory import LLMFactory
+                messages = [
+                    SystemMessage(content=system_prompt),
+                    HumanMessage(content=user_prompt),
+                ]
+                reply_text = await LLMFactory.invoke_resilient(
+                    messages,
+                    temperature=0.2,
+                    max_tokens=350,
+                    purpose="landing",
+                )
+            elif use_hermes:
                 from app.services.hermes_service import HermesService
                 hermes_svc = HermesService()
                 reply_text = await hermes_svc.invoke_agent(
@@ -921,15 +974,20 @@ class ChatAgentService:
                     temperature=0.2,
                     max_tokens=1500,
                     timeout_seconds=90.0,
-                    router_domain="global",  # Phase 2 AUTO_HERMES Chat: "hermes_deep"
+                    router_domain="terminal_chat",
                 )
             else:
                 from app.services.llm_factory import LLMFactory
                 messages = [
                     SystemMessage(content=system_prompt),
-                    HumanMessage(content=user_prompt)
+                    HumanMessage(content=user_prompt),
                 ]
-                reply_text = await LLMFactory.invoke_resilient(messages, temperature=0.2, max_tokens=1500)
+                reply_text = await LLMFactory.invoke_resilient(
+                    messages,
+                    temperature=0.2,
+                    max_tokens=1500,
+                    purpose="terminal",
+                )
 
             ai_latency = round(time.perf_counter() - ai_start, 2)
 
@@ -962,8 +1020,14 @@ class ChatAgentService:
                 },
             )
 
-            # Store multi-turn memory in Redis for future turns
-            if r_client:
+            # Store Landing FAQ cache & multi-turn session memory in Redis
+            if r_client and landing_faq_key and reply_text:
+                try:
+                    await r_client.setex(landing_faq_key, 3600, reply_text)
+                except Exception as fce:
+                    logger.debug(f"Failed to record landing FAQ cache: {fce}")
+
+            if r_client and not is_landing_scope:
                 try:
                     redis_key = f"chat:session:{session_id}:history"
                     await r_client.rpush(redis_key, f"Pengguna: {request.message}", f"AI ({persona_name}): {reply_text}")
@@ -1007,7 +1071,12 @@ class ChatAgentService:
                     HumanMessage(content=user_prompt)
                 ]
                 logger.info(f"🔄 [EMERGENCY AI FALLBACK] Invoking resilient multi-tier LLM for user query...")
-                reply_text = await LLMFactory.invoke_resilient(fallback_messages, temperature=0.3, max_tokens=1500)
+                reply_text = await LLMFactory.invoke_resilient(
+                    fallback_messages,
+                    temperature=0.3,
+                    max_tokens=350 if is_landing_scope else 1500,
+                    purpose="landing" if is_landing_scope else "terminal",
+                )
                 reply_text = cls._sanitize_chat_output(reply_text)
                 reply_text = cls._apply_antislop_filters(reply_text)
                 from app.services.hermes_service import HermesService

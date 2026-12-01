@@ -8,7 +8,9 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.config import get_settings
 from app.services.llm_factory import LLMFactory, effective_reasoning_max_tokens
+from app.utils.errors import is_token_or_quota_error
 from app.utils.http_client import get_http_client
+from app.utils.llm_circuit_breaker import LLMCircuitBreaker
 from app.utils.logger import get_logger
 
 logger = get_logger("services.hermes.gateway")
@@ -19,6 +21,11 @@ _HERMES_COOLDOWN_SECONDS: float = 180.0
 _HERMES_SOFT_ERROR_MARKERS = (
     "cannot compress further",
     "http 400",
+    "http 402",
+    "budget_exceeded",
+    "budget exceeded",
+    "credits exhausted",
+    "payment required",
     "couldn't connect to the ai model service",
     "use /login to sign in",
     "run `hermes doctor`",
@@ -28,13 +35,29 @@ _HERMES_SOFT_ERROR_MARKERS = (
     "add a backup provider with",
 )
 
+_HERMES_ALLOWED_DOMAINS = ("terminal_chat", "hermes_chat", "hermes_deep", "forensics", "council", "audit")
+
 
 def _is_hermes_soft_error(content: Optional[str]) -> bool:
-    """Detect Hermes HTTP 200 error banners so the gateway safely fails over to Bifrost."""
+    """Detect Hermes HTTP 200 error banners so the gateway safely fails over to 9Router."""
     if not content:
         return True
     low = content.lower()
     return any(marker in low for marker in _HERMES_SOFT_ERROR_MARKERS)
+
+
+def _resolve_failover_purpose(domain: str, failed_router: str) -> str:
+    """Select an LLMFactory purpose that avoids retrying the just-failed router tier."""
+    dom = (domain or "global").strip().lower()
+    if dom in _HERMES_ALLOWED_DOMAINS:
+        return "terminal"
+    if dom in ("xau", "gold", "ihsg", "idx"):
+        return "global" if failed_router == "bifrost" else "xau"
+    if dom in ("broadcast", "landing"):
+        return dom
+    if dom in ("stocks", "stock", "idx_stock", "us_stock"):
+        return "stocks"
+    return "global"
 
 
 def resolve_ai_router(
@@ -44,6 +67,7 @@ def resolve_ai_router(
 ) -> Tuple[str, Optional[Dict[str, str]]]:
     """Resolve active AI router mode ('default', 'bifrost', 'hermes', or '9router') and endpoint config."""
     cfg = settings_obj or get_settings()
+    dom = (domain or "global").strip().lower()
 
     selected = None
     if override_mode and str(override_mode).strip():
@@ -52,41 +76,50 @@ def resolve_ai_router(
             selected = cand
 
     if not selected:
-        dom = (domain or "global").strip().lower()
         domain_val = None
-        if dom == "xau":
+        if dom in ("xau", "gold"):
             domain_val = getattr(cfg, "XAU_AI_ROUTER_MODE", None)
-        elif dom == "ihsg":
+        elif dom in ("ihsg", "idx"):
             domain_val = getattr(cfg, "IHSG_AI_ROUTER_MODE", None)
-        elif dom in ("hermes_deep", "forensics", "council", "audit"):
+        elif dom in ("stocks", "stock", "idx_stock", "us_stock"):
+            domain_val = getattr(cfg, "STOCKS_AI_ROUTER_MODE", None)
+        elif dom == "broadcast":
+            domain_val = getattr(cfg, "BROADCAST_AI_ROUTER_MODE", None)
+        elif dom == "landing":
+            domain_val = "9router"
+        elif dom in _HERMES_ALLOWED_DOMAINS:
             domain_val = getattr(cfg, "HERMES_DEEP_ROUTER_MODE", None)
 
         cand = str(domain_val or getattr(cfg, "AI_ROUTER_MODE", "default") or "default").strip().lower()
         selected = cand if cand in _VALID_ROUTER_MODES else "default"
 
+    if selected == "default" and dom not in _HERMES_ALLOWED_DOMAINS:
+        if getattr(cfg, "NINE_ROUTER_EFFECTIVE_URL", None):
+            selected = "9router"
+
     if selected == "hermes":
         endpoints, _ = resolve_hermes_endpoints(cfg)
         if endpoints:
             return "hermes", None
-        logger.warning("Hermes router requested but HERMES endpoints missing; falling back to bifrost.")
-        selected = "bifrost"
+        logger.warning("Hermes router requested but HERMES endpoints missing; falling back to 9router.")
+        selected = "9router"
 
     if selected == "bifrost":
-        base = (getattr(cfg, "BIFROST_BASE_URL", None) or getattr(cfg, "OPENAI_BASE_URL", None) or "").strip().rstrip("/")
-        key = (getattr(cfg, "BIFROST_API_KEY", None) or getattr(cfg, "OPENAI_API_KEY", None) or "").strip()
-        model = (getattr(cfg, "LLM_MODEL_NAME", None) or "gemini/gemini-3.5-flash").strip()
+        base = (getattr(cfg, "BIFROST_BASE_URL", None) or "").strip().rstrip("/")
+        key = (getattr(cfg, "BIFROST_API_KEY", None) or "").strip()
+        model = (getattr(cfg, "LLM_MODEL_NAME", None) or "default").strip()
         if base and key:
             return "bifrost", {"base_url": base, "api_key": key, "model": model}
-        logger.warning("Bifrost router requested but BIFROST_BASE_URL/BIFROST_API_KEY incomplete; falling back to default.")
-        return "default", None
+        logger.warning("Bifrost router requested but BIFROST_BASE_URL/BIFROST_API_KEY incomplete; falling back to 9router.")
+        selected = "9router"
 
     if selected == "9router":
-        base = (getattr(cfg, "NINE_ROUTER_BASE_URL", None) or "").strip().rstrip("/")
-        key = (getattr(cfg, "NINE_ROUTER_API_KEY", None) or "9router").strip()
-        model = (getattr(cfg, "NINE_ROUTER_MODEL", None) or "gemini-2.5-flash").strip()
+        base = (getattr(cfg, "NINE_ROUTER_EFFECTIVE_URL", None) or getattr(cfg, "NINE_ROUTER_BASE_URL", None) or "").strip().rstrip("/")
+        key = (getattr(cfg, "NINE_ROUTER_EFFECTIVE_KEY", None) or getattr(cfg, "NINE_ROUTER_API_KEY", None) or "9router").strip()
+        model = (getattr(cfg, "NINE_ROUTER_EFFECTIVE_MODEL", None) or getattr(cfg, "NINE_ROUTER_MODEL", None) or "free-model-combo").strip()
         if base:
             return "9router", {"base_url": base, "api_key": key, "model": model}
-        logger.warning("9Router requested but NINE_ROUTER_BASE_URL missing; falling back to default.")
+        logger.warning("9Router requested but base URL missing; falling back to default.")
         return "default", None
 
     return "default", None
@@ -162,6 +195,42 @@ async def _read_bifrost_sse_stream(resp: httpx.Response) -> Tuple[str, Optional[
     return "".join(content_parts), finish_reason, usage
 
 
+def _build_langchain_messages(messages: List[Dict[str, str]]) -> List[Any]:
+    return [
+        SystemMessage(content=m["content"]) if m.get("role") == "system" else HumanMessage(content=m["content"])
+        for m in messages
+    ]
+
+
+def _parse_sse_text(raw_text: str) -> Tuple[str, Optional[str], Dict[str, Any]]:
+    """Extract content, finish_reason, and usage from buffered OpenAI/9Router SSE text."""
+    content_parts: List[str] = []
+    finish_reason: Optional[str] = None
+    usage: Dict[str, Any] = {}
+    for raw_line in raw_text.splitlines():
+        line = raw_line.strip()
+        if not line or not line.startswith("data:"):
+            continue
+        payload_str = line[5:].strip()
+        if payload_str == "[DONE]":
+            continue
+        try:
+            chunk = json.loads(payload_str)
+        except Exception:
+            continue
+        if isinstance(chunk.get("usage"), dict):
+            usage = chunk["usage"]
+        choices = chunk.get("choices") or []
+        if choices and isinstance(choices[0], dict):
+            if choices[0].get("finish_reason"):
+                finish_reason = choices[0].get("finish_reason")
+            delta = choices[0].get("delta") or choices[0].get("message") or {}
+            piece = delta.get("content")
+            if isinstance(piece, str) and piece:
+                content_parts.append(piece)
+    return "".join(content_parts), finish_reason, usage
+
+
 async def invoke_hermes_gateway(
     chat_endpoints: List[str],
     api_key: str,
@@ -173,12 +242,22 @@ async def invoke_hermes_gateway(
     router_domain: str = "global",
     router_mode: Optional[str] = None,
 ) -> str:
-    """Send chat completion via configured AI router (default, bifrost, or 9router) with safe failover."""
+    """Send chat completion via configured AI router (default, bifrost, hermes, or 9router) with safe failover."""
     gateway_timeout = httpx.Timeout(float(timeout_seconds), connect=5.0)
     client = get_http_client()
 
     active_router, router_cfg = resolve_ai_router(domain=router_domain, override_mode=router_mode)
     if active_router in ("bifrost", "9router") and router_cfg:
+        failover_purpose = _resolve_failover_purpose(router_domain, active_router)
+        if active_router == "bifrost" and not LLMCircuitBreaker.is_tier_available("Bifrost Gateway"):
+            logger.info("Bifrost Gateway in circuit-breaker cooldown; failing over directly to 9Router chain.")
+            return await LLMFactory.invoke_resilient(
+                _build_langchain_messages(messages),
+                temperature=temperature,
+                max_tokens=max_tokens,
+                purpose=failover_purpose,
+            )
+
         router_ep = f"{router_cfg['base_url']}/chat/completions"
         eff_max_tokens = effective_reasoning_max_tokens(max_tokens, router_cfg["model"])
         use_bifrost_stream = active_router == "bifrost"
@@ -213,8 +292,13 @@ async def invoke_hermes_gateway(
                         else:
                             r_content, finish_reason, r_usage = await _read_bifrost_sse_stream(r_resp)
 
-                        if r_content and "HTTP 400" not in r_content:
+                        if r_content and "HTTP 400" not in r_content and not _is_hermes_soft_error(r_content):
                             return r_content
+
+                        if _is_hermes_soft_error(r_content) and is_token_or_quota_error(r_content or ""):
+                            LLMCircuitBreaker.record_tier_failure(
+                                "Bifrost Gateway", is_rate_limit=True, cooldown_seconds=300
+                            )
 
                         reasoning_tokens = (
                             (r_usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
@@ -226,46 +310,69 @@ async def invoke_hermes_gateway(
                             f"(finish_reason={finish_reason}, reasoning_tokens={reasoning_tokens}, max_tokens={eff_max_tokens}), failing over."
                         )
                     else:
-                        await r_resp.aread()
+                        err_raw = (await r_resp.aread()).decode("utf-8", errors="ignore")
+                        if r_resp.status_code in (402, 429) or is_token_or_quota_error(err_raw):
+                            cooldown = 300 if r_resp.status_code == 402 else 60
+                            LLMCircuitBreaker.record_tier_failure(
+                                "Bifrost Gateway", is_rate_limit=True, cooldown_seconds=cooldown
+                            )
                         logger.warning(
-                            f"AI Router '{active_router}' returned HTTP {r_resp.status_code}, failing over to default chain."
+                            f"AI Router '{active_router}' returned HTTP {r_resp.status_code}, failing over to {failover_purpose} chain."
                         )
             else:
                 r_resp = await client.post(router_ep, json=router_payload, headers=router_headers, timeout=gateway_timeout)
                 if r_resp.status_code == 200:
-                    r_data = r_resp.json()
-                    r_choices = r_data.get("choices", [])
-                    if r_choices:
-                        r_content = r_choices[0]["message"].get("content") or ""
-                        if r_content and "HTTP 400" not in r_content:
-                            return r_content
-                        finish_reason = r_choices[0].get("finish_reason")
-                        reasoning_tokens = (
-                            r_data.get("usage", {})
-                            .get("completion_tokens_details", {})
-                            .get("reasoning_tokens")
-                        )
-                        logger.warning(
-                            f"AI Router '{active_router}' returned HTTP 200 with empty/error content "
-                            f"(finish_reason={finish_reason}, reasoning_tokens={reasoning_tokens}, max_tokens={eff_max_tokens}), failing over."
-                        )
+                    ctype = (r_resp.headers.get("content-type") or "").lower()
+                    raw_text = r_resp.text or ""
+                    if "text/event-stream" in ctype or raw_text.lstrip().startswith("data:"):
+                        r_content, finish_reason, r_usage = _parse_sse_text(raw_text)
                     else:
-                        logger.warning(f"AI Router '{active_router}' returned HTTP 200 with no choices, failing over.")
+                        r_data = r_resp.json()
+                        r_choices = r_data.get("choices", [])
+                        r_content = (r_choices[0]["message"].get("content") or "") if r_choices else ""
+                        finish_reason = r_choices[0].get("finish_reason") if r_choices else None
+                        r_usage = r_data.get("usage") or {}
+
+                    if r_content and "HTTP 400" not in r_content and not _is_hermes_soft_error(r_content):
+                        return r_content
+
+                    reasoning_tokens = (
+                        (r_usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
+                        if isinstance(r_usage, dict)
+                        else None
+                    )
+                    logger.warning(
+                        f"AI Router '{active_router}' returned HTTP 200 with empty/error content "
+                        f"(finish_reason={finish_reason}, reasoning_tokens={reasoning_tokens}, max_tokens={eff_max_tokens}), failing over."
+                    )
                 else:
                     logger.warning(
-                        f"AI Router '{active_router}' returned HTTP {r_resp.status_code}, failing over to default chain."
+                        f"AI Router '{active_router}' returned HTTP {r_resp.status_code}, failing over to {failover_purpose} chain."
                     )
         except Exception as r_exc:
-            logger.warning(f"AI Router '{active_router}' error ({r_exc}), failing over to default chain.")
+            if active_router == "bifrost" and is_token_or_quota_error(str(r_exc)):
+                LLMCircuitBreaker.record_tier_failure(
+                    "Bifrost Gateway", is_rate_limit=True, cooldown_seconds=300
+                )
+            logger.warning(f"AI Router '{active_router}' error ({r_exc}), failing over to {failover_purpose} chain.")
+
+        return await LLMFactory.invoke_resilient(
+            _build_langchain_messages(messages),
+            temperature=temperature,
+            max_tokens=max_tokens,
+            purpose=failover_purpose,
+        )
 
     global _HERMES_FAILURE_COOLDOWN_UNTIL
     now_mono = time.monotonic()
+    hermes_failover_purpose = _resolve_failover_purpose(router_domain, "hermes")
     if now_mono < _HERMES_FAILURE_COOLDOWN_UNTIL:
-        langchain_msgs = [
-            SystemMessage(content=m["content"]) if m.get("role") == "system" else HumanMessage(content=m["content"])
-            for m in messages
-        ]
-        return await LLMFactory.invoke_resilient(langchain_msgs, temperature=temperature, max_tokens=max_tokens)
+        return await LLMFactory.invoke_resilient(
+            _build_langchain_messages(messages),
+            temperature=temperature,
+            max_tokens=max_tokens,
+            purpose=hermes_failover_purpose,
+        )
 
     payload = {
         "model": model,
@@ -301,13 +408,14 @@ async def invoke_hermes_gateway(
                 logger.debug(f"Hermes Gateway attempt at {endpoint} failed: {last_err}")
 
         _HERMES_FAILURE_COOLDOWN_UNTIL = time.monotonic() + _HERMES_COOLDOWN_SECONDS
-        logger.warning(f"Hermes Gateway unreachable ({last_err}), cooling down {_HERMES_COOLDOWN_SECONDS:.0f}s and failing over to LLMFactory multi-tier chain.")
+        logger.warning(f"Hermes Gateway unreachable ({last_err}), cooling down {_HERMES_COOLDOWN_SECONDS:.0f}s and failing over to 9Router chain.")
 
-    langchain_msgs = [
-        SystemMessage(content=m["content"]) if m.get("role") == "system" else HumanMessage(content=m["content"])
-        for m in messages
-    ]
-    return await LLMFactory.invoke_resilient(langchain_msgs, temperature=temperature, max_tokens=max_tokens)
+    return await LLMFactory.invoke_resilient(
+        _build_langchain_messages(messages),
+        temperature=temperature,
+        max_tokens=max_tokens,
+        purpose=hermes_failover_purpose,
+    )
 
 
 def clean_institutional_markdown(text: str) -> str:

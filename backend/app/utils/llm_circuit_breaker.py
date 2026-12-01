@@ -1,24 +1,22 @@
 import time
+from typing import Optional, Union
 from app.utils.logger import get_logger
 
 logger = get_logger("agents.llm_circuit_breaker")
 
+TierKey = Union[int, str]
+
 
 class LLMCircuitBreaker:
     """
-    Enterprise Per-Tier Circuit Breaker protecting inference pipeline from LLM 429 quota exhaustion and timeouts.
-    
-    States per Tier:
-      - CLOSED: Normal operation. Requests dispatch to this tier.
-      - OPEN: Tripped after 429 rate limit or consecutive errors. Fast-fails (0.0001s) directly to next fallback tier.
-      - HALF_OPEN: Cooldown expired (30s). Dispatches 1 trial probe to check if quota has refreshed.
+    Per-tier circuit breaker protecting inference from LLM quota/budget errors and timeouts.
     """
 
-    _tier_data: dict[int, dict] = {}
+    _tier_data: dict[TierKey, dict] = {}
     _default_cooldown_seconds: float = 30.0
 
     @classmethod
-    def _get_tier_info(cls, tier: int) -> dict:
+    def _get_tier_info(cls, tier: TierKey) -> dict:
         if tier not in cls._tier_data:
             cls._tier_data[tier] = {
                 "state": "CLOSED",
@@ -29,7 +27,7 @@ class LLMCircuitBreaker:
         return cls._tier_data[tier]
 
     @classmethod
-    def is_tier_available(cls, tier: int) -> bool:
+    def is_tier_available(cls, tier: TierKey) -> bool:
         info = cls._get_tier_info(tier)
         now = time.time()
         if info["state"] == "OPEN":
@@ -42,11 +40,18 @@ class LLMCircuitBreaker:
         return True
 
     @classmethod
-    def record_tier_failure(cls, tier: int, is_rate_limit: bool = False, error: str = ""):
+    def record_tier_failure(
+        cls,
+        tier: TierKey,
+        is_rate_limit: bool = False,
+        error: str = "",
+        cooldown_seconds: Optional[float] = None,
+    ):
         info = cls._get_tier_info(tier)
         info["failure_count"] += 1
         info["last_state_change"] = time.time()
-        # 429 rate limit trips immediately to protect token quota
+        if cooldown_seconds is not None:
+            info["cooldown"] = float(cooldown_seconds)
         if is_rate_limit or info["failure_count"] >= 2:
             if info["state"] != "OPEN":
                 logger.warning(
@@ -56,12 +61,17 @@ class LLMCircuitBreaker:
             info["state"] = "OPEN"
 
     @classmethod
-    def record_tier_success(cls, tier: int):
+    def record_tier_success(cls, tier: TierKey):
         info = cls._get_tier_info(tier)
         if info["state"] != "CLOSED":
             logger.info(f"Tier {tier} Circuit Breaker successfully recovered and reset to CLOSED.")
         info["failure_count"] = 0
         info["state"] = "CLOSED"
+        info["cooldown"] = cls._default_cooldown_seconds
+
+    @classmethod
+    def is_any_tier_available(cls, tiers: list[TierKey]) -> bool:
+        return any(cls.is_tier_available(t) for t in tiers)
 
     # =========================================================================
     # BACKWARD COMPATIBILITY HELPERS (FORWARD TO TIER 1)

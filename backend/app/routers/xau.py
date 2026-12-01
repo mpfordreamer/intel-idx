@@ -428,7 +428,7 @@ async def conduct_gold_council_debate(
         return await council_service.conduct_debate(
             request=request,
             router_mode=router_mode,
-            router_domain="hermes_deep",
+            router_domain="xau",
         )
     except Exception as e:
         logger.error(f"Error conducting gold council debate: {e}")
@@ -473,7 +473,7 @@ async def arbitrate_gold_cascade(
         return await council_service.arbitrate_cascade(
             request=request,
             router_mode=router_mode,
-            router_domain="hermes_deep",
+            router_domain="xau",
         )
     except Exception as e:
         logger.error(f"Error arbitrating gold cascade debate: {e}")

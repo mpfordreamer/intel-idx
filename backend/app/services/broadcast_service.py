@@ -432,21 +432,26 @@ class BroadcastService:
                 "3. Kaitkan refleksi mindset dengan kondisi pasar aktual secara jujur tanpa melebih-lebihkan.\n"
                 "4. Dilarang memakai tanda kurung (), dilarang menyebut angka persen alokasi portofolio, dan dilarang memakai kata klise pemasaran AI."
             )
+            compact_snapshot = {
+                k: v
+                for k, v in market_snapshot.items()
+                if v is not None and v != "" and v != [] and v != {}
+            }
             human_prompt = (
                 "Tulis pesan mindset investor hari ini untuk grup komunitas sesuai kondisi pasar aktual berikut:\n"
-                f"{json.dumps(market_snapshot, ensure_ascii=False)}"
+                f"{json.dumps(compact_snapshot, ensure_ascii=False, separators=(',', ':'))}"
             )
             header = "💡 *[MINDSET INVESTOR | TERNAK SAHAM COMMUNITY]*"
             title = "💡 Mindset Investor Ternak Saham Community"
-            token_budget = 1400
+            token_budget = 1100
 
-        ai_body = await LLMFactory.invoke_resilient(
+        ai_body = await LLMFactory.invoke_for_broadcast(
             messages=[
                 SystemMessage(content=system_prompt),
                 HumanMessage(content=human_prompt),
             ],
             temperature=0.55,
-            max_tokens=token_budget,
+            max_tokens=min(token_budget, 1200),
         )
         cleaned_body = (ai_body or "").strip()
         if not cleaned_body:
