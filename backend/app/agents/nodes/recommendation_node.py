@@ -5,6 +5,7 @@ from langchain_openai import ChatOpenAI
 from app.agents.state import AgentState
 from app.config import get_settings
 from app.repositories.event_repository import EventRepository
+from app.services.llm_factory import build_bifrost_streaming_kwargs
 from app.services.prompt import RECOMMENDATION_SYSTEM_PROMPT
 from app.services.rating_engine import (
     calculate_objective_rating,
@@ -362,6 +363,7 @@ async def recommendation_node(state: AgentState) -> dict:
             base_url=settings.LLM_MODEL_URL,
             timeout=600,
             max_retries=0,
+            **build_bifrost_streaming_kwargs(settings.LLM_MODEL_URL),
         )
 
         dossier_section = f"\n{state.get('emiten_dossier')}\n" if state.get("emiten_dossier") else ""

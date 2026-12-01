@@ -4,6 +4,7 @@ from langchain_core.messages import SystemMessage, HumanMessage
 from langchain_openai import ChatOpenAI
 from app.agents.state import AgentState
 from app.config import get_settings
+from app.services.llm_factory import build_bifrost_streaming_kwargs
 from app.services.prompt import IMPACT_SYSTEM_PROMPT
 from app.services.sector_mapping import GLOBAL_SOURCES, SP500_TAXONOMY
 from app.utils.llm_circuit_breaker import LLMCircuitBreaker
@@ -154,7 +155,8 @@ async def impact_node(state: AgentState) -> dict:
             api_key=settings.ORCAROUTER_API_KEY,
             base_url=settings.LLM_MODEL_URL,
             timeout=600,
-            max_retries=0
+            max_retries=0,
+            **build_bifrost_streaming_kwargs(settings.LLM_MODEL_URL),
         )
 
         if is_us:
