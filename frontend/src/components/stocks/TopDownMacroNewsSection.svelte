@@ -286,10 +286,11 @@
         type="button"
         on:click={loadData}
         disabled={isRefreshing}
-        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-900/80 hover:bg-slate-800 text-slate-200 hover:text-white border border-white/5 transition-all shadow-sm cursor-pointer disabled:opacity-50"
+        aria-label={$language === 'en' ? 'Refresh Wire' : 'Perbarui'}
+        title={$language === 'en' ? 'Refresh Wire' : 'Perbarui'}
+        class="w-8 h-8 rounded flex items-center justify-center bg-slate-900/90 hover:bg-slate-800 text-slate-200 hover:text-white border border-white/10 transition-all cursor-pointer disabled:opacity-50"
       >
-        <ArrowsClockwise size={14} class={isRefreshing ? 'animate-spin text-cyan-400' : 'text-slate-400'} />
-        <span>{$language === 'en' ? 'Refresh Wire' : 'Perbarui Kawat'}</span>
+        <ArrowsClockwise size={15} class={isRefreshing ? 'animate-spin text-cyan-400' : 'text-slate-300'} />
       </button>
     </div>
   </div>

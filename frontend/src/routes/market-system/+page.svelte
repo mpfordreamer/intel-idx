@@ -14,7 +14,6 @@
   import MacroNewsCouncilSuite from '../../components/stocks/MacroNewsCouncilSuite.svelte';
   import TopDownMacroNewsSection from '../../components/stocks/TopDownMacroNewsSection.svelte';
   import MacroAssetAdvisorSuite from '../../components/stocks/MacroAssetAdvisorSuite.svelte';
-  import CategorizedNewsSummarySection from '../../components/stocks/CategorizedNewsSummarySection.svelte';
   import IHSGMacroSuite from '../../components/stocks/IHSGMacroSuite.svelte';
   import USMacroSuite from '../../components/stocks/USMacroSuite.svelte';
   import FloatingTanyaAI from '../../components/common/FloatingTanyaAI.svelte';
@@ -95,8 +94,6 @@
 
   let cleanupWs: () => void = () => {};
   let isHermesModalOpen = false;
-  let homeNewsDigests: any[] = [];
-  let isHomeAdvisorLoading = true;
 
   // URL searchParams sync (Defaults to 'idx' - IHSG first when no param provided)
   $: if (browser) {
@@ -160,11 +157,11 @@
           <button
             type="button"
             on:click={() => fetchStocks()}
-            title="Force Refresh Data"
-            class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-900/80 text-slate-300 hover:text-white hover:bg-slate-800 transition-all cursor-pointer shadow-sm"
+            aria-label="Refresh Data"
+            title="Refresh Data"
+            class="w-8 h-8 rounded flex items-center justify-center bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800 border border-white/10 transition-all cursor-pointer"
           >
-            <ArrowsClockwise size={14} />
-            <span class="hidden sm:inline">Refresh</span>
+            <ArrowsClockwise size={15} />
           </button>
 
         </div>
@@ -183,16 +180,8 @@
     {/if}
 
     {#if $currentMarket === 'home'}
-      <!-- Multi-Asset Hermes AI Command Center (Above) + 6-Category News Classification (Below) -->
-      <MacroAssetAdvisorSuite
-        bind:digests={homeNewsDigests}
-        bind:isLoading={isHomeAdvisorLoading}
-        onSelectInstrument={handleAdvisorInstrument}
-      />
-      <CategorizedNewsSummarySection
-        digests={homeNewsDigests}
-        isLoading={isHomeAdvisorLoading}
-      />
+      <!-- Customizable Multi-Asset AI Advisor + 6-Category News Classification -->
+      <MacroAssetAdvisorSuite onSelectInstrument={handleAdvisorInstrument} />
     {:else if $currentMarket === 'macro'}
       <!-- Dedicated Top Down Macro News & Global Condition Intelligence for Investors -->
       <TopDownMacroNewsSection />

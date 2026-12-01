@@ -39,20 +39,8 @@
     '3Y': '1W',
     '5Y': '1M',
   };
-  const INTERVAL_SECONDS: Record<string, number> = {
-    '1m': 60,
-    '5m': 300,
-    '15m': 900,
-    '30m': 1800,
-    '1h': 3600,
-    '4h': 14400,
-    '1D': 86400,
-    '1W': 604800,
-    '1M': 2592000,
-  };
   let selectedInterval: string = '5m';
   $: availableIntervals = INTERVAL_OPTIONS[timeframe] || ['5m'];
-  $: activeIntervalSeconds = INTERVAL_SECONDS[selectedInterval] || 300;
 
   function selectTimeframe(tf: TimeframeOption) {
     timeframe = tf;
@@ -60,7 +48,6 @@
     if (!opts.includes(selectedInterval)) {
       selectedInterval = DEFAULT_INTERVAL[tf];
     }
-    liveTickHistory = {};
   }
 
   // Dual-mode chart presentation: Lilin [Candlestick] or Garis [Line & Area]
@@ -117,22 +104,20 @@
     if (heroSyncTimer) clearInterval(heroSyncTimer);
   });
 
-  // Group incoming WebSocket ticks according to the active 1L candle interval setting
+  // Record incoming WebSocket ticks on 1D so index & macro charts visibly extend live
   $: if (timeframe === '1D' && activeAsset?.ticker) {
     const tick = $marketTicks[activeAsset.ticker];
     if (tick?.price && tick.price > 0) {
-      const key = `${activeAsset.ticker}_${selectedInterval}`;
+      const key = activeAsset.ticker;
       const buf = liveTickHistory[key] || [];
       const ts = tick.timestamp || Math.floor(Date.now() / 1000);
-      const stepSec = activeIntervalSeconds || 300;
-      const bucketTs = Math.floor(ts / stepSec) * stepSec;
       const lastBar = buf[buf.length - 1];
-      if (!lastBar || bucketTs > lastBar.time) {
+      if (!lastBar || ts - lastBar.time >= 15 || lastBar.close !== tick.price) {
         const anchor = lastBar?.close ?? (timeframePoints?.length ? timeframePoints[timeframePoints.length - 1] : tick.price);
         const diffPct = anchor > 0 ? Math.abs((tick.price - anchor) / anchor) * 100 : 0;
         if (diffPct <= 5.0) {
           const nextBar: CandleDataPoint = {
-            time: bucketTs,
+            time: ts,
             timestamp: ts,
             open: anchor,
             high: Math.max(anchor, tick.price),
@@ -145,18 +130,6 @@
             [key]: [...buf.slice(-29), nextBar],
           };
         }
-      } else if (bucketTs === lastBar.time && lastBar.close !== tick.price) {
-        const updatedBar: CandleDataPoint = {
-          ...lastBar,
-          timestamp: ts,
-          high: Math.max(lastBar.high, tick.price),
-          low: Math.min(lastBar.low, tick.price),
-          close: tick.price,
-        };
-        liveTickHistory = {
-          ...liveTickHistory,
-          [key]: [...buf.slice(0, -1), updatedBar],
-        };
       }
     }
   }
@@ -472,7 +445,7 @@
         : [];
 
     if (timeframe === '1D') {
-      const appended = liveTickHistory[`${activeAsset.ticker}_${selectedInterval}`] || [];
+      const appended = liveTickHistory[activeAsset.ticker] || [];
       const lastBaseTs = timeframeTimestamps.length > 0 ? timeframeTimestamps[timeframeTimestamps.length - 1] : 0;
       for (const bar of appended) {
         if (bar.time > lastBaseTs && base.length > 0) {
@@ -522,7 +495,7 @@
     }
 
     if (timeframe === '1D' && base.length > 0) {
-      const appended = liveTickHistory[`${activeAsset.ticker}_${selectedInterval}`] || [];
+      const appended = liveTickHistory[activeAsset.ticker] || [];
       for (const bar of appended) {
         const lastBase = base[base.length - 1];
         if (bar.time > (lastBase.time || 0)) {
@@ -530,14 +503,6 @@
           if (diffPct <= 3.5) {
             base.push({ ...bar });
           }
-        } else if (bar.time === lastBase.time) {
-          base[base.length - 1] = {
-            ...lastBase,
-            timestamp: bar.timestamp || lastBase.timestamp,
-            high: Math.max(lastBase.high, bar.high),
-            low: Math.min(lastBase.low, bar.low),
-            close: bar.close,
-          };
         }
       }
 
@@ -548,7 +513,6 @@
         if (diffPct <= 3.5) {
           const last = { ...base[base.length - 1] };
           last.close = liveTick.price;
-          last.timestamp = liveTick.timestamp || Math.floor(Date.now() / 1000);
           last.high = Math.max(last.high, liveTick.price);
           last.low = Math.min(last.low, liveTick.price);
           base[base.length - 1] = last;
@@ -711,9 +675,22 @@
 
       let rawTs = timeframeTimestamps && timeframeTimestamps[idx];
       if (!rawTs) {
-        const stepSec = activeIntervalSeconds || 300;
-        const nowBucket = Math.floor(nowSec / stepSec) * stepSec;
-        rawTs = nowBucket - (coords.length - 1 - idx) * stepSec;
+        // Dynamic sliding window from client clock: time is running (zero hardcoded strings)
+        if (timeframe === '1D') {
+          rawTs = nowSec - Math.floor((1 - ratio) * 86400);
+        } else if (timeframe === '1W') {
+          rawTs = nowSec - Math.floor((1 - ratio) * 7 * 86400);
+        } else if (timeframe === '1M') {
+          rawTs = nowSec - Math.floor((1 - ratio) * 30 * 86400);
+        } else if (timeframe === 'YTD') {
+          rawTs = jan1Sec + Math.floor(ratio * (nowSec - jan1Sec));
+        } else if (timeframe === '1Y') {
+          rawTs = nowSec - Math.floor((1 - ratio) * 365 * 86400);
+        } else if (timeframe === '3Y') {
+          rawTs = nowSec - Math.floor((1 - ratio) * 3 * 365 * 86400);
+        } else {
+          rawTs = nowSec - Math.floor((1 - ratio) * 5 * 365 * 86400);
+        }
       }
 
       const d = new Date(rawTs * 1000);
@@ -751,8 +728,25 @@
   }
 
   function formatXCoord(idx: number): string {
-    const candle = candles && candles[idx];
-    return formatCandleXCoord(idx, candle?.time, candle?.timestamp);
+    const rawTs = timeframeTimestamps && timeframeTimestamps[idx];
+    if (rawTs) {
+      const d = new Date(rawTs * 1000);
+      if (timeframe === '1D') {
+        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WITA';
+      } else if (timeframe === '1W' || timeframe === '1M') {
+        const dateStr = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+        const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+        return `${dateStr}, ${timeStr} WITA`;
+      } else if (timeframe === 'YTD') {
+        return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+      } else {
+        return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+      }
+    }
+    if (timeframe === '1D') {
+      return `Pukul 10:${String(idx * 5 % 60).padStart(2, '0')} WITA`;
+    }
+    return `Sesi #${idx + 1}`;
   }
 
   function getCandlePeriodShort(tf: TimeframeOption): string {
@@ -782,32 +776,21 @@
     }
   }
 
-  function formatCandleXCoord(idx: number, rawTimestamp?: number, liveTimestamp?: number): string {
-    const stepSec = activeIntervalSeconds || 300;
-    const isIntradayInterval = ['1m', '5m', '15m', '30m', '1h', '4h'].includes(selectedInterval);
-    let rawTs = rawTimestamp || (timeframeTimestamps && timeframeTimestamps[idx]);
+  function formatCandleXCoord(idx: number, rawTimestamp?: number): string {
+    const rawTs = rawTimestamp || (timeframeTimestamps && timeframeTimestamps[idx]);
     if (!rawTs) {
-      const nowBucket = Math.floor(Date.now() / 1000 / stepSec) * stepSec;
-      const total = Math.max(candles.length, points.length, 1);
-      rawTs = nowBucket - (total - 1 - idx) * stepSec;
+      if (timeframe === '1D') {
+        return $language === 'en'
+          ? `10:${String(idx * 5 % 60).padStart(2, '0')} WITA`
+          : `Pukul 10:${String(idx * 5 % 60).padStart(2, '0')} WITA`;
+      }
+      return $language === 'en' ? `Bar #${idx + 1}` : `Batang #${idx + 1}`;
     }
-
-    const activeTs =
-      idx === Math.max(candles.length, points.length) - 1 && liveTimestamp && liveTimestamp > rawTs
-        ? liveTimestamp
-        : rawTs;
-
-    const d = new Date(activeTs * 1000);
-    if (timeframe === '1D' && isIntradayInterval) {
-      const timeStr = d.toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-        ...(selectedInterval === '1m' ? { second: '2-digit' } : {}),
-        hour12: false,
-      });
-      return `${timeStr} WITA`;
+    const d = new Date(rawTs * 1000);
+    if (timeframe === '1D') {
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WITA';
     }
-    if (isIntradayInterval || timeframe === '1W') {
+    if (timeframe === '1W') {
       const dateStr = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
       const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
       return `${dateStr}, ${timeStr} WITA`;
@@ -834,8 +817,8 @@
 </script>
 
 <div id="marketHeroChartSection" class="w-full mb-8">
-  <!-- Interactive Hero Chart Container (Directly at the Top) - Stockbit Sharp Borderless Style -->
-  <div class="bg-[#0A0E17] rounded-2xl p-4 md:p-6 backdrop-blur-md relative overflow-hidden shadow-2xl">
+  <!-- Interactive Hero Chart Container (Directly at the Top) - Stockbit Sharp Style -->
+  <div class="bg-[#0A0E17] border border-white/10 rounded-md p-4 md:p-5 relative overflow-hidden shadow-2xl">
     
     <!-- Unified Top Bar: Asset Icon, Live Price & Dynamic Return (Left) + Timeframe Selector & Refresh (Right) -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-white/5">
@@ -1280,7 +1263,7 @@
           <div class="flex items-center justify-between text-[11px] text-slate-400 mb-2 pb-1.5 border-b border-slate-800">
             <div class="flex items-center gap-1.5">
               <Clock size={12} class="text-[#E1242E]" />
-              <span>{formatCandleXCoord(c.idx, c.raw.time, c.raw.timestamp)}</span>
+              <span>{formatCandleXCoord(c.idx, c.raw.time)}</span>
             </div>
             <div class="flex items-center gap-1.5">
               <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-amber-400 border border-slate-700/60 font-semibold">
@@ -1351,13 +1334,13 @@
         </div>
       {/if}
 
-      <!-- Solo Floating TradingView Button on Bottom-Left Corner (On Start Price) -->
+      <!-- Solo Floating TradingView Button (20% Larger & Hugging Chart Curve) -->
       <a
         href={tvChartUrl}
         target="_blank"
         rel="noopener noreferrer"
         title={$language === 'en' ? `Open Live ${activeAsset.ticker} Chart on TradingView` : `Buka Live Chart ${activeAsset.ticker} di TradingView`}
-        class="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-20 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-slate-950/90 hover:bg-slate-900 border border-slate-700/80 hover:border-blue-400 shadow-2xl backdrop-blur-md flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95 no-underline cursor-pointer p-2 select-none group"
+        class="absolute bottom-9 left-1.5 sm:bottom-10 sm:left-2 z-30 w-[53px] h-[53px] sm:w-[58px] sm:h-[58px] rounded-full bg-slate-950/90 hover:bg-slate-900 border border-slate-700/80 hover:border-blue-400 shadow-2xl backdrop-blur-md flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 no-underline cursor-pointer p-1.5 select-none group"
       >
         <img
           src="/assets/logos/tradingview-logo.webp"
