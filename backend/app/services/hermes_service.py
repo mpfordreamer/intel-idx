@@ -312,7 +312,7 @@ DATA PROFIL RESMI & KONTEKS SISTEM:
             {"role": "user", "content": user_prompt},
         ]
 
-        domain = "hermes_deep" if market.lower() == "idx" else "global"  # Phase 2 US Forensics: "hermes_deep"
+        domain = "stocks"
         active_router, router_cfg = resolve_ai_router(domain=domain, override_mode=router_mode)
         raw_report = await self.invoke_agent(
             messages,
@@ -433,13 +433,13 @@ Struktur Analisis (Teks Rapi Tanpa Tabel):
             {"role": "user", "content": user_prompt},
         ]
 
-        active_router, router_cfg = resolve_ai_router(domain="hermes_deep", override_mode=router_mode)
+        active_router, router_cfg = resolve_ai_router(domain="xau", override_mode=router_mode)
         raw_report = await self.invoke_agent(
             messages,
             temperature=0.2,
             max_tokens=1600,
             timeout_seconds=45.0,
-            router_domain="hermes_deep",
+            router_domain="xau",
             router_mode=router_mode,
         )
         report = self._clean_institutional_markdown(raw_report)
@@ -809,14 +809,20 @@ Sistematika Laporan Audit:
         """Ask the LLM to explain live macro data in plain everyday Indonesian and English."""
         system_prompt = (
             "Role: Beginner-friendly investment mentor (Caveman concise + Auto-Clarity). "
-            "Write 2-3 short everyday sentences explaining the market mood and action without filler. "
             "Include ONLY 2-3 key live numbers (e.g. policy rate, FX USD/IDR, GDP growth, or inflation). "
             "Ban jargon ('1Q','1Y','PMI','kelipatan valuasi'), ban machine scores, ban portfolio %. "
-            "Output STRICT JSON ONLY: {\"id\": \"...\", \"en\": \"...\"}"
+            "Output STRICT JSON ONLY with NO markdown explanation around it: "
+            "{\"id\": \"<2-3 short everyday Indonesian sentences>\", \"en\": \"<2-3 short everyday English sentences>\"}"
         )
+        compact_snapshot = {
+            k: v
+            for k, v in (snapshot or {}).items()
+            if v is not None and v != "" and v != [] and v != {}
+        }
         user_prompt = (
             f"Pasar: {'Indonesia (IHSG)' if market == 'idx' else 'Amerika Serikat (S&P 500)'}\n"
-            f"Data real-time terbaru (gunakan sebagai dasar fakta dinamis):\n{json.dumps(snapshot, ensure_ascii=False)}"
+            f"Data real-time terbaru (wajib Indonesian di key 'id' dan English di key 'en'):\n"
+            f"{json.dumps(compact_snapshot, ensure_ascii=False, separators=(',', ':'))}"
         )
         try:
             raw = await self.invoke_agent(
@@ -824,10 +830,10 @@ Sistematika Laporan Audit:
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                temperature=0.35,
-                max_tokens=900,
+                temperature=0.3,
+                max_tokens=450,
                 timeout_seconds=25.0,
-                router_domain="idx" if market == "idx" else "global",
+                router_domain="ihsg" if market == "idx" else "global",
             )
             parsed = self._extract_json_object(raw)
             id_text = self._sanitize_plain_conclusion_text(str(parsed.get("id") or ""))

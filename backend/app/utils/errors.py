@@ -18,13 +18,19 @@ TOKEN_ERROR_PATTERNS = [
     "exceeded your current quota",
     "token limit",
     "token habis",
-    # Billing & Account Status
+    # Billing, Budget & Account Status
     "billing is not enabled",
     "billing not enabled",
+    "billing or credits exhausted",
+    "credits exhausted",
+    "budget_exceeded",
+    "budget exceeded",
+    "payment required",
     "billing",
     # HTTP & System Overload
     "too many requests",
     "sistem sibuk",
+    "402",
     "429",
 ]
 

@@ -11,6 +11,7 @@ Invariants:
 - Provides individual health checks for each of the 3 model tiers.
 """
 
+import json
 import re
 import sys
 import time
@@ -33,18 +34,23 @@ _BIFROST_STREAM_OPTIONS = {"include_usage": True}
 
 
 def is_bifrost_endpoint(base_url: Optional[str], tier_name: Optional[str] = None) -> bool:
-    """Return True when the target URL or tier name routes to Bifrost Gateway."""
+    """Return True only when the target URL or tier routes to Bifrost Gateway."""
     if tier_name and "bifrost" in tier_name.lower():
         return True
     clean_url = (base_url or "").strip().rstrip("/")
     if not clean_url:
         return False
-    bifrost_url = (
-        getattr(settings, "BIFROST_BASE_URL", None)
-        or getattr(settings, "OPENAI_BASE_URL", None)
-        or ""
-    ).strip().rstrip("/")
-    return bool(bifrost_url and clean_url.rstrip("/").endswith(bifrost_url.rstrip("/")) or (bifrost_url and clean_url == bifrost_url))
+    bifrost_url = (getattr(settings, "BIFROST_BASE_URL", None) or "").strip().rstrip("/")
+    return bool(bifrost_url and clean_url == bifrost_url)
+
+
+def _is_disallowed_model(model_name: Optional[str], purpose: str = "default") -> bool:
+    low = str(model_name or "").strip().lower()
+    if not low:
+        return True
+    if "deepseek" in low and (purpose == "broadcast" or not getattr(settings, "ALLOW_DEEPSEEK_MODELS", False)):
+        return True
+    return False
 
 
 def build_bifrost_streaming_kwargs(
@@ -80,29 +86,86 @@ class LLMFactory:
     _model_cache: Dict[Tuple[int, str, str, float, int], ChatOpenAI] = {}
 
     @classmethod
-    def get_tier_configs(cls) -> List[Dict[str, Any]]:
-        """Return configured LLM provider tiers, prioritizing Bifrost Gateway when active."""
-        tiers: List[Dict[str, Any]] = []
-        bifrost_url = (getattr(settings, "BIFROST_BASE_URL", None) or getattr(settings, "OPENAI_BASE_URL", None) or "").strip().rstrip("/")
-        bifrost_key = (getattr(settings, "BIFROST_API_KEY", None) or getattr(settings, "OPENAI_API_KEY", None) or "").strip()
-        if bifrost_url and bifrost_key:
-            tiers.append(
-                {
-                    "tier": 1,
-                    "name": "Bifrost Gateway",
-                    "model": (getattr(settings, "LLM_MODEL_NAME", None) or "gemini/gemini-3.5-flash").strip(),
-                    "base_url": bifrost_url,
-                    "api_key": bifrost_key,
-                    "timeout": 60.0,
-                    "max_tokens": 3000,
-                }
-            )
+    def _build_9router_tier(cls) -> Optional[Dict[str, Any]]:
+        nine_url = (
+            getattr(settings, "NINE_ROUTER_EFFECTIVE_URL", None)
+            or getattr(settings, "NINE_ROUTER_BASE_URL", None)
+            or ""
+        ).strip().rstrip("/")
+        nine_key = (
+            getattr(settings, "NINE_ROUTER_EFFECTIVE_KEY", None)
+            or getattr(settings, "NINE_ROUTER_API_KEY", None)
+            or ""
+        ).strip()
+        nine_model = (
+            getattr(settings, "NINE_ROUTER_EFFECTIVE_MODEL", None)
+            or getattr(settings, "NINE_ROUTER_MODEL", None)
+            or "free-model-combo"
+        ).strip()
+        if not (nine_url and nine_key):
+            return None
+        return {
+            "tier": 0,
+            "name": "9Router Gateway (Free Model Combo)",
+            "model": nine_model,
+            "base_url": nine_url,
+            "api_key": nine_key,
+            "timeout": 45.0,
+            "max_tokens": 1800,
+        }
+
+    @classmethod
+    def _build_bifrost_tier(cls) -> Optional[Dict[str, Any]]:
+        bifrost_url = (getattr(settings, "BIFROST_BASE_URL", None) or "").strip().rstrip("/")
+        bifrost_key = (getattr(settings, "BIFROST_API_KEY", None) or "").strip()
+        if not (bifrost_url and bifrost_key):
+            return None
+        return {
+            "tier": 0,
+            "name": "Bifrost Gateway",
+            "model": (getattr(settings, "LLM_MODEL_NAME", None) or "default").strip(),
+            "base_url": bifrost_url,
+            "api_key": bifrost_key,
+            "timeout": 60.0,
+            "max_tokens": 3000,
+        }
+
+    @classmethod
+    def get_tier_configs(cls, purpose: str = "default") -> List[Dict[str, Any]]:
+        """Return ordered provider tiers according to domain/purpose routing policy."""
+        norm_purpose = (purpose or "default").strip().lower()
+        candidates: List[Dict[str, Any]] = []
+
+        bifrost_tier = cls._build_bifrost_tier()
+        nine_tier = cls._build_9router_tier()
+        ai_mode = str(getattr(settings, "AI_ROUTER_MODE", "default") or "default").strip().lower()
+
+        # Only IHSG macro & Gold XAU put Bifrost first; Broadcast, Landing, Stocks, Terminal & Global prefer 9Router.
+        if norm_purpose in ("xau", "gold", "ihsg", "idx", "bifrost_first"):
+            if bifrost_tier:
+                candidates.append(bifrost_tier)
+            if nine_tier:
+                candidates.append(nine_tier)
+        elif norm_purpose in ("broadcast", "landing", "stocks", "global", "terminal", "9router"):
+            if nine_tier:
+                candidates.append(nine_tier)
+        else:
+            if ai_mode == "bifrost":
+                if bifrost_tier:
+                    candidates.append(bifrost_tier)
+                if nine_tier:
+                    candidates.append(nine_tier)
+            else:
+                if nine_tier:
+                    candidates.append(nine_tier)
+                if bifrost_tier:
+                    candidates.append(bifrost_tier)
 
         gemini_key = getattr(settings, "GEMINI_API_KEY", None)
         if gemini_key:
-            tiers.append(
+            candidates.append(
                 {
-                    "tier": len(tiers) + 1,
+                    "tier": 0,
                     "name": "Google AI Studio (Gemini)",
                     "model": getattr(settings, "GEMINI_MODEL", None) or "gemini-3.8-flash",
                     "base_url": getattr(settings, "GEMINI_BASE_URL", None) or "https://generativelanguage.googleapis.com/v1beta/openai/",
@@ -114,9 +177,9 @@ class LLMFactory:
 
         groq_key = getattr(settings, "GROQ_API_KEY", None)
         if groq_key:
-            tiers.append(
+            candidates.append(
                 {
-                    "tier": len(tiers) + 1,
+                    "tier": 0,
                     "name": "Groq Cloud (Fast Failover)",
                     "model": getattr(settings, "GROQ_MODEL", None) or "openai/gpt-oss-120b",
                     "base_url": getattr(settings, "GROQ_BASE_URL", None) or "https://api.groq.com/openai/v1",
@@ -128,9 +191,9 @@ class LLMFactory:
 
         local_qwen_url = getattr(settings, "LOCAL_QWEN_URL", None)
         if local_qwen_url:
-            tiers.append(
+            candidates.append(
                 {
-                    "tier": len(tiers) + 1,
+                    "tier": 0,
                     "name": "Local Docker Qwen (On-Premise)",
                     "model": getattr(settings, "LOCAL_QWEN_MODEL", None) or "qwen2.5:7b",
                     "base_url": local_qwen_url,
@@ -140,7 +203,34 @@ class LLMFactory:
                 }
             )
 
+        tiers: List[Dict[str, Any]] = []
+        for idx, cfg in enumerate(
+            [c for c in candidates if not _is_disallowed_model(c.get("model"), purpose=norm_purpose)],
+            start=1,
+        ):
+            numbered = dict(cfg)
+            numbered["tier"] = idx
+            tiers.append(numbered)
         return tiers
+
+    @classmethod
+    def create_chat_model_for_purpose(
+        cls,
+        purpose: str = "broadcast",
+        temperature: float = 0.0,
+        max_tokens: Optional[int] = None,
+    ) -> Optional[ChatOpenAI]:
+        """Return ChatOpenAI for the first available healthy tier matching the given purpose."""
+        tiers = cls.get_tier_configs(purpose=purpose)
+        for cfg in tiers:
+            if LLMCircuitBreaker.is_tier_available(cfg["name"]):
+                return cls.create_chat_model_for_tier(cfg, temperature=temperature, max_tokens=max_tokens)
+        return cls.create_chat_model_for_tier(tiers[0], temperature=temperature, max_tokens=max_tokens) if tiers else None
+
+    @classmethod
+    def is_purpose_available(cls, purpose: str = "broadcast") -> bool:
+        tiers = cls.get_tier_configs(purpose=purpose)
+        return bool(tiers and LLMCircuitBreaker.is_any_tier_available([t["name"] for t in tiers]))
 
     @classmethod
     def create_chat_model_for_tier(
@@ -251,28 +341,24 @@ class LLMFactory:
         messages: List[BaseMessage],
         temperature: float = 0.0,
         max_tokens: int = 3000,
+        purpose: str = "default",
     ) -> str:
         """
-        Executes prompt through the 3-tier fallback chain:
-          Tier 1 (Gemini) -> Tier 2 (Groq) -> Tier 3 (Docker Local Qwen)
-        
-        Zero Outbound Leakage Invariant:
-          If a token or quota limit is reached, it is printed strictly to stdout in terminal.
-          The error is never leaked to callers or dispatch channels.
+        Executes prompt through purpose-aware multi-tier fallback chain.
+        Zero Outbound Leakage: quota errors log to stdout/terminal only.
         """
-        tiers = cls.get_tier_configs()
+        tiers = cls.get_tier_configs(purpose=purpose)
         last_error = None
 
         for cfg in tiers:
             tier_num = cfg["tier"]
             tier_name = cfg["name"]
+            breaker_key = tier_name
 
-            # Skip unconfigured cloud tiers if api_key is missing
-            if not cfg["api_key"] and tier_num < 3:
+            if not cfg["api_key"] and "local" not in tier_name.lower():
                 continue
 
-            # Circuit breaker check: If tier is OPEN (e.g. 429 rate limit cooldown), fast-fail to next tier (<0.001s)
-            if not LLMCircuitBreaker.is_tier_available(tier_num):
+            if not LLMCircuitBreaker.is_tier_available(breaker_key):
                 logger.info(
                     f"Tier {tier_num} ({tier_name}) Circuit Breaker is OPEN. Fast-failing to next tier immediately."
                 )
@@ -282,7 +368,7 @@ class LLMFactory:
                 log_activity(
                     label="[CONNECT_AI]",
                     summary=f"Dispatching inference to Tier {tier_num}: {tier_name}",
-                    details={"model": cfg["model"], "tier": tier_num},
+                    details={"model": cfg["model"], "tier": tier_num, "purpose": purpose},
                 )
 
                 llm = cls.create_chat_model_for_tier(cfg, temperature=temperature, max_tokens=max_tokens)
@@ -304,22 +390,22 @@ class LLMFactory:
                     summary=f"Inference succeeded on Tier {tier_num} ({tier_name})",
                     details={"tier": tier_num, "latency_ms": elapsed_ms, "chars": len(clean_text)},
                 )
-                LLMCircuitBreaker.record_tier_success(tier_num)
+                LLMCircuitBreaker.record_tier_success(breaker_key)
                 return clean_text
 
             except Exception as e:
                 err_str = str(e)
                 last_error = err_str
+                low_err = err_str.lower()
 
-                # Determine if this was a token/quota limit error
-                is_quota = is_token_or_quota_error(err_str) or any(
-                    w in err_str.lower() for w in ("429", "rate limit", "quota", "exhausted", "resource_exhausted")
+                is_budget_402 = any(w in low_err for w in ("402", "budget_exceeded", "budget exceeded", "payment required"))
+                is_quota = is_budget_402 or is_token_or_quota_error(err_str) or any(
+                    w in low_err for w in ("429", "rate limit", "quota", "exhausted", "resource_exhausted")
                 )
 
                 if is_quota:
-                    # STRICT INVARIANT: Print warning to terminal stdout ONLY
                     sys.stdout.write(
-                        f"\n\033[93m\033[1m[PROCESS_AI] ⚠️ [TIER {tier_num} LIMIT TOKEN] {tier_name} token/quota limit reached: {err_str[:80]}\033[0m\n"
+                        f"\n\033[93m\033[1m[PROCESS_AI] ⚠️ [TIER {tier_num} LIMIT TOKEN] {tier_name} quota/budget reached: {err_str[:80]}\033[0m\n"
                         f"\033[96m             Auto-switching to Tier {tier_num + 1}...\033[0m\n"
                     )
                     sys.stdout.flush()
@@ -328,10 +414,49 @@ class LLMFactory:
                         f"Tier {tier_num} ({tier_name}) failed: {err_str[:90]}. Trying next fallback tier..."
                     )
 
-                LLMCircuitBreaker.record_tier_failure(tier_num, is_rate_limit=is_quota, error=err_str)
+                LLMCircuitBreaker.record_tier_failure(
+                    breaker_key,
+                    is_rate_limit=is_quota,
+                    error=err_str,
+                    cooldown_seconds=300.0 if is_budget_402 else None,
+                )
                 continue
 
-        # If all 3 tiers failed, raise a clean exception without leaking token error details
-        logger.error(f"All 3 LLM tiers exhausted. Final error: {last_error}")
+        logger.error(f"All LLM tiers exhausted for purpose='{purpose}'. Final error: {last_error}")
         raise RuntimeError(f"All LLM tiers failed to generate response: {last_error}")
+
+    @classmethod
+    async def invoke_for_broadcast(
+        cls,
+        messages: List[BaseMessage],
+        temperature: float = 0.2,
+        max_tokens: int = 1200,
+    ) -> str:
+        """Execute broadcast synthesis using 9Router free-model-combo (zero DeepSeek/Bifrost)."""
+        return await cls.invoke_resilient(
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            purpose="broadcast",
+        )
+
+    @staticmethod
+    def extract_json_dict(raw: str) -> Dict[str, Any]:
+        """Parse a JSON object from an LLM reply, stripping markdown code fences safely."""
+        if not raw or not isinstance(raw, str):
+            return {}
+        cleaned = re.sub(r"^\s*```(?:json)?\s*", "", raw.strip(), flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s*```\s*$", "", cleaned).strip()
+        try:
+            data = json.loads(cleaned)
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            match = re.search(r"\{.*\}", cleaned, re.DOTALL)
+            if not match:
+                return {}
+            try:
+                data = json.loads(match.group(0))
+                return data if isinstance(data, dict) else {}
+            except Exception:
+                return {}
 

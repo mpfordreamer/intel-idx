@@ -1,10 +1,10 @@
 import re
 from typing import Any
 from langchain_core.messages import SystemMessage, HumanMessage
-from langchain_openai import ChatOpenAI
 from app.agents.state import AgentState
 from app.config import get_settings
 from app.schemas.event_schema import ExtractedEventData
+from app.services.llm_factory import LLMFactory
 from app.services.prompt import EXTRACTOR_SYSTEM_PROMPT
 from app.services.sector_mapping import GLOBAL_SOURCES, SP500_TAXONOMY
 from app.utils.llm_circuit_breaker import LLMCircuitBreaker
@@ -180,23 +180,10 @@ async def extractor_node(state: AgentState) -> dict:
         or doc.ticker.upper() in us_tickers
     )
 
-    if not LLMCircuitBreaker.is_available():
+    if not LLMFactory.is_purpose_available("broadcast"):
         return {"extracted_data": _fallback_regex_extract(doc.title, doc.raw_text, is_us=is_us)}
 
     try:
-        # Enable thinking if it's from BEI official scraper
-        is_bei = doc.source_name == "BEI_OFFICIAL"
-
-        # === CPU-Optimized Configuration ===
-        llm = ChatOpenAI(
-            model=settings.LLM_MODEL,
-            temperature=0.2,
-            api_key=settings.ORCAROUTER_API_KEY,
-            base_url=settings.LLM_MODEL_URL,
-            timeout=600,
-            max_retries=0
-        ).with_structured_output(ExtractedEventData)
-
         if is_us:
             sys_prompt = (
                 "You are a Quantitative Financial Fact Extractor for US and Global Financial Markets (Wall Street, S&P 500, NASDAQ, Commodities).\n"
@@ -210,13 +197,23 @@ async def extractor_node(state: AgentState) -> dict:
         else:
             sys_prompt = EXTRACTOR_SYSTEM_PROMPT
 
+        sys_prompt = (
+            f"{sys_prompt}\n\n"
+            "Output STRICT JSON ONLY with keys: action_type, investor_or_group, execution_price_idr, "
+            "transaction_value_idr, ownership_percentage, key_dates, additional_metadata."
+        )
+
         prompt_messages = [
             SystemMessage(content=sys_prompt),
             HumanMessage(
-                content=f"Title: {doc.title}\nCategory: {state.get('category')}\n\nText:\n{doc.raw_text}"
+                content=f"Title: {doc.title}\nCategory: {state.get('category')}\n\nText:\n{doc.raw_text[:2000]}"
             ),
         ]
-        res: ExtractedEventData = await llm.ainvoke(prompt_messages)
+        raw_text = await LLMFactory.invoke_for_broadcast(prompt_messages, temperature=0.1, max_tokens=550)
+        parsed = LLMFactory.extract_json_dict(raw_text)
+        if not parsed:
+            raise ValueError(f"Extractor returned non-JSON output: {raw_text[:120]}")
+        res = ExtractedEventData.model_validate(parsed)
         LLMCircuitBreaker.record_success()
         return {"extracted_data": res.model_dump()}
     except Exception as e:

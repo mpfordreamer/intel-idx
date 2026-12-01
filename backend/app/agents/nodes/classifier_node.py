@@ -1,9 +1,9 @@
 import json
 from langchain_core.messages import SystemMessage, HumanMessage
-from langchain_openai import ChatOpenAI
 from app.agents.state import AgentState
 from app.config import get_settings
 from app.schemas.event_schema import EventClassificationResult
+from app.services.llm_factory import LLMFactory
 from app.services.prompt import CLASSIFIER_SYSTEM_PROMPT
 from app.services.sector_mapping import GLOBAL_SOURCES, SP500_TAXONOMY
 from app.utils.llm_circuit_breaker import LLMCircuitBreaker
@@ -189,7 +189,7 @@ async def classifier_node(state: AgentState) -> dict:
         or doc.ticker.upper() in us_tickers
     )
 
-    if not LLMCircuitBreaker.is_available():
+    if not LLMFactory.is_purpose_available("broadcast"):
         res = _fallback_keyword_classify(doc.ticker, doc.title, doc.raw_text, is_us=is_us)
         rec_class = "UNKNOWN" if getattr(res, "event_nature", "") == "SELL_THE_NEWS" else None
         return {
@@ -201,19 +201,6 @@ async def classifier_node(state: AgentState) -> dict:
         }
 
     try:
-        # Enable thinking if it's from BEI official scraper
-        is_bei = doc.source_name == "BEI_OFFICIAL"
-
-        # === CPU-Optimized Configuration ===
-        llm = ChatOpenAI(
-            model=settings.LLM_MODEL,
-            temperature=0,
-            api_key=settings.ORCAROUTER_API_KEY,
-            base_url=settings.LLM_MODEL_URL,
-            timeout=600,
-            max_retries=0
-        ).with_structured_output(EventClassificationResult)
-
         if is_us:
             sys_prompt = (
                 "You are an expert US Capital Market (Wall Street, S&P 500, NASDAQ, NYSE, The Fed) Intelligence Classifier.\n"
@@ -226,18 +213,28 @@ async def classifier_node(state: AgentState) -> dict:
         else:
             sys_prompt = CLASSIFIER_SYSTEM_PROMPT
 
+        sys_prompt = (
+            f"{sys_prompt}\n\n"
+            "Output STRICT JSON ONLY with keys: "
+            '{"category": "...", "event_nature": "...", "confidence_score": 0.85, "reasoning": "..."}'
+        )
+
         dossier_text = state.get("emiten_dossier")
         user_body = f"Ticker: {doc.ticker}\nTitle: {doc.title}\nSource: {doc.source_name}\n\n"
         if dossier_text:
             user_body += f"{dossier_text}\n\n"
-        user_body += f"Content:\n{doc.raw_text}"
+        user_body += f"Content:\n{doc.raw_text[:2500]}"
 
         prompt_messages = [
             SystemMessage(content=sys_prompt),
             HumanMessage(content=user_body),
         ]
 
-        result: EventClassificationResult = await llm.ainvoke(prompt_messages)
+        raw_text = await LLMFactory.invoke_for_broadcast(prompt_messages, temperature=0.0, max_tokens=550)
+        parsed = LLMFactory.extract_json_dict(raw_text)
+        if not parsed:
+            raise ValueError(f"Classifier returned non-JSON output: {raw_text[:120]}")
+        result = EventClassificationResult.model_validate(parsed)
         LLMCircuitBreaker.record_success()
         category = result.category
         if not is_us and category == "SMART_MONEY_MOVE":
