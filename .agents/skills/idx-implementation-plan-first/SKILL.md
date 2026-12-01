@@ -69,3 +69,14 @@ Mengundang masukan pengguna dan meminta persetujuan melalui tombol **"Proceed"**
 2. **Iterative Plan Refinement:** Jika pengguna memberikan feedback atau komentar pada plan, perbarui artifact plan terlebih dahulu hingga tercapai keselarasan penuh.
 3. **Strict Adherence:** Begitu disetujui, eksekusi dilakukan secara disiplin mengikuti tahapan fase yang telah disepakati tanpa perubahan liar (*scope creep*).
 
+---
+
+## 4. Batasan Mutlak (*Plan Limitations & Guardrails*)
+1. **Secret & Git Push Protection Boundary:**
+   - Dilarang keras menyimpan API key, token, atau password literal (`gsk_`, `sk-`, `glpat-`, `ghp_`, `AIza`, kredensial DB/WAHA) di dalam file terlacak Git (`docker-compose*.yaml`, config JSON/YAML, kode backend/frontend) maupun di dalam dokumen Implementation Plan atau Walkthrough.
+   - File konfigurasi sensitif wajib tercantum di `.gitignore` dan hanya melacak template `.example`. Sebelum commit/push, pindai `git diff --cached` untuk mencegah penolakan GitHub Push Protection (`GH013`).
+2. **Scope & File-Matrix Boundary:** Dilarang memodifikasi berkas, skema PostgreSQL, atau endpoint di luar Matriks Berkas yang sudah disetujui; perubahan tambahan wajib diajukan lewat pembaruan plan terlebih dahulu.
+3. **Destructive & History-Rewrite Limitation (`accidental-data-loss-prevention`):** Operasi ireversibel seperti `git filter-repo`, `git push --force*`, `DROP TABLE`, atau penghapusan data wajib mematuhi protokol **STOP AND VERIFY** dengan alert `CAUTION`, rencana backup, dan persetujuan eksplisit pengguna.
+4. **Anti-Slop & Evidence Limitation (`antislop` & `antislop-code`):** Setiap implementasi, komentar kode, copywriting UI, serta laporan pengujian wajib bersih dari boilerplate/AI slop dan hanya mengklaim hasil build, test, atau metrik yang benar-benar diverifikasi (*evidence over claims*).
+
+
