@@ -1,7 +1,8 @@
 """Hermes Gateway HTTP orchestration, AI router resolution, failover, and markdown normalization."""
 
-from typing import Any, Dict, List, Optional, Tuple
+import json
 import time
+from typing import Any, Dict, List, Optional, Tuple
 import httpx
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -127,6 +128,40 @@ def resolve_hermes_endpoints(settings_obj) -> tuple[List[str], List[str]]:
     return candidates, gateway_urls
 
 
+async def _read_bifrost_sse_stream(resp: httpx.Response) -> Tuple[str, Optional[str], Dict[str, Any]]:
+    """Read Bifrost/OpenAI SSE chunks safely, preserving usage from final choices=[] chunks."""
+    content_parts: List[str] = []
+    finish_reason: Optional[str] = None
+    usage: Dict[str, Any] = {}
+
+    async for raw_line in resp.aiter_lines():
+        line = (raw_line or "").strip()
+        if not line or not line.startswith("data:"):
+            continue
+        payload_str = line[5:].strip()
+        if payload_str == "[DONE]":
+            continue
+        try:
+            chunk = json.loads(payload_str)
+        except Exception:
+            continue
+
+        if isinstance(chunk.get("usage"), dict):
+            usage = chunk["usage"]
+
+        choices = chunk.get("choices") or []
+        if choices:
+            choice0 = choices[0] if isinstance(choices[0], dict) else {}
+            if choice0.get("finish_reason"):
+                finish_reason = choice0.get("finish_reason")
+            delta = choice0.get("delta") or choice0.get("message") or {}
+            piece = delta.get("content")
+            if isinstance(piece, str) and piece:
+                content_parts.append(piece)
+
+    return "".join(content_parts), finish_reason, usage
+
+
 async def invoke_hermes_gateway(
     chat_endpoints: List[str],
     api_key: str,
@@ -146,41 +181,80 @@ async def invoke_hermes_gateway(
     if active_router in ("bifrost", "9router") and router_cfg:
         router_ep = f"{router_cfg['base_url']}/chat/completions"
         eff_max_tokens = effective_reasoning_max_tokens(max_tokens, router_cfg["model"])
-        router_payload = {
+        use_bifrost_stream = active_router == "bifrost"
+        router_payload: Dict[str, Any] = {
             "model": router_cfg["model"],
             "messages": messages,
             "temperature": temperature,
             "max_tokens": eff_max_tokens,
+            "stream": use_bifrost_stream,
         }
+        if use_bifrost_stream:
+            router_payload["stream_options"] = {"include_usage": True}
+
         router_headers = {
             "Authorization": f"Bearer {router_cfg['api_key']}",
             "Content-Type": "application/json",
         }
         try:
-            r_resp = await client.post(router_ep, json=router_payload, headers=router_headers, timeout=gateway_timeout)
-            if r_resp.status_code == 200:
-                r_data = r_resp.json()
-                r_choices = r_data.get("choices", [])
-                if r_choices:
-                    r_content = r_choices[0]["message"].get("content") or ""
-                    if r_content and "HTTP 400" not in r_content:
-                        return r_content
-                    finish_reason = r_choices[0].get("finish_reason")
-                    reasoning_tokens = (
-                        r_data.get("usage", {})
-                        .get("completion_tokens_details", {})
-                        .get("reasoning_tokens")
-                    )
-                    logger.warning(
-                        f"AI Router '{active_router}' returned HTTP 200 with empty/error content "
-                        f"(finish_reason={finish_reason}, reasoning_tokens={reasoning_tokens}, max_tokens={eff_max_tokens}), failing over."
-                    )
-                else:
-                    logger.warning(f"AI Router '{active_router}' returned HTTP 200 with no choices, failing over.")
+            if use_bifrost_stream:
+                async with client.stream(
+                    "POST", router_ep, json=router_payload, headers=router_headers, timeout=gateway_timeout
+                ) as r_resp:
+                    if r_resp.status_code == 200:
+                        ctype = (r_resp.headers.get("content-type") or "").lower()
+                        if "application/json" in ctype:
+                            raw_bytes = await r_resp.aread()
+                            r_data = json.loads(raw_bytes.decode("utf-8"))
+                            r_choices = r_data.get("choices") or []
+                            r_content = (r_choices[0]["message"].get("content") or "") if r_choices else ""
+                            finish_reason = r_choices[0].get("finish_reason") if r_choices else None
+                            r_usage = r_data.get("usage") or {}
+                        else:
+                            r_content, finish_reason, r_usage = await _read_bifrost_sse_stream(r_resp)
+
+                        if r_content and "HTTP 400" not in r_content:
+                            return r_content
+
+                        reasoning_tokens = (
+                            (r_usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
+                            if isinstance(r_usage, dict)
+                            else None
+                        )
+                        logger.warning(
+                            f"AI Router '{active_router}' stream returned HTTP 200 with empty/error content "
+                            f"(finish_reason={finish_reason}, reasoning_tokens={reasoning_tokens}, max_tokens={eff_max_tokens}), failing over."
+                        )
+                    else:
+                        await r_resp.aread()
+                        logger.warning(
+                            f"AI Router '{active_router}' returned HTTP {r_resp.status_code}, failing over to default chain."
+                        )
             else:
-                logger.warning(
-                    f"AI Router '{active_router}' returned HTTP {r_resp.status_code}, failing over to default chain."
-                )
+                r_resp = await client.post(router_ep, json=router_payload, headers=router_headers, timeout=gateway_timeout)
+                if r_resp.status_code == 200:
+                    r_data = r_resp.json()
+                    r_choices = r_data.get("choices", [])
+                    if r_choices:
+                        r_content = r_choices[0]["message"].get("content") or ""
+                        if r_content and "HTTP 400" not in r_content:
+                            return r_content
+                        finish_reason = r_choices[0].get("finish_reason")
+                        reasoning_tokens = (
+                            r_data.get("usage", {})
+                            .get("completion_tokens_details", {})
+                            .get("reasoning_tokens")
+                        )
+                        logger.warning(
+                            f"AI Router '{active_router}' returned HTTP 200 with empty/error content "
+                            f"(finish_reason={finish_reason}, reasoning_tokens={reasoning_tokens}, max_tokens={eff_max_tokens}), failing over."
+                        )
+                    else:
+                        logger.warning(f"AI Router '{active_router}' returned HTTP 200 with no choices, failing over.")
+                else:
+                    logger.warning(
+                        f"AI Router '{active_router}' returned HTTP {r_resp.status_code}, failing over to default chain."
+                    )
         except Exception as r_exc:
             logger.warning(f"AI Router '{active_router}' error ({r_exc}), failing over to default chain.")
 
@@ -198,6 +272,7 @@ async def invoke_hermes_gateway(
         "messages": messages,
         "temperature": temperature,
         "max_tokens": max_tokens,
+        "stream": False,
     }
     headers = {
         "Authorization": f"Bearer {api_key}",

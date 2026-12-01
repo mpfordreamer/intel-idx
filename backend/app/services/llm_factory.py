@@ -29,6 +29,40 @@ settings = get_settings()
 
 _REASONING_MODEL_HINTS = ("gemini-3.5", "deepseek", "o1", "o3", "gpt-oss")
 _MIN_REASONING_MAX_TOKENS = 1000
+_BIFROST_STREAM_OPTIONS = {"include_usage": True}
+
+
+def is_bifrost_endpoint(base_url: Optional[str], tier_name: Optional[str] = None) -> bool:
+    """Return True when the target URL or tier name routes to Bifrost Gateway."""
+    if tier_name and "bifrost" in tier_name.lower():
+        return True
+    clean_url = (base_url or "").strip().rstrip("/")
+    if not clean_url:
+        return False
+    bifrost_url = (
+        getattr(settings, "BIFROST_BASE_URL", None)
+        or getattr(settings, "OPENAI_BASE_URL", None)
+        or ""
+    ).strip().rstrip("/")
+    return bool(bifrost_url and clean_url.rstrip("/").endswith(bifrost_url.rstrip("/")) or (bifrost_url and clean_url == bifrost_url))
+
+
+def build_bifrost_streaming_kwargs(
+    base_url: Optional[str],
+    tier_name: Optional[str] = None,
+    extra_model_kwargs: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Enable streaming with stream_options.include_usage specifically for Bifrost callers."""
+    merged_model_kwargs = dict(extra_model_kwargs) if extra_model_kwargs else {}
+    if not is_bifrost_endpoint(base_url, tier_name=tier_name):
+        return {"model_kwargs": merged_model_kwargs} if merged_model_kwargs else {}
+
+    merged_model_kwargs["stream_options"] = dict(_BIFROST_STREAM_OPTIONS)
+    return {
+        "streaming": True,
+        "stream_usage": True,
+        "model_kwargs": merged_model_kwargs,
+    }
 
 
 def effective_reasoning_max_tokens(max_tokens: Optional[int], model_name: Optional[str]) -> int:
@@ -131,9 +165,15 @@ class LLMFactory:
         if cached is not None:
             return cached
 
-        extra_kwargs: Dict[str, Any] = {}
+        base_model_kwargs: Dict[str, Any] = {}
         if "gpt-oss" in str(tier_cfg["model"]).lower():
-            extra_kwargs["model_kwargs"] = {"reasoning_effort": "low"}
+            base_model_kwargs["reasoning_effort"] = "low"
+
+        extra_kwargs = build_bifrost_streaming_kwargs(
+            tier_cfg.get("base_url"),
+            tier_name=tier_cfg.get("name"),
+            extra_model_kwargs=base_model_kwargs or None,
+        )
 
         instance = ChatOpenAI(
             model=tier_cfg["model"],
