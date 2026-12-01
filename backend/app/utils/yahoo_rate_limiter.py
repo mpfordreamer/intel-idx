@@ -146,7 +146,8 @@ class YahooRateLimiterAndCache:
     Maintains isolated circuit breakers for market data (charts/quotes) and news search.
     """
 
-    circuit_breaker: YahooCircuitBreaker = YahooCircuitBreaker()  # Market data quotes/charts
+    circuit_breaker: YahooCircuitBreaker = YahooCircuitBreaker()  # Market data quotes
+    chart_circuit_breaker: YahooCircuitBreaker = YahooCircuitBreaker()  # Isolated OHLCV chart feeds
     news_circuit_breaker: YahooCircuitBreaker = YahooCircuitBreaker()  # News search feeds
     _last_request_time: float = 0.0
     _pacing_lock: asyncio.Lock = asyncio.Lock()
@@ -176,6 +177,26 @@ class YahooRateLimiterAndCache:
     def get_cooldown_remaining(cls) -> float:
         """Returns remaining market data cooldown in seconds."""
         return cls.circuit_breaker.get_remaining_cooldown()
+
+    @classmethod
+    def is_chart_circuit_open(cls) -> bool:
+        """Returns True if the isolated chart circuit breaker is OPEN."""
+        return cls.chart_circuit_breaker.is_open()
+
+    @classmethod
+    def is_chart_circuit_available(cls) -> bool:
+        """Returns True if Yahoo chart requests are permitted."""
+        return cls.chart_circuit_breaker.is_available()
+
+    @classmethod
+    def record_chart_429(cls, cooldown_seconds: int = 60, reason: str = "HTTP 429 Too Many Requests on Chart"):
+        """Records a 429 violation specifically for Yahoo chart endpoints without tripping quote/news."""
+        cls.chart_circuit_breaker.record_429(base_cooldown_seconds=cooldown_seconds, reason=reason)
+
+    @classmethod
+    def record_chart_success(cls):
+        """Records a successful Yahoo chart response and resets the chart breaker."""
+        cls.chart_circuit_breaker.record_success()
 
     # Isolated News Search Circuit Breaker APIs
     @classmethod
