@@ -375,7 +375,7 @@ async def fetch_stooq_historical_bars(symbol: str, timeframe: str = "1D") -> Lis
         import io
         client = get_http_client()
         resp = await client.get(url, headers={"User-Agent": BROWSER_HEADERS["User-Agent"]}, timeout=5.5)
-        if resp.status_code != 200 or not resp.text or "Date,Open" not in resp.text[:80]:
+        if resp.status_code != 200 or not resp.text or "<html" in resp.text[:160].lower() or "Date,Open" not in resp.text[:80]:
             return []
 
         bars: List[Dict[str, Any]] = []
@@ -419,50 +419,51 @@ async def fetch_stooq_historical_bars(symbol: str, timeframe: str = "1D") -> Lis
 
 async def fetch_stooq_macro_quote(symbol: str) -> Dict[str, Any] | None:
     """
-    Fetches real-time / end-of-day market quote from Stooq Public CSV API.
-    100% Free, zero-auth, zero Cloudflare/anti-bot challenge, datacenter-friendly.
-    Supports equities, commodities, and global currencies with precision calibration.
+    CNBC Harmony & Stooq failover quote lookup for primary macro symbols when Yahoo and TradingView fail.
     """
-    stooq_sym = STOOQ_SYMBOL_MAP.get(symbol, symbol.lower().replace("^", ""))
-    url = f"https://stooq.com/q/l/?s={stooq_sym}&f=sd2t2ohlcv&h&e=csv"
+    cnbc_map = {
+        "^JKSE": ".JKSE",
+        "IHSG": ".JKSE",
+        "^GSPC": ".SPX",
+        "SPX": ".SPX",
+        "GC=F": "@GC.1",
+        "XAU": "@GC.1",
+        "DX-Y.NYB": ".DXY",
+        "DXY": ".DXY",
+        "^TNX": "US10Y",
+        "US10Y": "US10Y",
+    }
+    cnbc_sym = cnbc_map.get(symbol.strip().upper()) or cnbc_map.get(symbol.strip())
+    if not cnbc_sym:
+        return None
     try:
         client = get_http_client()
-        resp = await client.get(url, headers={"User-Agent": BROWSER_HEADERS["User-Agent"]}, timeout=4.0)
-        if resp.status_code == 200 and resp.text:
-                import csv
-                import io
-                reader = csv.DictReader(io.StringIO(resp.text.strip()))
-                for row in reader:
-                    close_str = row.get("Close")
-                    if close_str and close_str != "N/D":
-                        try:
-                            price = float(close_str)
-                            if price > 0:
-                                open_str = row.get("Open")
-                                open_val = float(open_str) if open_str and open_str != "N/D" else price
-                                high_str = row.get("High")
-                                high_val = float(high_str) if high_str and high_str != "N/D" else None
-                                low_str = row.get("Low")
-                                low_val = float(low_str) if low_str and low_str != "N/D" else None
-                                
-                                is_fx = price < 15.0 and ("X" in symbol or "/" in symbol or stooq_sym.endswith("usd"))
-                                p_decimals = 4 if is_fx else 2
-                                
-                                chg_val = round(price - open_val, p_decimals)
-                                chg_pct = round((chg_val / open_val) * 100, 2) if open_val > 0 else 0.0
-                                return {
-                                    "price": round(price, p_decimals),
-                                    "previous_close": round(open_val, p_decimals) if open_val else None,
-                                    "change_pct": chg_pct,
-                                    "change_value": chg_val,
-                                    "high_24h": round(high_val, p_decimals) if high_val else None,
-                                    "low_24h": round(low_val, p_decimals) if low_val else None,
-                                    "source": "stooq",
-                                }
-                        except (ValueError, TypeError):
-                            pass
+        resp = await client.get(
+            "https://ts-api.cnbc.com/harmony/app/charts/1D.json",
+            params={"symbol": cnbc_sym},
+            headers={"User-Agent": BROWSER_HEADERS["User-Agent"], "Accept": "application/json"},
+            timeout=5.0,
+        )
+        if resp.status_code == 200:
+            bars = ((resp.json() or {}).get("barData") or {}).get("priceBars") or []
+            if bars:
+                closes = [float(b["close"]) for b in bars if b.get("close") is not None]
+                if closes and closes[-1] > 0:
+                    px = round(closes[-1], 2)
+                    open_px = round(float(bars[0].get("open") or closes[0]), 2)
+                    chg_val = round(px - open_px, 2)
+                    chg_pct = round((chg_val / open_px) * 100, 2) if open_px > 0 else 0.0
+                    return {
+                        "price": px,
+                        "previous_close": open_px,
+                        "change_pct": chg_pct,
+                        "change_value": chg_val,
+                        "high_24h": round(max(closes), 2),
+                        "low_24h": round(min(closes), 2),
+                        "source": "cnbc_harmony_live",
+                    }
     except Exception as e:
-        logger.debug(f"Stooq quote fetch error for {symbol} ({stooq_sym}): {e}")
+        logger.debug(f"CNBC Harmony quote failover error for {symbol} ({cnbc_sym}): {e}")
     return None
 
 
@@ -494,12 +495,14 @@ async def fetch_live_yahoo_macro_quote(symbol: str, bypass_quote_cache: bool = F
         for base_url in mirrors:
             try:
                 client = get_http_client()
-                crumb, cookies = await YahooCrumbManager.get_crumb_and_cookies(client)
                 params = {"interval": "5m", "range": "1d"}
-                if crumb:
-                    params["crumb"] = crumb
                 url = f"{base_url}/v8/finance/chart/{symbol}"
-                resp = await client.get(url, params=params, cookies=cookies, headers=BROWSER_HEADERS, timeout=4.5)
+                resp = await client.get(url, params=params, headers=BROWSER_HEADERS, timeout=4.5)
+                if resp.status_code == 401:
+                    crumb, cookies = await YahooCrumbManager.get_crumb_and_cookies(client)
+                    if crumb:
+                        params["crumb"] = crumb
+                        resp = await client.get(url, params=params, cookies=cookies, headers=BROWSER_HEADERS, timeout=4.5)
                 if resp.status_code == 200:
                     YahooRateLimiterAndCache.record_success()
                     result = resp.json().get("chart", {}).get("result", [])
