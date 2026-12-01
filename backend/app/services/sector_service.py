@@ -28,6 +28,7 @@ from app.services.sector_mapping import (
     classify_document_to_sectors,
 )
 from app.services.waha import WAHAClient
+from app.services.llm_factory import build_bifrost_streaming_kwargs
 from app.utils.http_client import get_http_client
 from app.utils.logger import get_logger
 from app.utils.yahoo_rate_limiter import YahooRateLimiterAndCache
@@ -309,6 +310,7 @@ class SectorIntelligenceService:
                     base_url=settings.LLM_MODEL_URL,
                     timeout=45,
                     max_retries=1,
+                    **build_bifrost_streaming_kwargs(settings.LLM_MODEL_URL),
                 )
                 resp = await llm.ainvoke([
                     SystemMessage(content=SECTOR_SYSTEM_PROMPT),
@@ -754,6 +756,7 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
                 base_url=settings.LLM_MODEL_URL,
                 timeout=45,
                 max_retries=1,
+                **build_bifrost_streaming_kwargs(settings.LLM_MODEL_URL),
             )
             resp = await llm.ainvoke([
                 SystemMessage(content=system_prompt),
@@ -1773,6 +1776,7 @@ Tolong berikan sintesis dan prospek pasarnya sekarang dalam Bahasa Indonesia tan
                     base_url=settings.LLM_MODEL_URL,
                     timeout=45,
                     max_retries=1,
+                    **build_bifrost_streaming_kwargs(settings.LLM_MODEL_URL),
                 )
                 resp = await llm.ainvoke([
                     SystemMessage(content=system_prompt),

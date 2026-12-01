@@ -169,6 +169,7 @@ class ChatAgentService:
                 logger.warning(f"Failed to instantiate ChatOllama: {e}, falling back to ChatOpenAI")
         
         # Fallback to OpenAI-compatible interface (works natively with Ollama at /v1 or Orcarouter/OpenAI)
+        from app.services.llm_factory import build_bifrost_streaming_kwargs
         base_url = settings.LLM_MODEL_URL if "/v1" in settings.LLM_MODEL_URL else f"{settings.LLM_MODEL_URL}/v1"
         return ChatOpenAI(
             model=settings.LLM_MODEL,
@@ -176,7 +177,8 @@ class ChatAgentService:
             api_key=settings.ORCAROUTER_API_KEY or "ollama",
             base_url=base_url,
             timeout=600,
-            max_retries=2
+            max_retries=2,
+            **build_bifrost_streaming_kwargs(base_url),
         )
 
     @classmethod
