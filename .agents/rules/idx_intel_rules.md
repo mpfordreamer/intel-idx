@@ -66,6 +66,12 @@ Format headline output rekomendasi: `🎯 Rekomendasi : <NAMA_KELAS_BERSIH>` (no
 - **Strict Ban on Portfolio Allocation Percentages:** DILARANG KERAS mengeluarkan rekomendasi alokasi berupa angka persentase portofolio buatan (contoh: "alokasi ≤ 5% portofolio", "maksimal 10%"). Arahan alokasi wajib murni kualitatif taktis (contoh: "akumulasi bertahap", "posisi minor defensif", "fokus pada proteksi modal").
 - **Human-Friendly Investor Mentor Persona:** Bahasa penyajian ulasan dan judul kartu/modal wajib ramah, mudah dipahami oleh investor awam, dan tidak menggunakan jargon teknis atau penanda latensi mesin (seperti latency 5.62s). Nada bicara mencerminkan mentor investasi institusional yang bijak dan mengedukasi.
 
+## 10. Git Secret Hygiene & Push Safety Invariant
+- **Zero Tracked Secrets Boundary:** DILARANG KERAS melakukan commit API key, token, atau password literal (`gsk_`, `sk-`, `glpat-`, `ghp_`, `AIza`, password layanan) ke berkas terlacak Git atau dokumen plan/walkthrough. File sensitif (`.env`, `.dockerenv`, runtime config) wajib tetap terisolasi di `.gitignore`.
+- **Pre-Commit Secret Scan:** Verifikasi `git status` dan pastikan tidak ada pola token pada `git diff --cached` sebelum `git commit` / `git push` agar tidak memicu `GH013` (GitHub Push Protection).
+- **Destructive History Gate (`accidental-data-loss-prevention`):** Rewrite riwayat (`git filter-repo`, `git rebase`) atau `git push --force*` dilarang tanpa persetujuan eksplisit pengguna di Implementation Plan serta pembuatan backup mirror terlebih dahulu.
+
+
 
 
 
