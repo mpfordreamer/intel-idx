@@ -314,6 +314,91 @@ class MarketDataService:
         return cls._generate_fallback_chart(sym, tf, base_price=db_price)
 
     @classmethod
+    async def get_daily_candles_for_indicators(cls, ticker: str, limit: int = 280) -> List[Dict[str, Any]]:
+        """
+        Fetch extended OHLCV candle history (targeting 252+ bars) for technical indicators
+        (RSI 14, AlgoBuddy Moving Average Reversals, MindRisk SMC Institutional S&R)
+        reusing existing Binance, CNBC Harmony, and multi-timeframe chart feeds.
+        """
+        sym = ticker.strip().upper()
+        try:
+            if sym in ("BTC", "XAU"):
+                binance_sym = "BTCUSDT" if sym == "BTC" else "PAXGUSDT"
+                client = get_http_client()
+                resp = await client.get(
+                    "https://api.binance.com/api/v3/klines",
+                    params={"symbol": binance_sym, "interval": "1d", "limit": min(limit, 500)},
+                    headers={"User-Agent": BROWSER_HEADERS["User-Agent"], "Accept": "application/json"},
+                    timeout=6.0,
+                )
+                if resp.status_code == 200:
+                    rows = resp.json()
+                    if isinstance(rows, list) and len(rows) >= 30:
+                        return [
+                            {
+                                "time": int(r[0]) // 1000,
+                                "open": round(float(r[1]), 2),
+                                "high": round(float(r[2]), 2),
+                                "low": round(float(r[3]), 2),
+                                "close": round(float(r[4]), 2),
+                                "volume": float(r[5]),
+                            }
+                            for r in rows
+                            if len(r) >= 6 and r[4] is not None
+                        ]
+        except Exception as exc:
+            logger.debug(f"Daily Binance indicator fetch failed for {sym}: {exc}")
+
+        # CNBC Harmony 1Y/5Y direct unbucketed bars for indices, yields, and commodities
+        try:
+            cnbc_sym = await cls._resolve_cnbc_symbol(sym)
+            if cnbc_sym:
+                client = get_http_client()
+                for horizon in ("1Y", "5Y"):
+                    resp = await client.get(
+                        f"https://ts-api.cnbc.com/harmony/app/charts/{horizon}.json",
+                        params={"symbol": cnbc_sym},
+                        headers={"User-Agent": BROWSER_HEADERS["User-Agent"], "Accept": "application/json"},
+                        timeout=8.0,
+                    )
+                    if resp.status_code == 200:
+                        raw_bars = ((resp.json() or {}).get("barData") or {}).get("priceBars") or []
+                        parsed: List[Dict[str, Any]] = []
+                        for bar in raw_bars:
+                            ts = cls._parse_cnbc_trade_ts(bar)
+                            if not ts:
+                                continue
+                            try:
+                                c_val = round(float(bar["close"]), 2)
+                                if c_val <= 0:
+                                    continue
+                                o_val = round(float(bar.get("open") or c_val), 2)
+                                h_val = round(float(bar.get("high") or max(o_val, c_val)), 2)
+                                l_val = round(float(bar.get("low") or min(o_val, c_val)), 2)
+                                parsed.append({
+                                    "time": ts,
+                                    "open": o_val,
+                                    "high": max(h_val, o_val, c_val),
+                                    "low": min(l_val, o_val, c_val),
+                                    "close": c_val,
+                                    "volume": float(bar.get("volume") or 0.0),
+                                })
+                            except (KeyError, TypeError, ValueError):
+                                continue
+                        if len(parsed) >= 30:
+                            parsed.sort(key=lambda b: b["time"])
+                            return parsed[-limit:]
+        except Exception as exc:
+            logger.debug(f"Daily CNBC indicator fetch failed for {sym}: {exc}")
+
+        for fallback_tf in ("1Y", "3Y", "1M"):
+            res = await cls.get_chart_data(sym, timeframe=fallback_tf)
+            candles = res.get("candles") if isinstance(res, dict) else None
+            if candles and len(candles) >= 15:
+                return candles[-limit:]
+        return []
+
+    @classmethod
     async def _fetch_stooq_or_intraday_chart(cls, sym: str, tf: str) -> Optional[Dict[str, Any]]:
         """
         Builds OHLCV candles from Stooq Historical CSV and live TradingView/Stooq intraday ticks

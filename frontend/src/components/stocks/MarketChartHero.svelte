@@ -5,6 +5,13 @@
   import { isConnected, marketTicks } from '../../controllers/marketStreamController';
   import { stockGridService } from '../../services/stockGridService';
   import WorldCommoditiesChartGrid from './WorldCommoditiesChartGrid.svelte';
+  import ChartIndicatorSubPanes from './ChartIndicatorSubPanes.svelte';
+  import {
+    calculateRSI,
+    calculateMovingAverageReversals,
+    calculateSMCSupportResistance,
+    type MAType,
+  } from '../../utils/technicalIndicators';
   import { TrendUp, TrendDown, ChartLineUp, ChartBar, Clock, Calendar, CaretRight, ArrowClockwise, ArrowUpRight } from 'phosphor-svelte';
 
   export let barometerItems: MarketBarometerItem[] = [];
@@ -16,6 +23,13 @@
 
   // Dual-mode chart presentation: Lilin [Candlestick] or Garis [Line & Area]
   let chartType: 'line' | 'candlestick' = 'candlestick';
+
+  // Integrated MindRisk SMC S&R, Wilder RSI(14), & AlgoBuddy Moving Average Reversals
+  let showSMC: boolean = true;
+  let showRSI: boolean = true;
+  let showMAReversal: boolean = true;
+  let maType: MAType = 'EMA';
+  const maTypes: MAType[] = ['EMA', 'SMA', 'HMA', 'WMA', 'VWMA'];
 
   let hoverIndex: number | null = null;
   let isPinned: boolean = false;
@@ -570,6 +584,24 @@
 
   $: lastCandleCoord = candleCoords.length > 0 ? candleCoords[candleCoords.length - 1] : null;
 
+  $: rsiSeries = calculateRSI(points, 14);
+  $: maReversalData = calculateMovingAverageReversals(candles, maType, 21, 10, 252);
+  $: smcData = calculateSMCSupportResistance(candles, 10, 10, 14, 0.15);
+
+  function overlayX(idx: number): number {
+    if (candles.length <= 1) return paddingLeft;
+    if (chartType === 'candlestick') {
+      const slot = chartWidth / candles.length;
+      return paddingLeft + (idx + 0.5) * slot;
+    }
+    return paddingLeft + (idx / Math.max(1, candles.length - 1)) * chartWidth;
+  }
+
+  function overlayY(priceVal: number): number {
+    const rawY = paddingTop + chartHeight - ((priceVal - minVal) / range) * chartHeight;
+    return Math.max(paddingTop, Math.min(chartBottomY, rawY));
+  }
+
   $: pathD = (() => {
     if (coords.length === 0) return "";
     let d = `M ${coords[0].x} ${coords[0].y}`;
@@ -896,6 +928,48 @@
             {formatYPrice(lvl.val, activeAsset.currency)}
           </text>
         {/each}
+
+        {#if showSMC && candles.length >= 8}
+          <!-- MindRisk SMC High-Probability Institutional S&R & Liquidity Pools -->
+          <g class="pointer-events-none">
+            {#each smcData.liquidityBoxes as bx}
+              {@const bxX = overlayX(bx.left)}
+              {@const bxW = Math.max(4, overlayX(bx.right) - bxX)}
+              {@const bxTopY = overlayY(bx.top)}
+              {@const bxBotY = overlayY(bx.bottom)}
+              <rect
+                x={bxX}
+                y={Math.min(bxTopY, bxBotY)}
+                width={bxW}
+                height={Math.max(2, Math.abs(bxBotY - bxTopY))}
+                fill={bx.isBsl
+                  ? bx.isFresh
+                    ? 'rgba(239, 68, 68, 0.16)'
+                    : 'rgba(239, 68, 68, 0.04)'
+                  : bx.isFresh
+                  ? 'rgba(59, 130, 246, 0.16)'
+                  : 'rgba(59, 130, 246, 0.04)'}
+                stroke={bx.isBsl ? '#EF4444' : '#3B82F6'}
+                stroke-opacity={bx.isFresh ? 0.85 : 0.25}
+                stroke-width="1"
+                stroke-dasharray={bx.isFresh ? undefined : '3 3'}
+              />
+            {/each}
+            {#each smcData.srLines as ln}
+              {@const ly = overlayY(ln.level)}
+              <line
+                x1={overlayX(ln.x1)}
+                y1={ly}
+                x2={overlayX(ln.x2)}
+                y2={ly}
+                stroke={ln.isSupport ? '#10B981' : '#EF4444'}
+                stroke-opacity={ln.isFresh ? 0.9 : 0.28}
+                stroke-width={ln.isFresh ? 2 : 1}
+                stroke-dasharray={ln.isFresh ? undefined : '4 3'}
+              />
+            {/each}
+          </g>
+        {/if}
 
         {#if chartType === 'candlestick'}
           <!-- Native Candlestick Rendering: Wicks and Bodies -->
@@ -1240,6 +1314,77 @@
         />
       </a>
     </div>
+
+    <!-- Compact Technical Indicator Toggle Bar + Stacked Sub-Panes Below Price Chart -->
+    <div class="mt-2 pt-2.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="text-slate-500 mr-1">{$language === 'en' ? 'Indicators:' : 'Indikator:'}</span>
+        <button
+          type="button"
+          on:click={() => (showSMC = !showSMC)}
+          class={`px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+            showSMC
+              ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 font-semibold'
+              : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
+          }`}
+        >
+          SMC S&amp;R
+        </button>
+        <button
+          type="button"
+          on:click={() => (showRSI = !showRSI)}
+          class={`px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+            showRSI
+              ? 'bg-sky-500/10 text-sky-300 border-sky-500/30 font-semibold'
+              : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
+          }`}
+        >
+          RSI (14)
+        </button>
+        <button
+          type="button"
+          on:click={() => (showMAReversal = !showMAReversal)}
+          class={`px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+            showMAReversal
+              ? 'bg-amber-500/10 text-amber-300 border-amber-500/30 font-semibold'
+              : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
+          }`}
+        >
+          MA Reversals
+        </button>
+      </div>
+
+      {#if showMAReversal}
+        <div class="flex items-center gap-1 bg-slate-950/80 px-2 py-1 rounded-lg border border-white/5">
+          <span class="text-slate-500 text-[10px]">MA (21):</span>
+          {#each maTypes as mt}
+            <button
+              type="button"
+              on:click={() => (maType = mt)}
+              class={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer transition-colors ${
+                maType === mt ? 'bg-slate-800 text-amber-300 font-bold' : 'text-slate-500 hover:text-slate-300'
+              }`}
+            >
+              {mt}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+
+    <ChartIndicatorSubPanes
+      {showRSI}
+      {showMAReversal}
+      {rsiSeries}
+      maReversal={maReversalData}
+      totalBars={candles.length}
+      {chartType}
+      {hoverIndex}
+      {svgWidth}
+      {paddingLeft}
+      {paddingRight}
+      {chartWidth}
+    />
 
     <!-- Authoritative Data Source Attribution Footer (Clickable Text Link) -->
     <div class="mt-3 pt-2.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 font-mono select-none">

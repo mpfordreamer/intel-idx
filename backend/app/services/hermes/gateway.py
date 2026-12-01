@@ -35,7 +35,7 @@ _HERMES_SOFT_ERROR_MARKERS = (
     "add a backup provider with",
 )
 
-_HERMES_ALLOWED_DOMAINS = ("terminal_chat", "hermes_chat", "hermes_deep", "forensics", "council", "audit")
+_HERMES_ALLOWED_DOMAINS = ("terminal_chat", "hermes_chat", "hermes_deep", "forensics", "council", "audit", "macro_advisor")
 
 
 def _is_hermes_soft_error(content: Optional[str]) -> bool:

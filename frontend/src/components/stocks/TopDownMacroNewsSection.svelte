@@ -35,6 +35,19 @@
 
   let allMacroNews: MacroNewsItem[] = [];
   let isNewsLoading = false;
+  let anchorMetrics = {
+    fedRate: 'Live Sync',
+    dxy: 'Live Sync',
+    us10y: 'Live Sync',
+    cpi: 'Live Sync',
+  };
+
+  function findUsAnchor(vars: any[], kw: string, fallback: string): string {
+    const found = (vars || []).find((v: any) =>
+      String(v?.variable_name || v?.variable_name_en || '').toLowerCase().includes(kw)
+    );
+    return found?.raw_display || fallback;
+  }
 
   // Real institutional benchmark news fallback
   $: defaultNews = ($language === 'en'
@@ -193,7 +206,20 @@
 
     try {
       isNewsLoading = true;
-      const res = await fetch(resolveApiUrl('/api/v1/news/feed?market=macro&limit=25'));
+      const [res, usRes] = await Promise.all([
+        fetch(resolveApiUrl('/api/v1/news/feed?market=macro&limit=25')),
+        fetch(resolveApiUrl('/api/v1/us/macro-subagent')),
+      ]);
+      if (usRes.ok) {
+        const usData = await usRes.json();
+        const vars = usData?.evaluated_variables || [];
+        anchorMetrics = {
+          fedRate: findUsAnchor(vars, 'fed', anchorMetrics.fedRate),
+          dxy: findUsAnchor(vars, 'dxy', anchorMetrics.dxy),
+          us10y: findUsAnchor(vars, '10y', anchorMetrics.us10y),
+          cpi: findUsAnchor(vars, 'cpi', anchorMetrics.cpi),
+        };
+      }
       if (res.ok) {
         const data = await res.json();
         const newsItems = data?.news || data?.data || (Array.isArray(data) ? data : []);
@@ -290,7 +316,7 @@
               <span>THE FED POLICY</span>
             </span>
             <span class="px-2 py-0.5 rounded text-[9px] font-bold bg-purple-500/15 text-purple-300">
-              4.50% - 4.75%
+              {anchorMetrics.fedRate}
             </span>
           </div>
           <div class="text-sm font-bold text-white font-outfit mb-1">
@@ -317,7 +343,7 @@
               <span>DXY INDEX</span>
             </span>
             <span class="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-300">
-              100.80 - 101.40
+              {anchorMetrics.dxy}
             </span>
           </div>
           <div class="text-sm font-bold text-white font-outfit mb-1">
@@ -344,7 +370,7 @@
               <span>US 10-YEAR YIELD</span>
             </span>
             <span class="px-2 py-0.5 rounded text-[9px] font-bold bg-blue-500/15 text-blue-300">
-              4.18% - 4.25%
+              {anchorMetrics.us10y}
             </span>
           </div>
           <div class="text-sm font-bold text-white font-outfit mb-1">
@@ -371,7 +397,7 @@
               <span>DISINFLATION TREND</span>
             </span>
             <span class="px-2 py-0.5 rounded text-[9px] font-bold bg-amber-500/15 text-amber-300">
-              2.6% - 2.8% YoY
+              {anchorMetrics.cpi}
             </span>
           </div>
           <div class="text-sm font-bold text-white font-outfit mb-1">

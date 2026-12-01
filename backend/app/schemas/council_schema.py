@@ -5,7 +5,7 @@ What-If Scenarios, Hermes-Powered Debate, and Multi-News Arbitration.
 """
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -244,7 +244,14 @@ class MacroRegimeResponse(BaseModel):
     regime_probability_pct: float = Field(description="Probabilitas keyakinan rezim saat ini (0-100%)")
     growth_momentum: str = Field(description="EXPANDING, SLOWING, atau CONTRACTING")
     inflation_momentum: str = Field(description="ACCELERATING, DECELERATING, atau STICKY")
-    asset_allocation_weights: Dict[str, float] = Field(description="Persentase bobot alokasi ideal: Equities, Gold, Commodities, Bonds, Crypto, Cash")
+    asset_allocation_weights: Dict[str, float] = Field(
+        default_factory=dict,
+        description="Deprecated numeric field maintained empty for Rule 9 compliance",
+    )
+    tactical_asset_stances: Dict[str, str] = Field(
+        default_factory=dict,
+        description="Arahan taktis kualitatif per kelas aset tanpa bobot persentase",
+    )
     historical_playbook: str = Field(description="Panduan taktis rotasi aset institusional")
     key_signals: List[Dict[str, Any]] = Field(default_factory=list)
     timestamp: datetime = Field(default_factory=datetime.utcnow)
@@ -322,3 +329,119 @@ class MacroTransmissionResponse(BaseModel):
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
 
+
+
+# Multi-Asset Hermes Advisor, Sector Sub-Agents & Categorized News Schemas
+
+DecisionAction = Literal["BUY", "ACCUMULATION", "WAIT_AND_SEE", "BE_CAREFUL", "SELL"]
+AssetClassType = Literal[
+    "IDX_EQUITIES",
+    "US_EQUITIES",
+    "GOLD_BULLION",
+    "COMMODITIES",
+    "CRYPTO_BTC",
+    "BONDS_CASH",
+]
+NewsCategoryType = Literal[
+    "INDONESIAN_MACRO",
+    "US_MACRO",
+    "GLOBAL_MACRO",
+    "GOLD",
+    "SILVER",
+    "CRYPTO",
+]
+
+
+class TechnicalSignalSummary(BaseModel):
+    ma_type: str = Field(default="EMA")
+    ma_length: int = Field(default=21)
+    rsi_14: float = Field(default=50.0)
+    ma_distance_pct: float = Field(default=0.0)
+    extension_ma_10: float = Field(default=0.0)
+    lowest_252d_pct: float = Field(default=0.0)
+    highest_252d_pct: float = Field(default=0.0)
+    is_extreme_low: bool = Field(default=False)
+    is_extreme_high: bool = Field(default=False)
+    smc_bias: str = Field(default="NEUTRAL_RANGE")
+    nearest_fresh_support: Optional[float] = None
+    nearest_fresh_resistance: Optional[float] = None
+    recent_liquidity_sweep: str = Field(default="NONE")
+    liquidity_note: str = Field(default="")
+
+
+class MacroForecastMetric(BaseModel):
+    indicator_key: str
+    label_id: str
+    label_en: str
+    current_display: str
+    forecast_display: str
+    direction: str = Field(description="BULLISH, NEUTRAL_EASING, STABLE, PRESSURED, CONTRACTION")
+    impact_note_id: str
+    impact_note_en: str
+
+
+class AssetClassSubAgentReport(BaseModel):
+    asset_class: AssetClassType
+    display_name_id: str
+    display_name_en: str
+    benchmark_ticker: str
+    source_conclusion_ref: str = Field(default="")
+    index_decision: DecisionAction
+    short_term_decision: DecisionAction
+    long_term_decision: DecisionAction
+    technical_summary: TechnicalSignalSummary = Field(default_factory=TechnicalSignalSummary)
+    current_signal_id: str
+    current_signal_en: str
+    forecast_outlook_id: str
+    forecast_outlook_en: str
+    reasoning_id: str
+    reasoning_en: str
+    example_instruments: List[str] = Field(default_factory=list)
+
+
+class HorizonDecision(BaseModel):
+    horizon: Literal["SHORT_TERM", "LONG_TERM"]
+    horizon_label_id: str
+    horizon_label_en: str
+    headline_action: DecisionAction
+    primary_asset_classes: List[AssetClassType] = Field(default_factory=list)
+    accumulate_on_weakness_classes: List[AssetClassType] = Field(default_factory=list)
+    cautious_or_avoid_classes: List[AssetClassType] = Field(default_factory=list)
+    tactical_guidance_id: str
+    tactical_guidance_en: str
+    key_catalysts: List[str] = Field(default_factory=list)
+
+
+class CategorizedNewsItem(BaseModel):
+    title: str
+    source: str
+    url: str = Field(default="")
+    published_at: str = Field(default="")
+    sentiment: str = Field(default="NEUTRAL")
+    impact: str = Field(default="MEDIUM")
+
+
+class NewsCategoryDigest(BaseModel):
+    category: NewsCategoryType
+    label_id: str
+    label_en: str
+    sentiment_class: Literal["BULLISH", "NEUTRAL", "BEARISH"] = Field(default="NEUTRAL")
+    summary_id: str
+    summary_en: str
+    articles: List[CategorizedNewsItem] = Field(default_factory=list)
+
+
+class MacroAssetAdvisorResponse(BaseModel):
+    status: str = Field(default="ok")
+    macro_regime: str
+    macro_regime_label_id: str
+    macro_regime_label_en: str
+    macro_news_synthesis_id: str
+    macro_news_synthesis_en: str
+    current_vs_forecast: List[MacroForecastMetric] = Field(default_factory=list)
+    short_term_decision: HorizonDecision
+    long_term_decision: HorizonDecision
+    sub_agent_reports: List[AssetClassSubAgentReport] = Field(default_factory=list)
+    categorized_news_digests: List[NewsCategoryDigest] = Field(default_factory=list)
+    engine_used: str = Field(default="hermes-caveman")
+    generated_at: str = Field(default_factory=lambda: datetime.utcnow().isoformat() + "Z")

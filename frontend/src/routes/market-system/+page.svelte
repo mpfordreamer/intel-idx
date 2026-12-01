@@ -13,6 +13,8 @@
   import HotNewsSection from '../../components/stocks/HotNewsSection.svelte';
   import MacroNewsCouncilSuite from '../../components/stocks/MacroNewsCouncilSuite.svelte';
   import TopDownMacroNewsSection from '../../components/stocks/TopDownMacroNewsSection.svelte';
+  import MacroAssetAdvisorSuite from '../../components/stocks/MacroAssetAdvisorSuite.svelte';
+  import CategorizedNewsSummarySection from '../../components/stocks/CategorizedNewsSummarySection.svelte';
   import IHSGMacroSuite from '../../components/stocks/IHSGMacroSuite.svelte';
   import USMacroSuite from '../../components/stocks/USMacroSuite.svelte';
   import FloatingTanyaAI from '../../components/common/FloatingTanyaAI.svelte';
@@ -40,17 +42,67 @@
   } from '../../controllers/stockGridController';
 
   import { initMarketStream, marketTicks } from '../../controllers/marketStreamController';
-  import type { MarketType } from '../../models/stockGrid.types';
+  import type { MarketType, StockCardItem } from '../../models/stockGrid.types';
   import { Scales, ArrowsClockwise } from 'phosphor-svelte';
+
+  function handleAdvisorInstrument(inst: string): void {
+    const sym = (inst || '').toUpperCase().trim();
+    if (sym === 'IHSG') {
+      setMarketFilter('idx');
+      return;
+    }
+    if (sym === 'SPX' || sym === 'IXIC') {
+      setMarketFilter('us');
+      selectedBarometer.set(sym);
+      return;
+    }
+    if (sym === 'BTC') {
+      setMarketFilter('btc');
+      return;
+    }
+    if (['XAU', 'BRENT', 'COPPER', 'NICKEL', 'CPO', 'SILVER'].includes(sym)) {
+      setMarketFilter('all');
+      selectedBarometer.set(sym === 'SILVER' ? 'XAU' : sym);
+      return;
+    }
+    const existing = $stocksList.find((s) => s.ticker.toUpperCase() === sym);
+    if (existing) {
+      openStockDetail(existing);
+      return;
+    }
+    const isUs = ['NVDA', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'TSLA', 'META', 'AMD', 'JPM'].includes(sym);
+    const stubStock: StockCardItem = {
+      ticker: sym,
+      company_name: sym,
+      market: isUs ? 'US' : 'IDX',
+      sector: 'Market Benchmark',
+      sub_industry: 'Equity',
+      price: 0,
+      change_24h_pct: 0,
+      currency: isUs ? 'USD' : 'IDR',
+      pe_ratio: null,
+      peg_ratio: null,
+      market_cap: '-',
+      moat: '-',
+      recommendation: 'HOLD_WATCH',
+      congress_trades_count: 0,
+      conglomerate: null,
+      high_52w: null,
+      low_52w: null,
+    };
+    openStockDetail(stubStock);
+  }
 
   let cleanupWs: () => void = () => {};
   let isHermesModalOpen = false;
+  let homeNewsDigests: any[] = [];
+  let isHomeAdvisorLoading = true;
 
   // URL searchParams sync (Defaults to 'idx' - IHSG first when no param provided)
   $: if (browser) {
     const rawMarket = $page?.url?.searchParams?.get("market");
     const target: MarketType =
-      (["all", "idx", "us", "btc", "xau", "congress", "macro"].includes(rawMarket || "")
+      (["home", "all", "idx", "us", "btc", "xau", "congress", "macro"].includes(rawMarket || "")
         ? (rawMarket as MarketType)
         : "idx");
     if (target !== $currentMarket) {
@@ -125,15 +177,26 @@
     <!-- 0. Dynamic Dual Marquee Ticker Strip (Sesi Bursa & Kurs Acuan WITA) -->
     <GlobalMarketTickerStrip />
 
-    <!-- 1. Main Interactive Hero Live Chart with On-Demand Coordinates & Auto Context Filter (Omitted in Macro mode) -->
-    {#if $currentMarket !== 'macro'}
+    <!-- 1. Main Interactive Hero Live Chart with On-Demand Coordinates & Auto Context Filter (Omitted in Home & Macro modes) -->
+    {#if $currentMarket !== 'macro' && $currentMarket !== 'home'}
       <MarketChartHero
         barometerItems={$barometerList}
         selectedTicker={$selectedBarometer}
       />
     {/if}
 
-    {#if $currentMarket === 'macro'}
+    {#if $currentMarket === 'home'}
+      <!-- Multi-Asset Hermes AI Command Center (Above) + 6-Category News Classification (Below) -->
+      <MacroAssetAdvisorSuite
+        bind:digests={homeNewsDigests}
+        bind:isLoading={isHomeAdvisorLoading}
+        onSelectInstrument={handleAdvisorInstrument}
+      />
+      <CategorizedNewsSummarySection
+        digests={homeNewsDigests}
+        isLoading={isHomeAdvisorLoading}
+      />
+    {:else if $currentMarket === 'macro'}
       <!-- Dedicated Top Down Macro News & Global Condition Intelligence for Investors -->
       <TopDownMacroNewsSection />
     {:else if $currentMarket === 'all' || $currentMarket === 'xau'}

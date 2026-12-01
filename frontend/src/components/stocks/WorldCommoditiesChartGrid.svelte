@@ -4,7 +4,23 @@
   import { stockGridService } from '../../services/stockGridService';
   import { clientCacheDB } from '../../models/clientCacheDB';
   import type { CommodityChartItem } from '../../models/stockGrid.types';
+  import { calculateRSI, calculateMovingAverageReversals } from '../../utils/technicalIndicators';
   import { TrendUp, TrendDown, Flame } from 'phosphor-svelte';
+
+  function getPointIndicators(pts: number[] = []) {
+    if (!pts || pts.length < 4) return { rsi: null, dist: null };
+    const rsiArr = calculateRSI(pts, 14);
+    let rsi: number | null = null;
+    for (let i = rsiArr.length - 1; i >= 0; i--) {
+      if (rsiArr[i] !== null) {
+        rsi = rsiArr[i];
+        break;
+      }
+    }
+    const synCandles = pts.map((p, i) => ({ time: i, open: p, high: p, low: p, close: p, volume: 1 }));
+    const rev = calculateMovingAverageReversals(synCandles, 'EMA', 21, 10, 252);
+    return { rsi, dist: rev.latestDistance };
+  }
 
   export let selectedTimeframe: string = '1D';
 
@@ -213,6 +229,7 @@
         {@const gradId = `commGrad_${idx}_${c.ticker.replace(/[^a-zA-Z0-9]/g, '_')}`}
         {@const { pathD, fillD, coords, min, max } = buildSvgPaths(c.points, 260, 65)}
         {@const lastPt = coords.length > 0 ? coords[coords.length - 1] : null}
+        {@const ind = getPointIndicators(c.points)}
 
         <div
           class="group bg-slate-900/70 border border-slate-800/90 rounded-2xl p-4 transition-all duration-300 ease-out flex flex-col justify-between relative overflow-hidden hover:border-slate-700 hover:shadow-[0_8px_24px_rgba(0,0,0,0.4),0_0_15px_rgba(148,163,184,0.08)] hover:-translate-y-1 hover:scale-[1.01] active:scale-[0.99] active:border-slate-600 active:shadow-[0_4px_16px_rgba(0,0,0,0.3),0_0_10px_rgba(148,163,184,0.06)] cursor-pointer select-none"
@@ -323,9 +340,12 @@
             </svg>
           </div>
 
-          <!-- Bottom: Range Details with Localized Labels -->
-          <div class="flex items-center justify-between text-[10px] text-slate-500 font-mono mt-1 pt-2 border-t border-slate-800/60">
+          <!-- Bottom: Range + Compact RSI & MA Reversal Telemetry -->
+          <div class="flex items-center justify-between gap-2 text-[10px] text-slate-500 font-mono mt-1 pt-2 border-t border-slate-800/60">
             <span>{$t("macro.low")}: ${min < 100 ? min.toFixed(2) : Math.round(min)}</span>
+            <span class="text-slate-400">
+              {ind.rsi !== null ? `RSI ${ind.rsi.toFixed(0)}` : ''}{ind.rsi !== null && ind.dist !== null ? ' · ' : ''}{ind.dist !== null ? `MA ${ind.dist >= 0 ? '+' : ''}${ind.dist.toFixed(1)}%` : ''}
+            </span>
             <span>{$t("macro.high")}: ${max < 100 ? max.toFixed(2) : Math.round(max)}</span>
           </div>
         </div>

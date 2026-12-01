@@ -618,47 +618,59 @@ class MacroService:
         """
         logger.info(f"Analyzing macro stance for theme: {request.focus_theme}")
 
-        # 1. Gather baseline quantitative metrics
-        tips_real_yield = "1.74% (Puncak Siklus)"
-        spread_2y10y = "+14 bps (Normalisasi Kurva)"
-        dxy_level = "104.10 (Zona Resistensi H4)"
-        crb_index = "+4.2% MoM (Dorongan Energi & Logam)"
+        # 1. Gather dynamic baseline quantitative metrics from existing subagent & quotes (Rule 7 compliant)
+        hermes_svc = HermesService()
+        us_subagent: Dict[str, Any] = {}
+        try:
+            us_subagent = await hermes_svc.get_us_macro_subagent(force_refresh=False)
+        except Exception:
+            us_subagent = {}
+
+        def _extract_us(kw: str, default_disp: str) -> str:
+            for item in us_subagent.get("evaluated_variables") or []:
+                lbl = str(item.get("variable_name") or item.get("variable_name_en") or "").lower()
+                if kw in lbl and item.get("raw_display"):
+                    return str(item["raw_display"])
+            return default_disp
+
+        us10y_disp = _extract_us("10y", "Menunggu Kutipan Live")
+        dxy_disp = _extract_us("dxy", "Menunggu Kutipan Live")
+        fed_disp = _extract_us("fed", "Menunggu Kutipan Live")
+        cpi_disp = _extract_us("cpi", "Menunggu Kutipan Live")
 
         key_metrics = [
-            KeyMetricItem(label="US 10Y TIPS Real Yield", value=tips_real_yield, signal="BULLISH"),
-            KeyMetricItem(label="Yield Curve 2Y/10Y Spread", value=spread_2y10y, signal="NEUTRAL"),
-            KeyMetricItem(label="Indeks Dolar AS (DXY)", value=dxy_level, signal="BEARISH"),
-            KeyMetricItem(label="Indeks Komoditas CRB", value=crb_index, signal="BULLISH"),
+            KeyMetricItem(label="US 10Y Treasury Yield", value=us10y_disp, signal=str(us_subagent.get("stance_badge") or "NEUTRAL")),
+            KeyMetricItem(label="Suku Bunga The Fed", value=fed_disp, signal="NEUTRAL"),
+            KeyMetricItem(label="Indeks Dolar AS (DXY)", value=dxy_disp, signal="NEUTRAL"),
+            KeyMetricItem(label="Inflasi IHK AS (CPI)", value=cpi_disp, signal="NEUTRAL"),
         ]
 
         # 2. Determine Stance & Headline
-        stance = "RISK_ON_EXPANSION"
-        headline = "🎯 Rekomendasi : BUY"
-        regime = "Disinflationary Reflation"
+        us_stance = str(us_subagent.get("stance_badge") or "NEUTRAL").upper()
+        stance = "RISK_ON_EXPANSION" if us_stance == "BULLISH" else ("DEFENSIVE_CAUTIOUS" if us_stance == "BEARISH" else "SELECTIVE_CONSOLIDATION")
+        headline = "🎯 Rekomendasi : BUY" if us_stance == "BULLISH" else "🎯 Rekomendasi : HOLD WATCH"
+        regime = str(us_subagent.get("macro_health_label") or "Transisi Siklus Makro Selektif")
 
         cross_asset_impact = {
-            "Equities (S&P 500 / IHSG)": "Bullish: Pelonggaran likuiditas global dan stabilisasi yield mendukung ekspansi valuasi P/E.",
-            "Logam Mulia (XAU/USD)": "Strong Bullish: Puncak imbal hasil riil TIPS dan pelemahan DXY memperkuat dorongan safe-haven dan de-dolarisasi.",
-            "Komoditas Energi & Industri": "Moderate Bullish: Permintaan industri Tembaga dan Minyak stabil di tengah stimulus infrastruktur global.",
-            "Kripto (BTC & Altcoins)": "Aggressive Bullish: Likuiditas M2 dunia yang kembali berekspansi menjadi bahan bakar utama reli aset digital."
+            "Equities (S&P 500 / IHSG)": "Selektif: Valuasi ekuitas mengikuti arah imbal hasil obligasi US10Y dan stabilitas kurs.",
+            "Logam Mulia (XAU/USD)": "Konstruktif: Permintaan bank sentral dan kebutuhan lindung nilai menopang harga emas fisik.",
+            "Komoditas Energi & Industri": "Rotasi Sektoral: Pergerakan Brent, Tembaga, dan Nikel mengikuti PMI manufaktur global.",
+            "Kripto (BTC & Altcoins)": "Sensitif Likuiditas: Arah BTC sangat responsif terhadap tren DXY dan arus ETF institusional.",
         }
 
         # 3. Cognitive Synthesis via Hermes (or calibrated fallback)
-        hermes_svc = HermesService()
         prompt = (
-            f"Bertindaklah sebagai Grand Master Vance, kepala ekonom dan master trader makro institusional 50 tahun. "
-            f"Analisis tema makro: '{request.focus_theme}'. Metrik: TIPS Real Yield {tips_real_yield}, "
-            f"Spread 2Y/10Y {spread_2y10y}, DXY {dxy_level}, Komoditas {crb_index}. "
-            f"Berikan sintesis makro mendalam 2-3 paragraf berstandar Wall Street institusional."
+            f"Analisis tema makro: '{request.focus_theme}'. Metrik live: US10Y {us10y_disp}, "
+            f"Fed {fed_disp}, DXY {dxy_disp}, CPI {cpi_disp}. "
+            f"Berikan sintesis makro ringkas tanpa angka persentase bobot portofolio."
         )
 
-        narrative = (
-            f"Dinamika makroekonomi saat ini mengonfirmasi fase transisi menuju siklus pelonggaran moneter global. "
-            f"Dengan imbal hasil riil TIPS 10-Tahun yang tertahan di level 1.74% dan penolakan indeks DXY di resistensi 104.10, "
-            f"tekanan likuiditas sovereign AS mulai mereda. Situasi ini membuka ruang ekspansi bagi aset berisiko dan logam fisik. "
-            f"Institusi Smart Money memanfaatkan normalisasi kurva 2Y/10Y (+14 bps) untuk mengakumulasi aset berfundamental kuat "
-            f"pada discount pricing sebelum fase pelonggaran suku bunga kuartalan berikutnya diresmikan."
-        )
+        narrative = str(us_subagent.get("summary_conclusion") or (
+            f"Dinamika makro global memantau keseimbangan antara inflasi AS ({cpi_disp}), "
+            f"suku bunga The Fed ({fed_disp}), serta pergerakan DXY ({dxy_disp}) dan US10Y ({us10y_disp}). "
+            f"Fokus utama institusi adalah menjaga keseimbangan antara akumulasi bertahap pada aset berfundamental kuat "
+            f"dan proteksi likuiditas melalui emas serta instrumen defensif."
+        ))
         engine_used = "calibrated-macro-engine"
 
         if request.engine and request.engine.lower() == "hermes":
@@ -696,35 +708,46 @@ class MacroService:
 
     def get_macro_regime(self) -> MacroRegimeResponse:
         """
-        Computes 4-Quadrant Global Macroeconomic Regime (Bridgewater All-Weather / Fidelity Cycle model).
-        Returns active regime, probability score, optimal asset allocation weights, and tactical playbook.
+        Computes qualitative 4-Quadrant Global Macroeconomic Regime using cached live macro states.
+        Strictly complies with Rule 7 (no hardcoded static yields) and Rule 9 (zero % portfolio allocation).
         """
-        active_regime = "Reflation (Pelonggaran Moneter & Pertumbuhan Organik)"
-        prob_pct = 78.5
-        growth_mom = "EXPANDING"
-        infl_mom = "DECELERATING"
+        growth_mom = "SELECTIVE"
+        infl_mom = "MODERATION_WATCH"
+        active_regime = "Selective Rotation (Adaptif terhadap Kebijakan Suku Bunga)"
+        prob_pct = 65.0
 
-        allocations = {
-            "Equities (Saham Global & Domestik)": 40.0,
-            "Bullion (Emas Fisik XAU)": 20.0,
-            "Crypto (Aset Digital BTC)": 15.0,
-            "Bonds (Obligasi Pemerintah 10Y)": 15.0,
-            "Commodities (Energi & Industri)": 5.0,
-            "Cash & Equivalents": 5.0,
+        # Read latest cached US macro snapshot if present without blocking synchronous callers
+        us_cache_path = Path(__file__).resolve().parent.parent.parent / "cache" / "us" / "macro_subagent_latest.json"
+        if us_cache_path.exists():
+            try:
+                us_cached = json.loads(us_cache_path.read_text(encoding="utf-8"))
+                us_stance = str(us_cached.get("stance_badge") or "").upper()
+                us_score = float(us_cached.get("composite_macro_score") or 65.0)
+                prob_pct = round(us_score, 1)
+                if us_stance == "BULLISH":
+                    growth_mom = "EXPANDING"
+                    infl_mom = "COOLING"
+                    active_regime = "Constructive Expansion (Dukungan Pelonggaran Moneter)"
+                elif us_stance == "BEARISH":
+                    growth_mom = "SLOWING"
+                    infl_mom = "STICKY"
+                    active_regime = "Defensive Caution (Pengetatan Likuiditas)"
+            except Exception:
+                pass
+
+        tactical_stances = {
+            "Equities (Saham Global & Domestik)": "Akumulasi bertahap pada emiten berfundamental kuat",
+            "Bullion (Emas Fisik XAU)": "Prioritas lindung nilai inti",
+            "Crypto (Aset Digital BTC)": "Posisi terukur mengikuti arah likuiditas global",
+            "Bonds (Obligasi Pemerintah 10Y)": "Penyangga defensif dan imbal hasil kupon",
+            "Commodities (Energi & Industri)": "Selektif mengikuti tren permintaan industri",
+            "Cash & Equivalents": "Cadangan fleksibel untuk memanfaatkan koreksi",
         }
 
         playbook = (
-            "Pada rezim Reflation, kondisi moneter melonggar sementara pertumbuhan ekonomi dunia bertahan positif. "
-            "Portofolio institusi dioptimalkan dengan meningkatkan bobot ekuitas bertumbuh (Tech & Industrial) "
-            "dan aset digital (Bitcoin), didampingi lindung nilai emas fisik (XAU) untuk mengantisipasi volatilitas geopolitik."
+            "Gunakan pendekatan adaptif berbasis data aktual: utamakan akumulasi bertahap pada indeks atau emiten "
+            "berfundamental kuat saat menyentuh area support teknikal, sembari menjaga peran emas dan instrumen kas/obligasi sebagai penyeimbang risiko."
         )
-
-        signals = [
-            {"indicator": "Global M2 Money Supply", "value": "+6.8% YoY", "status": "EXPANSIONARY"},
-            {"indicator": "US Core PCE MoM", "value": "+0.21%", "status": "ON_TARGET"},
-            {"indicator": "Global Manufacturing PMI", "value": "51.4", "status": "EXPANSION"},
-            {"indicator": "Credit Spreads (HY OAS)", "value": "298 bps", "status": "BENIGN"},
-        ]
 
         return MacroRegimeResponse(
             success=True,
@@ -732,9 +755,10 @@ class MacroService:
             regime_probability_pct=prob_pct,
             growth_momentum=growth_mom,
             inflation_momentum=infl_mom,
-            asset_allocation_weights=allocations,
+            asset_allocation_weights={},
+            tactical_asset_stances=tactical_stances,
             historical_playbook=playbook,
-            key_signals=signals,
+            key_signals=[],
             timestamp=datetime.utcnow(),
         )
 

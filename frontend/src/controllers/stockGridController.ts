@@ -130,7 +130,13 @@ export function prefetchMarketEndpoints(activeMarket: MarketType): void {
   if (typeof window === "undefined") return;
 
   const endpoints =
-    activeMarket === "idx"
+    activeMarket === "home"
+      ? [
+          "/api/v1/macro/advisor",
+          "/api/v1/idx/macro-subagent",
+          "/api/v1/us/macro-subagent",
+        ]
+      : activeMarket === "idx"
       ? [
           "/api/v1/idx/macro-subagent",
           "/api/v1/idx/commodity-proxies",

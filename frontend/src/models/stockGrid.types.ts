@@ -1,6 +1,6 @@
 // stockGrid.types.ts — TypeScript Interfaces for Stocks Intelligence Grid & Multi-Asset System (MVC Model)
 
-export type MarketType = "all" | "idx" | "us" | "btc" | "xau" | "congress" | "macro";
+export type MarketType = "home" | "all" | "idx" | "us" | "btc" | "xau" | "congress" | "macro";
 
 export interface CustomMetric {
   label: string;

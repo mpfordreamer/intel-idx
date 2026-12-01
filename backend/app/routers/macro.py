@@ -620,19 +620,41 @@ async def analyze_macro_stance(request: MacroAnalyzeRequest):
 )
 async def get_macro_regime():
     """
-    Fungsi/Tujuan:
-    Menghitung klasifikasi siklus makroekonomi global dalam 4 kuadran institusional:
-    1. Reflation (Pelonggaran & Pertumbuhan Organik)
-    2. Overheat / Inflationary Boom
-    3. Stagflation (Pertumbuhan Melambat, Inflasi Tinggi)
-    4. Deflationary Contraction (Resesi / Pengetatan)
-    Lengkap dengan persentase alokasi aset optimal (Equities, Bullion, Crypto, Bonds, Commodities, Cash).
+    Menghitung klasifikasi siklus makroekonomi global dalam 4 kuadran institusional
+    beserta arahan posisi taktis kualitatif per kelas aset.
     """
     try:
         return macro_service.get_macro_regime()
     except Exception as e:
         logger.error(f"Error calculating macro regime: {e}")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
+        )
+
+
+@router.get(
+    "/advisor",
+    summary="Get Hermes Multi-Asset AI Advisor, 6 Sector Sub-Agents, Technical Signals & 6 News Categories",
+    status_code=status.HTTP_200_OK,
+)
+async def get_multi_asset_macro_advisor(
+    force_refresh: bool = Query(default=False, description="Force bypass cache and rerun Hermes + technical pipeline"),
+):
+    """
+    Returns unified multi-asset AI expert verdict (Short-Term vs Long-Term),
+    6 Sector Sub-Agent dossiers (with RSI 14, AlgoBuddy MA Reversals, MindRisk SMC S&R),
+    and 6 Hermes-classified & summarized news digests (Indonesian Macro, US Macro, Global Macro, Gold, Silver, Crypto).
+    """
+    from app.services.macro_advisor_service import MacroAdvisorService
+    svc = MacroAdvisorService()
+    try:
+        return await svc.get_advisor_recommendation(force_refresh=force_refresh)
+    except Exception as e:
+        logger.error(f"Error executing MacroAdvisorService: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate multi-asset macro advisor: {str(e)}",
+        )
 
 
 # 8. 🌐 GLOBAL MARKET DUAL TICKER STRIP (SESI BURSA & MATA UANG WITA)

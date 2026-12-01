@@ -605,3 +605,30 @@ scheduler.add_job(
     misfire_grace_time=36000,
 )
 logger.info("Scheduled Sunday Weekly Macro Summary Broadcast (Sun 08:00 WIB / 01:00 UTC)")
+
+
+async def scheduled_daily_macro_advisor_refresh():
+    """Daily job at 06:15 WIB (23:15 UTC) refreshing Hermes multi-asset analysis, technicals, and 6-category news."""
+    logger.info("Executing daily Multi-Asset Hermes Advisor refresh (06:15 WIB)...")
+    try:
+        from app.services.macro_advisor_service import MacroAdvisorService
+        svc = MacroAdvisorService()
+        res = await svc.get_advisor_recommendation(force_refresh=True)
+        logger.info(
+            f"Daily Multi-Asset Advisor refresh done: regime={res.macro_regime}, engine={res.engine_used}, "
+            f"reports={len(res.sub_agent_reports)}, digests={len(res.categorized_news_digests)}"
+        )
+    except Exception as exc:
+        logger.warning(f"Failed daily Multi-Asset Advisor refresh: {exc}")
+
+
+scheduler.add_job(
+    scheduled_daily_macro_advisor_refresh,
+    'cron',
+    hour=23,
+    minute=15,
+    id="daily_multi_asset_macro_advisor_refresh",
+    replace_existing=True,
+    misfire_grace_time=36000,
+)
+logger.info("Scheduled daily Multi-Asset Hermes Advisor refresh once every day at 06:15 WIB (23:15 UTC)")

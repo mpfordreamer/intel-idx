@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t, language, toggleLanguage } from '../../lib/i18n';
-  import { List, X, House, Translate, FileText } from 'phosphor-svelte';
+  import { List, X, House, Translate, FileText, ArrowLeft } from 'phosphor-svelte';
 
   export let currentMarket: string = 'all';
 
@@ -10,7 +10,7 @@
     {
       key: "home",
       label: "Home",
-      href: "/",
+      href: "/market-system?market=home",
       isHome: true,
       colorDot: null,
     },
@@ -54,25 +54,35 @@
 
 <header class="sticky top-0 z-50 backdrop-blur-md bg-[#090D16]/95 border-b border-white/5 px-4 md:px-8 py-2.5">
   <div class="max-w-7xl mx-auto flex items-center justify-between">
-    <!-- Brand Logo Stacked -->
-    <a href="/" class="flex flex-col group text-decoration-none">
-      <div class="flex items-center gap-2">
-        <span class="font-outfit font-extrabold text-base md:text-xl text-white tracking-tight group-hover:text-[#E1242E] transition-colors">
-          IDX-Intel AI
-        </span>
-        <span class="bg-[#E1242E] text-white text-[9px] md:text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
-          IHSG
-        </span>
-      </div>
-      <div class="flex items-center gap-2 -mt-1">
-        <span class="font-outfit font-semibold text-[11px] md:text-xs text-slate-400">
-          Global Market Intel AI
-        </span>
-        <span class="bg-[#2563EB] text-white text-[8px] md:text-[9px] font-bold px-1.5 py-0.2 rounded-full uppercase tracking-wider">
-          GLOBAL
-        </span>
-      </div>
-    </a>
+    <!-- Left Navigation: Icon-Only Back to Landing Page + Brand Logo Stacked -->
+    <div class="flex items-center gap-3">
+      <a
+        href="/"
+        aria-label={$language === "en" ? "Back to Landing Page" : "Kembali ke Halaman Utama"}
+        title={$language === "en" ? "Landing Page" : "Halaman Utama"}
+        class="w-9 h-9 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/5 hover:border-white/15 transition-all flex items-center justify-center shrink-0"
+      >
+        <ArrowLeft size={16} weight="bold" />
+      </a>
+      <a href="/market-system?market=home" class="flex flex-col group text-decoration-none">
+        <div class="flex items-center gap-2">
+          <span class="font-outfit font-extrabold text-base md:text-xl text-white tracking-tight group-hover:text-[#E1242E] transition-colors">
+            IDX-Intel AI
+          </span>
+          <span class="bg-[#E1242E] text-white text-[9px] md:text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
+            IHSG
+          </span>
+        </div>
+        <div class="flex items-center gap-2 -mt-1">
+          <span class="font-outfit font-semibold text-[11px] md:text-xs text-slate-400">
+            Global Market Intel AI
+          </span>
+          <span class="bg-[#2563EB] text-white text-[8px] md:text-[9px] font-bold px-1.5 py-0.2 rounded-full uppercase tracking-wider">
+            GLOBAL
+          </span>
+        </div>
+      </a>
+    </div>
 
     <!-- Desktop Nav Links -->
     <nav class="hidden lg:flex items-center gap-3">
