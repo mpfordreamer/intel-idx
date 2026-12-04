@@ -188,14 +188,17 @@
       <MarketChartHero
         barometerItems={$barometerList}
         selectedTicker={$selectedBarometer}
-      />
-      {#if $currentMarket === 'btc' || $currentMarket === 'all' || $currentMarket === 'xau'}
-        <SubAgentVerdictSection
-          market={$currentMarket}
-          standalone={true}
-          accentColor={$currentMarket === 'btc' ? 'amber' : 'emerald'}
-        />
-      {/if}
+      >
+        <svelte:fragment slot="below-chart">
+          {#if $currentMarket === 'btc' || $currentMarket === 'all' || $currentMarket === 'xau'}
+            <SubAgentVerdictSection
+              market={$currentMarket}
+              standalone={true}
+              accentColor={$currentMarket === 'btc' ? 'amber' : 'emerald'}
+            />
+          {/if}
+        </svelte:fragment>
+      </MarketChartHero>
     {/if}
 
     {#if $currentMarket === 'home'}
@@ -224,7 +227,7 @@
           <button
             type="button"
             on:click={() => setMarketFilter($currentMarket === 'congress' ? 'us' : 'congress')}
-            class={`shrink-0 flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+            class={`shrink-0 flex items-center gap-2 px-3.5 py-2.5 rounded text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
               $currentMarket === 'congress'
                 ? "bg-[#E1242E] text-white shadow-sm shadow-[#E1242E]/20"
                 : "bg-slate-900/80 text-slate-300 hover:text-white hover:bg-slate-800"

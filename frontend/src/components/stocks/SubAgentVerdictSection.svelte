@@ -264,7 +264,7 @@
 </script>
 
 {#if resolvedScore !== null || aiExplanation.primary}
-  <div class={standalone ? "bg-[#0A0E17] border border-white/5 rounded-2xl p-5 sm:p-6 shadow-xl mb-8 font-inter" : ""}>
+  <div class={standalone ? "bg-[#0A0E17] border border-white/5 rounded p-5 sm:p-6 shadow-xl mb-8 font-inter" : ""}>
     {#if standalone && (market === "all" || market === "xau")}
       <div class="relative z-10 flex items-center justify-between gap-3 flex-wrap border-b border-white/5 pb-4 mb-4">
         <h2 class="section-title-dashboard flex items-center gap-2">
@@ -272,7 +272,7 @@
           <span>{$language === "en" ? "Gold (XAU) AI Analysis" : "Analisis AI Emas (XAU)"}</span>
         </h2>
         {#if resolvedScore !== null}
-          <span class={`px-3 py-1 rounded-md text-xs font-mono font-bold tracking-wider border ${statusStyle.badge}`}>
+          <span class={`px-3 py-1 rounded text-xs font-mono font-bold tracking-wider border ${statusStyle.badge}`}>
             {resolvedScore >= 62 ? "BUY / INVEST" : resolvedScore > 50 ? "ACCUMULATE" : "HOLD CASH / SELL"}
           </span>
         {/if}
@@ -281,7 +281,7 @@
 
     <!-- Row 1: 2-Grid (Left = Skor Komposit AI · Evaluasi Komposit AI, Right = Hold/Invest Gauge) -->
     <div class="relative z-10 grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch mb-5">
-      <div class="bg-[#060911]/80 border border-white/5 rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+      <div class="bg-[#060911]/80 border border-white/5 rounded p-4 sm:p-5 flex flex-col justify-between gap-4">
         <div>
           <div class="flex items-center justify-between text-xs text-slate-400 mb-3">
             <span class="font-semibold uppercase tracking-wider text-[11px] flex items-center gap-1.5">
@@ -311,7 +311,7 @@
         {#if liveBreakdown.length > 0}
           <div class={`grid gap-2 ${liveBreakdown.length >= 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2"}`}>
             {#each liveBreakdown as item}
-              <div class="rounded-lg bg-white/[0.03] border border-white/5 px-3 py-2 flex items-center justify-between sm:flex-col sm:items-start gap-0.5">
+              <div class="rounded bg-white/[0.03] border border-white/5 px-3 py-2 flex items-center justify-between sm:flex-col sm:items-start gap-0.5">
                 <span class="text-[11px] text-slate-400 font-medium">{item.label}</span>
                 <span class={`text-sm font-bold font-mono tabular-nums ${scoreValueToneClass(Math.round(item.value))}`}>
                   {Math.round(item.value)}
@@ -359,10 +359,10 @@
           catalystName={agentTitle}
           targetPips={subAgentAction ? formatCleanLabel(subAgentAction) : "-"}
           maxWidthClass="max-w-none"
-          cardClass="bg-[#060911]/80 border border-white/5 rounded-xl p-4 h-full justify-between"
+          cardClass="bg-[#060911]/80 border border-white/5 rounded p-4 h-full justify-between"
         />
       {:else}
-        <div class="bg-[#060911]/80 border border-white/5 rounded-xl p-4 sm:p-5 flex items-center justify-center text-xs font-mono text-slate-400">
+        <div class="bg-[#060911]/80 border border-white/5 rounded p-4 sm:p-5 flex items-center justify-center text-xs font-mono text-slate-400">
           {$language === "en" ? "Syncing Sub AI Agent verdict..." : "Menyinkronkan sinyal Sub AI Agent..."}
         </div>
       {/if}
@@ -370,7 +370,7 @@
 
     <!-- Row 2: 1-Grid Wide AI Autonomous Conclusion (Zero Static Data) -->
     {#if aiExplanation.primary}
-      <div class="relative z-10 w-full bg-[#060911]/80 border border-white/5 rounded-xl p-4 sm:p-5 mb-5 flex flex-col justify-between">
+      <div class="relative z-10 w-full bg-[#060911]/80 border border-white/5 rounded p-4 sm:p-5 mb-5 flex flex-col justify-between">
         <div>
           <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center justify-between gap-1.5 mb-2.5 flex-wrap">
             <span class="flex items-center gap-1.5">
@@ -423,8 +423,8 @@
     {/if}
   </div>
 {:else if standalone && isSubLoading}
-  <div class="bg-[#0A0E17] border border-white/5 rounded-2xl p-5 sm:p-6 mb-8 grid grid-cols-1 lg:grid-cols-2 gap-5">
-    <div class="h-44 rounded-xl bg-[#060911] animate-pulse"></div>
-    <div class="h-44 rounded-xl bg-[#060911] animate-pulse"></div>
+  <div class="bg-[#0A0E17] border border-white/5 rounded p-5 sm:p-6 mb-8 grid grid-cols-1 lg:grid-cols-2 gap-5">
+    <div class="h-44 rounded bg-[#060911] animate-pulse"></div>
+    <div class="h-44 rounded bg-[#060911] animate-pulse"></div>
   </div>
 {/if}

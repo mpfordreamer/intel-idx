@@ -68,11 +68,11 @@ import { t, language } from '../../lib/i18n';
     </div>
 
     <!-- AI Terminal Console Shell -->
-    <div class="glass-card flex-1 flex flex-col rounded-2xl overflow-hidden border-[#E1242E]/35 shadow-[0_20px_50px_rgba(0,0,0,0.6)] min-h-[70vh]">
+    <div class="glass-card !rounded flex-1 flex flex-col rounded overflow-hidden border-[#E1242E]/35 shadow-[0_20px_50px_rgba(0,0,0,0.6)] min-h-[70vh]">
       <!-- Console Header -->
       <div class="bg-[#0F172A]/95 px-6 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-4">
         <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-[#E1242E] to-[#B91C1C] flex items-center justify-center text-white font-extrabold shadow-[0_0_15px_rgba(225,36,46,0.45)]">
+          <div class="w-10 h-10 rounded bg-gradient-to-br from-[#E1242E] to-[#B91C1C] flex items-center justify-center text-white font-extrabold shadow-[0_0_15px_rgba(225,36,46,0.45)]">
             <Robot size={22} weight="fill" />
           </div>
           <div>
@@ -88,7 +88,7 @@ import { t, language } from '../../lib/i18n';
         <!-- Persona Indicator & Ticker Selector Bar -->
         <div class="flex items-center gap-2 flex-wrap">
           <div
-            class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E1242E]/10 border border-[#E1242E]/30 text-[#E1242E] text-xs font-semibold"
+            class="flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#E1242E]/10 border border-[#E1242E]/30 text-[#E1242E] text-xs font-semibold"
             title={$language === 'en' ? 'System autonomously identifies context and expert persona from your question' : 'Sistem mengenali konteks dan persona ahli secara otonom dari pertanyaan Anda'}
           >
             <Sparkle size={14} weight="fill" />
@@ -99,7 +99,7 @@ import { t, language } from '../../lib/i18n';
             type="text"
             bind:value={$selectedChatTicker}
             placeholder={$language === 'en' ? 'Ticker (e.g. BBCA, NVDA)' : 'Ticker (mis. BBCA, NVDA)'}
-            class="w-32 bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 outline-none focus:border-[#E1242E] uppercase"
+            class="w-32 bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded px-2.5 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 outline-none focus:border-[#E1242E] uppercase"
           />
         </div>
       </div>
@@ -113,7 +113,7 @@ import { t, language } from '../../lib/i18n';
             }`}
           >
             <div
-              class={`max-w-[90%] sm:max-w-[85%] md:max-w-[75%] rounded-2xl px-4 sm:px-5 py-3.5 text-sm md:text-base leading-relaxed whitespace-pre-wrap transition-all duration-300 ${
+              class={`max-w-[90%] sm:max-w-[85%] md:max-w-[75%] rounded px-4 sm:px-5 py-3.5 text-sm md:text-base leading-relaxed whitespace-pre-wrap transition-all duration-300 ${
                 m.sender === "user"
                   ? "bg-gradient-to-r from-[#E1242E] to-[#B91C1C] text-white rounded-br-none shadow-[0_4px_15px_rgba(225,36,46,0.3)]"
                   : "ai-bubble-animate bg-slate-900/90 text-slate-100 border border-slate-700/70 rounded-bl-none shadow-[0_4px_20px_rgba(0,0,0,0.35),0_0_12px_rgba(225,36,46,0.12)] hover:border-slate-600/80"
@@ -156,7 +156,7 @@ import { t, language } from '../../lib/i18n';
         {/each}
 
         {#if $isChatLoading}
-          <div class="flex items-center gap-3 text-slate-300 text-xs py-2.5 px-3.5 rounded-xl bg-slate-900/80 border border-slate-800 w-fit ai-bubble-animate" role="status" aria-live="polite">
+          <div class="flex items-center gap-3 text-slate-300 text-xs py-2.5 px-3.5 rounded bg-slate-900/80 border border-slate-800 w-fit ai-bubble-animate" role="status" aria-live="polite">
             <div class="flex items-center gap-1" aria-hidden="true">
               <span class="tanya-typing-dot" style="animation-delay: 0ms"></span>
               <span class="tanya-typing-dot" style="animation-delay: 160ms"></span>
@@ -178,7 +178,7 @@ import { t, language } from '../../lib/i18n';
           bind:value={$inputChatText}
           placeholder={$language === 'en' ? 'Type an investment question (e.g. What is the PEG ratio of ASII?)...' : 'Ketik pertanyaan investasi (contoh: Bagaimana rasio PEG saham ASII?)...'}
           disabled={$isChatLoading}
-          class="flex-1 bg-black/30 border border-slate-700/80 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-400 outline-none focus:border-[#E1242E] transition-all min-h-[44px]"
+          class="flex-1 bg-black/30 border border-slate-700/80 rounded px-4 py-3 text-sm text-white placeholder-slate-400 outline-none focus:border-[#E1242E] transition-all min-h-[44px]"
         />
         <button
           type="submit"

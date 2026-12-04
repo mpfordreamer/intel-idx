@@ -333,7 +333,7 @@
   >
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div
-      class="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden relative"
+      class="bg-slate-900 border border-slate-700/80 rounded w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden relative"
       role="dialog"
       aria-modal="true"
       tabindex="-1"
@@ -370,7 +370,7 @@
         <button
           type="button"
           on:click={onClose}
-          class="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-xl transition-all"
+          class="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded transition-all"
           aria-label="Close modal"
         >
           <X size={20} />
@@ -395,7 +395,7 @@
             <!-- 1. Header Tunggal: Analisis AI + Sparkle + Badge Rekomendasi Emiten (🎯 Rekomendasi : ...) -->
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
               <div class="flex items-center gap-2.5">
-                <div class="p-2 rounded-xl bg-[#E1242E]/10 border border-[#E1242E]/25 text-[#E1242E]">
+                <div class="p-2 rounded bg-[#E1242E]/10 border border-[#E1242E]/25 text-[#E1242E]">
                   <Sparkle size={18} />
                 </div>
                 <div>
@@ -414,7 +414,7 @@
               <!-- Recommendation Badge: 🎯 Rekomendasi : <NAMA_KELAS_BERSIH> -->
               <div class="flex items-center gap-2 self-start sm:self-auto">
                 <span
-                  class={`text-xs font-bold px-3 py-1.5 rounded-xl border flex items-center gap-1.5 shadow-sm ${
+                  class={`text-xs font-bold px-3 py-1.5 rounded border flex items-center gap-1.5 shadow-sm ${
                     cleanRecommendation.includes("STRONG BUY")
                       ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
                       : cleanRecommendation.includes("BUY")
@@ -431,7 +431,7 @@
             </div>
 
             <!-- 2. Matriks Fundamental & Valuasi Terpadu (8-Tile Institutional Standard) -->
-            <div class="bg-slate-950/70 p-4 rounded-2xl border border-slate-800/80 shadow-md">
+            <div class="bg-slate-950/70 p-4 rounded border border-slate-800/80 shadow-md">
               <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-800/60 flex-wrap gap-2">
                 <div class="flex items-center gap-2">
                   <ChartBar size={16} class="text-cyan-400" />
@@ -441,11 +441,11 @@
                 </div>
                 <div class="flex items-center gap-2">
                   {#if stock.moat}
-                    <span class="text-[9px] font-mono px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-bold uppercase tracking-wider">
+                    <span class="text-[9px] font-mono px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-bold uppercase tracking-wider">
                       {stock.moat.replace(/_/g, " ")}
                     </span>
                   {/if}
-                  <span class="text-[9px] font-mono px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-bold uppercase">
+                  <span class="text-[9px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-bold uppercase">
                     {$language === 'en' ? 'Audited Metrics' : 'Metrik Terverifikasi'}
                   </span>
                 </div>
@@ -454,7 +454,7 @@
               <!-- 8 Symmetrical Metric Tiles (2 Rows x 4 Columns on Desktop, 4 Rows x 2 Columns on Mobile) -->
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <!-- Tile 1: Market Cap -->
-                <div class="bg-slate-900/70 hover:bg-slate-900 p-3 rounded-xl border border-white/5 flex flex-col justify-between transition-colors">
+                <div class="bg-slate-900/70 hover:bg-slate-900 p-3 rounded border border-white/5 flex flex-col justify-between transition-colors">
                   <div>
                     <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 flex items-center justify-between">
                       <span>{$language === 'en' ? 'Market Cap' : 'Kapitalisasi'}</span>
@@ -470,7 +470,7 @@
                 </div>
 
                 <!-- Tile 2: P/E Ratio & Forward P/E -->
-                <div class="bg-slate-900/70 hover:bg-slate-900 p-3 rounded-xl border border-white/5 flex flex-col justify-between transition-colors">
+                <div class="bg-slate-900/70 hover:bg-slate-900 p-3 rounded border border-white/5 flex flex-col justify-between transition-colors">
                   <div>
                     <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 flex items-center justify-between">
                       <span>P/E RATIO</span>
@@ -497,7 +497,7 @@
                 </div>
 
                 <!-- Tile 3: PBV Ratio -->
-                <div class="bg-slate-900/70 hover:bg-slate-900 p-3 rounded-xl border border-white/5 flex flex-col justify-between transition-colors">
+                <div class="bg-slate-900/70 hover:bg-slate-900 p-3 rounded border border-white/5 flex flex-col justify-between transition-colors">
                   <div>
                     <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 flex items-center justify-between">
                       <span>PBV RATIO</span>
@@ -524,7 +524,7 @@
                 </div>
 
                 <!-- Tile 4: ROE & Net Margin -->
-                <div class="bg-slate-900/70 hover:bg-slate-900 p-3 rounded-xl border border-white/5 flex flex-col justify-between transition-colors">
+                <div class="bg-slate-900/70 hover:bg-slate-900 p-3 rounded border border-white/5 flex flex-col justify-between transition-colors">
                   <div>
                     <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 flex items-center justify-between">
                       <span>ROE / MARGIN</span>
@@ -559,7 +559,7 @@
                 </div>
 
                 <!-- Tile 5: Dividend Yield -->
-                <div class="bg-slate-900/70 hover:bg-slate-900 p-3 rounded-xl border border-white/5 flex flex-col justify-between transition-colors">
+                <div class="bg-slate-900/70 hover:bg-slate-900 p-3 rounded border border-white/5 flex flex-col justify-between transition-colors">
                   <div>
                     <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 flex items-center justify-between">
                       <span>DIVIDEND YIELD</span>
@@ -590,7 +590,7 @@
                 </div>
 
                 <!-- Tile 6: Debt to Equity (DER) -->
-                <div class="bg-slate-900/70 hover:bg-slate-900 p-3 rounded-xl border border-white/5 flex flex-col justify-between transition-colors">
+                <div class="bg-slate-900/70 hover:bg-slate-900 p-3 rounded border border-white/5 flex flex-col justify-between transition-colors">
                   <div>
                     <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 flex items-center justify-between">
                       <span>DEBT TO EQUITY (DER)</span>
@@ -614,7 +614,7 @@
                 </div>
 
                 <!-- Tile 7: Revenue Growth (Top-Line) -->
-                <div class="bg-slate-900/70 hover:bg-slate-900 p-3 rounded-xl border border-white/5 flex flex-col justify-between transition-colors">
+                <div class="bg-slate-900/70 hover:bg-slate-900 p-3 rounded border border-white/5 flex flex-col justify-between transition-colors">
                   <div>
                     <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 flex items-center justify-between">
                       <span>REVENUE GROWTH</span>
@@ -638,7 +638,7 @@
                 </div>
 
                 <!-- Tile 8: EPS Growth (Bottom-Line) -->
-                <div class="bg-slate-900/70 hover:bg-slate-900 p-3 rounded-xl border border-white/5 flex flex-col justify-between transition-colors">
+                <div class="bg-slate-900/70 hover:bg-slate-900 p-3 rounded border border-white/5 flex flex-col justify-between transition-colors">
                   <div>
                     <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1 flex items-center justify-between">
                       <span>EPS GROWTH</span>
@@ -665,7 +665,7 @@
 
             <!-- 3. Katalis Utama dalam Highlight Card Lembut -->
             {#if primaryCatalyst}
-              <div class="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25">
+              <div class="p-4 rounded bg-amber-500/10 border border-amber-500/25">
                 <div class="flex items-center justify-between mb-1.5">
                   <div class="flex items-center gap-2 text-xs font-bold text-amber-300 uppercase tracking-wider">
                     <Sparkle size={14} class="text-amber-400" />
@@ -685,7 +685,7 @@
 
             <!-- 4. Penalaran Strategis & Tesis dalam teks proporsional yang nyaman dibaca -->
             {#if strategicReasoning}
-              <div class="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
+              <div class="p-4 rounded bg-slate-950/70 border border-slate-800 space-y-2">
                 <div class="flex items-center gap-2 text-xs font-bold text-slate-200 uppercase tracking-wider">
                   <Cpu size={14} class="text-indigo-400" />
                   <span>{$t("stocks.modal.strategic_thesis")}</span>
@@ -699,7 +699,7 @@
             <!-- 5. Batas Risiko dan Level Support Teknikal Evaluasi -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <!-- Batas Risiko Card -->
-              <div class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5">
+              <div class="p-3.5 rounded bg-slate-950/70 border border-slate-800 space-y-1.5">
                 <div class="flex items-center justify-between">
                   <span class="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
                     <ShieldCheck size={14} class="text-rose-400" />
@@ -718,7 +718,7 @@
               </div>
 
               <!-- Level Support & Resistance Card -->
-              <div class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5">
+              <div class="p-3.5 rounded bg-slate-950/70 border border-slate-800 space-y-1.5">
                 <div class="flex items-center justify-between">
                   <span class="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
                     <ChartBar size={14} class="text-emerald-400" />
@@ -745,7 +745,7 @@
             <!-- 6. Ulasan Mendalam Saham (1 Kontainer Tunggal Bersih, Zero Latency, Anti-Slop) -->
             <div class="space-y-3 pt-2">
               {#if forensicLoading}
-                <div class="py-14 text-center flex flex-col items-center justify-center gap-3 bg-slate-950/60 rounded-2xl border border-slate-800/80">
+                <div class="py-14 text-center flex flex-col items-center justify-center gap-3 bg-slate-950/60 rounded border border-slate-800/80">
                   <Spinner size={30} class="animate-spin text-[#E1242E]" />
                   <p class="text-sm text-slate-200 font-medium">
                     {$t("stocks.modal.loading_forensic")}
@@ -756,11 +756,11 @@
                 </div>
               {:else if parsedForensicSections.length > 0}
                 <!-- Wadah Utama Tunggal (Single Cohesive Editorial Container) -->
-                <div class="p-5 sm:p-6 rounded-2xl bg-slate-950/70 border border-slate-800/80 shadow-md space-y-6">
+                <div class="p-5 sm:p-6 rounded bg-slate-950/70 border border-slate-800/80 shadow-md space-y-6">
                   <!-- Header Kontainer: Ramah Awam, Tanpa Latensi -->
                   <div class="flex items-center justify-between pb-3.5 border-b border-slate-800/60">
                     <div class="flex items-center gap-2.5">
-                      <div class="p-1.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400">
+                      <div class="p-1.5 rounded bg-blue-500/10 border border-blue-500/20 text-blue-400">
                         <Buildings size={16} />
                       </div>
                       <div>
@@ -793,7 +793,7 @@
                         {#if sec.items.length > 0}
                           <div class="grid grid-cols-1 gap-2.5">
                             {#each sec.items as itm}
-                              <div class={`p-3 rounded-xl border border-white/5 space-y-1 ${secInfo.num === '04' ? 'bg-slate-900/80 border-slate-700/60' : 'bg-slate-900/50'}`}>
+                              <div class={`p-3 rounded border border-white/5 space-y-1 ${secInfo.num === '04' ? 'bg-slate-900/80 border-slate-700/60' : 'bg-slate-900/50'}`}>
                                 {#if itm.key}
                                   <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                                     {formatFriendlyKey(itm.key)}
@@ -821,11 +821,11 @@
                   </div>
                 </div>
               {:else if forensicData?.forensic_report}
-                <div class="p-5 rounded-2xl bg-slate-950/70 border border-slate-800/80 text-xs sm:text-sm text-slate-200 leading-relaxed font-sans whitespace-pre-line">
+                <div class="p-5 rounded bg-slate-950/70 border border-slate-800/80 text-xs sm:text-sm text-slate-200 leading-relaxed font-sans whitespace-pre-line">
                   {sanitizeForensicValue(forensicData.forensic_report)}
                 </div>
               {:else}
-                <div class="py-10 text-center text-slate-500 bg-slate-950/40 rounded-2xl border border-slate-800 text-xs sm:text-sm">
+                <div class="py-10 text-center text-slate-500 bg-slate-950/40 rounded border border-slate-800 text-xs sm:text-sm">
                   {$t("stocks.modal.empty_forensic")}
                 </div>
               {/if}
@@ -840,7 +840,7 @@
         <button
           type="button"
           on:click={onClose}
-          class="px-5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white transition-all border border-slate-700"
+          class="px-5 py-2 rounded text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white transition-all border border-slate-700"
         >
           {$t("stocks.modal.close")}
         </button>

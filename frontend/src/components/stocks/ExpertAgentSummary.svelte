@@ -67,11 +67,11 @@
 </script>
 
 <!-- Unified Council Consensus Executive Summary -->
-<div class="mt-6 p-5 md:p-6 rounded-2xl bg-slate-900/80 border border-white/5 space-y-5 shadow-xl transition-all">
+<div class="mt-6 p-5 md:p-6 rounded bg-slate-900/80 border border-white/5 space-y-5 shadow-xl transition-all">
   <!-- Header: Consensus Title & Quorum Status -->
   <div class="flex items-center justify-between gap-4 pb-4 border-b border-white/5 flex-wrap">
     <div class="flex items-center gap-2.5">
-      <div class="w-8 h-8 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-300">
+      <div class="w-8 h-8 rounded bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-300">
         <Scales size={17} weight="fill" />
       </div>
       <div>
@@ -87,7 +87,7 @@
     <!-- Active Quorum Badge -->
     <div class="flex items-center gap-2 text-xs font-mono">
       <span class="text-slate-500">{$language === 'en' ? "Active Quorum:" : "Kuorum Aktif:"}</span>
-      <span class="px-2.5 py-1 rounded-lg bg-purple-500/15 text-purple-300 font-bold border border-purple-500/30">
+      <span class="px-2.5 py-1 rounded bg-purple-500/15 text-purple-300 font-bold border border-purple-500/30">
         15 {$language === 'en' ? "Desks" : "Meja Spesialis"}
       </span>
     </div>
@@ -131,7 +131,7 @@
   </div>
 
   <!-- Lead Core Thesis (Unified Executive Text - No 3 Sub-Cards) -->
-  <div class="p-4 rounded-xl bg-slate-950/70 border border-white/5 space-y-1.5">
+  <div class="p-4 rounded bg-slate-950/70 border border-white/5 space-y-1.5">
     <div class="text-[10px] font-mono font-bold uppercase tracking-wider text-purple-400 flex items-center gap-1.5">
       <ShieldCheck size={13} />
       {$language === 'en' ? "Core Analytical Thesis" : "Tesis Analitis Utama"}
@@ -144,7 +144,7 @@
   </div>
 
   <!-- Tactical Playbook Action Strip -->
-  <div class="p-4 rounded-xl bg-slate-950/50 border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+  <div class="p-4 rounded bg-slate-950/50 border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
     <div class="space-y-1">
       <div class="flex items-center gap-2 flex-wrap">
         <span class="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
