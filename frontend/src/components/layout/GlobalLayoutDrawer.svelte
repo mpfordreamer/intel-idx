@@ -59,7 +59,7 @@
       on:click|stopPropagation
       on:keydown|stopPropagation
       tabindex="-1"
-      class="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-2rem)] z-40 bg-[#0A0E17] border border-white/15 rounded-xl shadow-2xl p-3 space-y-2.5"
+      class="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-2rem)] z-40 bg-[#0A0E17] border border-white/15 rounded shadow-2xl p-3 space-y-2.5"
     >
       <div class="flex items-center justify-between pb-2 border-b border-white/10">
         <span class="text-xs font-outfit font-bold text-white">

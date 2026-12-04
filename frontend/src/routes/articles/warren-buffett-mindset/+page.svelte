@@ -51,7 +51,7 @@
         {$t("articles.1.desc")}
       </p>
 
-      <div class="relative aspect-[16/10] w-full rounded-2xl overflow-hidden border border-white/10 shadow-2xl bg-[#111111]">
+      <div class="relative aspect-[16/10] w-full rounded overflow-hidden border border-white/10 shadow-2xl bg-[#111111]">
         <img
           src="/assets/article-1.webp"
           alt="Warren Buffett Mindset"
@@ -64,7 +64,7 @@
     <!-- Article Content (Anti-Slop Human Writing) -->
     <article class="space-y-8 text-slate-300 text-base sm:text-lg leading-relaxed">
       <!-- Quote Callout (Clean Symmetric Container, Anti-AI Slop) -->
-      <div class="bg-[#0A0E17] border border-white/5 p-6 rounded-2xl">
+      <div class="bg-[#0A0E17] border border-white/5 p-6 rounded">
         <p class="text-lg sm:text-xl font-medium text-white italic">
           "{$t("quote.warren.quote_pre")} {$t("quote.warren.quote_highlight")}"
         </p>
@@ -141,7 +141,7 @@
       </section>
 
       <!-- Key Takeaways Box -->
-      <div class="p-6 sm:p-8 rounded-2xl bg-emerald-950/20 border border-emerald-500/30">
+      <div class="p-6 sm:p-8 rounded bg-emerald-950/20 border border-emerald-500/30">
         <h3 class="font-outfit font-bold text-emerald-400 text-lg sm:text-xl flex items-center gap-2 mb-4">
           <CheckCircle size={22} weight="fill" />
           {$language === 'en' ? 'Core Takeaways:' : 'Prinsip Utama:'}
@@ -171,7 +171,7 @@
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
         <a
           href="/articles/stock-fundamental"
-          class="group bg-[#0A0A0A] border border-white/10 rounded-2xl overflow-hidden hover:border-emerald-500/50 transition-all duration-300 hover:-translate-y-2 hover:shadow-[0_12px_40px_rgba(16,185,129,0.2)] flex flex-col h-full cursor-pointer"
+          class="group bg-[#0A0A0A] border border-white/10 rounded overflow-hidden hover:border-emerald-500/50 transition-all duration-300 hover:-translate-y-2 hover:shadow-[0_12px_40px_rgba(16,185,129,0.2)] flex flex-col h-full cursor-pointer"
         >
           <div class="relative aspect-[16/10] overflow-hidden bg-[#111111]">
             <img
@@ -210,7 +210,7 @@
 
         <a
           href="/articles/idx-intel-ai"
-          class="group bg-[#0A0A0A] border border-white/10 rounded-2xl overflow-hidden hover:border-emerald-500/50 transition-all duration-300 hover:-translate-y-2 hover:shadow-[0_12px_40px_rgba(16,185,129,0.2)] flex flex-col h-full cursor-pointer"
+          class="group bg-[#0A0A0A] border border-white/10 rounded overflow-hidden hover:border-emerald-500/50 transition-all duration-300 hover:-translate-y-2 hover:shadow-[0_12px_40px_rgba(16,185,129,0.2)] flex flex-col h-full cursor-pointer"
         >
           <div class="relative aspect-[16/10] overflow-hidden bg-[#111111]">
             <img
@@ -249,7 +249,7 @@
       </div>
     </div>
 
-    <div class="mt-12 glass-card p-8 text-center border-emerald-500/30">
+    <div class="mt-12 glass-card !rounded p-8 text-center border-emerald-500/30">
       <h3 class="font-outfit font-bold text-xl sm:text-2xl text-white mb-2">
         {$t("articles.cta.community_title")}
       </h3>

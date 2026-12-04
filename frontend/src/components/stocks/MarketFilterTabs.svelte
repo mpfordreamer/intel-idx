@@ -22,7 +22,7 @@
     <button
       type="button"
       on:click={() => onSelectMarket(tab.key)}
-      class={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border ${
+      class={`flex items-center gap-2 px-3.5 py-2 rounded text-xs font-semibold whitespace-nowrap transition-all border ${
         isActive
           ? "bg-[#E1242E] text-white border-[#E1242E] shadow-md shadow-[#E1242E]/20"
           : "bg-slate-900/60 border-slate-800 text-slate-300 hover:text-white hover:border-slate-700 hover:bg-slate-900"

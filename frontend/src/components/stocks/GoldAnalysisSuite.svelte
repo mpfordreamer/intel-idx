@@ -521,7 +521,7 @@
           <Sparkle size={20} weight="fill" class="text-amber-400 shrink-0" />
           <span>{$t("macro.xau_analysis.title")}</span>
         </h2>
-        <span class="px-2.5 py-0.5 text-[10px] md:text-[11px] font-extrabold rounded-md bg-amber-500/15 text-amber-300 font-mono tracking-wider shadow-sm">
+        <span class="px-2.5 py-0.5 text-[10px] md:text-[11px] font-extrabold rounded bg-amber-500/15 text-amber-300 font-mono tracking-wider shadow-sm">
           {$language === 'en' ? 'DATA ARBITRAGE ENGINE' : 'MESIN ARBITRASE DATA'}
         </span>
       </div>
@@ -534,7 +534,7 @@
         disabled={isRefreshing}
         title={$language === 'en' ? "Refresh gold analysis & calendar" : "Perbarui analisis emas & kalender"}
         aria-label={$language === 'en' ? "Refresh gold analysis" : "Perbarui analisis emas"}
-        class="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/5 transition-all flex items-center justify-center cursor-pointer shadow-sm disabled:opacity-50"
+        class="w-11 h-11 sm:w-9 sm:h-9 rounded bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/5 transition-all flex items-center justify-center cursor-pointer shadow-sm disabled:opacity-50"
       >
         <ArrowsClockwise size={16} aria-hidden="true" class={isRefreshing ? "animate-spin text-amber-400" : "text-slate-300"} />
       </button>
@@ -543,7 +543,7 @@
 
   <!-- Live Spot XAU/USD, DXY & US 10Y Multi-Horizon Telemetry Strip (1D / 1Q / 1Y) -->
   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-5 sm:mb-6">
-    <div class="rounded-2xl bg-[#0B101B] border border-white/5 px-4 py-3 flex items-center justify-between gap-3">
+    <div class="rounded bg-[#0B101B] border border-white/5 px-4 py-3 flex items-center justify-between gap-3">
       <div>
         <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 block">{$language === 'en' ? 'Spot Gold (XAU/USD)' : 'Emas Spot (XAU/USD)'}</span>
         <div class="text-base sm:text-lg font-extrabold font-outfit text-white mt-0.5">
@@ -560,7 +560,7 @@
       </div>
     </div>
 
-    <div class="rounded-2xl bg-[#0B101B] border border-white/5 px-4 py-3 flex items-center justify-between gap-3">
+    <div class="rounded bg-[#0B101B] border border-white/5 px-4 py-3 flex items-center justify-between gap-3">
       <div>
         <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 block">{$language === 'en' ? 'US Dollar Index (DXY)' : 'Indeks Dolar AS (DXY)'}</span>
         <div class="text-base sm:text-lg font-extrabold font-outfit text-white mt-0.5">
@@ -577,7 +577,7 @@
       </div>
     </div>
 
-    <div class="rounded-2xl bg-[#0B101B] border border-white/5 px-4 py-3 flex items-center justify-between gap-3 sm:col-span-2 lg:col-span-1">
+    <div class="rounded bg-[#0B101B] border border-white/5 px-4 py-3 flex items-center justify-between gap-3 sm:col-span-2 lg:col-span-1">
       <div>
         <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 block">{$language === 'en' ? 'US 10Y Real Yield / Rate' : 'Imbal Hasil Riil US 10Y'}</span>
         <div class="text-base sm:text-lg font-extrabold font-outfit text-white mt-0.5">
@@ -600,7 +600,7 @@
     <button
       type="button"
       on:click={() => (activeTab = 'arbitrage')}
-      class="px-4 min-h-[44px] sm:min-h-[38px] rounded-xl transition-all cursor-pointer shrink-0 flex items-center gap-1.5 {activeTab === 'arbitrage' ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 font-bold' : 'bg-slate-900/60 text-slate-300 hover:text-white hover:bg-slate-800'}"
+      class="px-4 min-h-[44px] sm:min-h-[38px] rounded transition-all cursor-pointer shrink-0 flex items-center gap-1.5 {activeTab === 'arbitrage' ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 font-bold' : 'bg-slate-900/60 text-slate-300 hover:text-white hover:bg-slate-800'}"
     >
       <Scales size={15} aria-hidden="true" />
       <span>{$language === 'en' ? 'Data Arbitrage' : 'Arbitrase Data'}</span>
@@ -610,7 +610,7 @@
     <button
       type="button"
       on:click={() => (activeTab = 'council')}
-      class="px-4 min-h-[44px] sm:min-h-[38px] rounded-xl transition-all cursor-pointer shrink-0 flex items-center gap-1.5 {activeTab === 'council' ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 font-bold' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
+      class="px-4 min-h-[44px] sm:min-h-[38px] rounded transition-all cursor-pointer shrink-0 flex items-center gap-1.5 {activeTab === 'council' ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 font-bold' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
     >
       <Buildings size={15} aria-hidden="true" />
       <span>{$t("macro.council.tab") || "Expert AI Agent"}</span>
@@ -620,7 +620,7 @@
     <button
       type="button"
       on:click={() => (activeTab = 'calendar')}
-      class="px-4 min-h-[44px] sm:min-h-[38px] rounded-xl transition-all cursor-pointer shrink-0 flex items-center gap-1.5 {activeTab === 'calendar' ? 'bg-[#E1242E] text-white shadow-lg shadow-[#E1242E]/20' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
+      class="px-4 min-h-[44px] sm:min-h-[38px] rounded transition-all cursor-pointer shrink-0 flex items-center gap-1.5 {activeTab === 'calendar' ? 'bg-[#E1242E] text-white shadow-lg shadow-[#E1242E]/20' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
     >
       <CalendarBlank size={15} aria-hidden="true" />
       <span>{$t("macro.calendar.tab")}</span>
@@ -629,7 +629,7 @@
 
   <!-- Tab 0: Mesin Arbitrase Data Rilis Simultan (High-Impact PPI, CPI, NFP, FOMC) -->
   {#if activeTab === 'arbitrage'}
-    <div class="bg-gradient-to-br from-[#0B101B] via-[#0D1322] to-slate-950 rounded-3xl p-4 sm:p-6 md:p-8 shadow-2xl relative overflow-hidden mb-8">
+    <div class="bg-gradient-to-br from-[#0B101B] via-[#0D1322] to-slate-950 rounded p-4 sm:p-6 md:p-8 shadow-2xl relative overflow-hidden mb-8">
       <div class="absolute -top-24 -right-24 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
 
       <!-- Header & Catalyst Selector -->
@@ -646,12 +646,12 @@
 
         <!-- Catalyst Pills & Single What-If Simulation Control -->
         <div class="flex items-center gap-2 sm:gap-2.5 flex-wrap">
-          <div class="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-950/80 border border-white/5 overflow-x-auto no-scrollbar">
+          <div class="flex items-center gap-1.5 p-1 rounded bg-slate-950/80 border border-white/5 overflow-x-auto no-scrollbar">
             {#each (arbitrageCatalysts.length > 0 ? arbitrageCatalysts : [{ catalyst_id: "PPI" }, { catalyst_id: "CPI" }, { catalyst_id: "NFP" }, { catalyst_id: "FOMC" }]) as cat}
               <button
                 type="button"
                 on:click={() => selectCatalyst(cat.catalyst_id)}
-                class="px-3.5 min-h-[44px] sm:min-h-[34px] rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 {selectedCatalystId === cat.catalyst_id ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/30 font-extrabold' : 'text-slate-400 hover:text-white hover:bg-slate-900'}"
+                class="px-3.5 min-h-[44px] sm:min-h-[34px] rounded text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 {selectedCatalystId === cat.catalyst_id ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/30 font-extrabold' : 'text-slate-400 hover:text-white hover:bg-slate-900'}"
               >
                 <span>{cat.catalyst_id}</span>
               </button>
@@ -664,7 +664,7 @@
               on:click={startSimulationEdit}
               title={$language === 'en' ? `Edit Actual values for ${selectedCatalystId} what-if simulation` : `Edit nilai Aktual ${selectedCatalystId} untuk simulasi apa-jika`}
               aria-label={$language === 'en' ? `Edit Actual values for ${selectedCatalystId}` : `Edit nilai Aktual ${selectedCatalystId}`}
-              class="w-11 h-11 sm:w-9 sm:h-9 rounded-xl text-slate-300 hover:text-white bg-slate-900/80 hover:bg-slate-800 border border-white/10 hover:border-amber-400/50 transition-all flex items-center justify-center cursor-pointer shadow-sm focus-visible:ring-2 focus-visible:ring-amber-400"
+              class="w-11 h-11 sm:w-9 sm:h-9 rounded text-slate-300 hover:text-white bg-slate-900/80 hover:bg-slate-800 border border-white/10 hover:border-amber-400/50 transition-all flex items-center justify-center cursor-pointer shadow-sm focus-visible:ring-2 focus-visible:ring-amber-400"
             >
               <PencilSimple size={15} weight="bold" aria-hidden="true" />
             </button>
@@ -676,7 +676,7 @@
                 disabled={isArbitrageLoading}
                 title={$language === 'en' ? "Reset Actual values to scraped data" : "Reset nilai Aktual ke data scraper asli"}
                 aria-label={$language === 'en' ? "Reset Actual values to scraped data" : "Reset nilai Aktual ke data scraper asli"}
-                class="w-11 h-11 sm:w-9 sm:h-9 rounded-xl text-slate-300 hover:text-white bg-slate-900/80 hover:bg-slate-800 border border-white/10 transition-all flex items-center justify-center cursor-pointer disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-amber-400"
+                class="w-11 h-11 sm:w-9 sm:h-9 rounded text-slate-300 hover:text-white bg-slate-900/80 hover:bg-slate-800 border border-white/10 transition-all flex items-center justify-center cursor-pointer disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-amber-400"
               >
                 <ArrowCounterClockwise size={15} aria-hidden="true" />
               </button>
@@ -686,7 +686,7 @@
                 disabled={isArbitrageLoading}
                 title={$language === 'en' ? "Save & recalculate scenario verdict" : "Simpan & hitung ulang hasil skenario"}
                 aria-label={$language === 'en' ? "Save simulation & recalculate" : "Simpan simulasi"}
-                class="px-4 min-h-[44px] sm:min-h-[36px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs transition-all flex items-center gap-1.5 cursor-pointer shadow-md shadow-amber-500/25 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-white"
+                class="px-4 min-h-[44px] sm:min-h-[36px] rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs transition-all flex items-center gap-1.5 cursor-pointer shadow-md shadow-amber-500/25 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-white"
               >
                 <Check size={14} weight="bold" aria-hidden="true" />
                 <span>{$language === 'en' ? "Save" : "Simpan"}</span>
@@ -700,7 +700,7 @@
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4 py-5 sm:py-6 border-b border-white/5">
         {#each editableMetrics as m, idx}
           {@const evalM = arbitrageResult && arbitrageResult.evaluated_metrics && arbitrageResult.evaluated_metrics[idx]}
-          <div class="bg-slate-900/70 border {isEditingSimulation ? 'border-amber-500/70 shadow-lg shadow-amber-500/10' : 'border-transparent'} rounded-2xl p-4 flex flex-col justify-between hover:border-amber-500/40 transition-all relative group">
+          <div class="bg-slate-900/70 border {isEditingSimulation ? 'border-amber-500/70 shadow-lg shadow-amber-500/10' : 'border-transparent'} rounded p-4 flex flex-col justify-between hover:border-amber-500/40 transition-all relative group">
             <div>
               <div class="flex items-center justify-between gap-2 mb-2">
                 <div class="flex items-center gap-1.5 flex-wrap">
@@ -795,7 +795,7 @@
         <div class="pt-6 space-y-5">
           <!-- Divergence Alert Callout -->
           {#if arbitrageResult.headline_trap_risk === 'HIGH'}
-            <div class="p-4 rounded-2xl bg-gradient-to-r from-rose-950/40 via-slate-900 to-slate-900 border border-rose-500/50 flex items-start gap-3 shadow-lg">
+            <div class="p-4 rounded bg-gradient-to-r from-rose-950/40 via-slate-900 to-slate-900 border border-rose-500/50 flex items-start gap-3 shadow-lg">
               <WarningCircle size={22} class="text-rose-400 shrink-0 mt-0.5" />
               <div>
                 <div class="text-xs font-mono font-bold text-rose-300 uppercase tracking-wider mb-1">
@@ -810,7 +810,7 @@
 
           <!-- Verdict Cards Grid - Stockbit Sharp Borderless Style -->
           <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            <div class="bg-slate-900/80 rounded-2xl p-5 flex flex-col justify-between shadow-md">
+            <div class="bg-slate-900/80 rounded p-5 flex flex-col justify-between shadow-md">
               <div>
                 <span class="text-[10px] font-mono text-slate-400 uppercase">{$language === 'en' ? "Composite Bias Ratio" : "Composite Bias Rasio"}</span>
                 <div class="text-xl font-extrabold text-white font-outfit mt-1">
@@ -826,13 +826,13 @@
               </div>
             </div>
 
-            <div class="bg-slate-900/80 rounded-2xl p-5 flex flex-col justify-between shadow-md">
+            <div class="bg-slate-900/80 rounded p-5 flex flex-col justify-between shadow-md">
               <div>
                 <span class="text-[10px] font-mono text-slate-400 uppercase">{$language === 'en' ? "XAU Scenario Verdict" : "Vonis Skenario XAU"}</span>
                 <div class="text-xl font-extrabold font-outfit mt-1 {arbitrageResult.xau_verdict.includes('BUY') ? 'text-emerald-400' : (arbitrageResult.xau_verdict.includes('SELL') ? 'text-rose-400' : 'text-amber-400')}">
                   {formatCleanSignal(arbitrageResult.xau_verdict)}
                 </div>
-                <div class="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-mono font-bold">
+                <div class="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-mono font-bold">
                   <span>{arbitrageResult.expected_pips}</span>
                 </div>
               </div>
@@ -842,7 +842,7 @@
               </div>
             </div>
 
-            <div class="bg-slate-900/80 rounded-2xl p-5 flex flex-col justify-between shadow-md">
+            <div class="bg-slate-900/80 rounded p-5 flex flex-col justify-between shadow-md">
               <div>
                 <span class="text-[10px] font-mono text-slate-400 uppercase">{$language === 'en' ? "Tactical Execution & Invalidation" : "Panduan Eksekusi & Pembatalan"}</span>
                 <p class="text-xs text-slate-200 mt-1.5 leading-relaxed font-medium">
@@ -881,7 +881,7 @@
                     href={cn.url || cn.source_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="p-3 rounded-xl bg-slate-950/60 border border-white/5 hover:border-amber-500/30 text-xs text-slate-300 hover:text-white transition-all flex items-start justify-between gap-3 group"
+                    class="p-3 rounded bg-slate-950/60 border border-white/5 hover:border-amber-500/30 text-xs text-slate-300 hover:text-white transition-all flex items-start justify-between gap-3 group"
                   >
                     <div class="flex items-start gap-2.5 min-w-0">
                       <span class="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0 mt-1.5"></span>
@@ -906,7 +906,7 @@
                   <button
                     type="button"
                     on:click={() => (showAllCatalystNews = !showAllCatalystNews)}
-                    class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-semibold bg-slate-900/80 hover:bg-slate-800 text-amber-300 hover:text-amber-200 border border-white/5 transition-all cursor-pointer shadow-sm"
+                    class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded text-xs font-semibold bg-slate-900/80 hover:bg-slate-800 text-amber-300 hover:text-amber-200 border border-white/5 transition-all cursor-pointer shadow-sm"
                   >
                     <span>
                       {#if showAllCatalystNews}
@@ -928,7 +928,7 @@
 
   <!-- Tab 2: Kalender Ekonomi (Mobile Card Stack + Desktop Financial Wire Table) -->
   {#if activeTab === 'calendar'}
-    <div class="bg-gradient-to-b from-[#0B101B] via-[#0D1322] to-slate-950 rounded-2xl p-4 sm:p-5 md:p-6 mb-8 shadow-xl relative overflow-hidden">
+    <div class="bg-gradient-to-b from-[#0B101B] via-[#0D1322] to-slate-950 rounded p-4 sm:p-5 md:p-6 mb-8 shadow-xl relative overflow-hidden">
       <!-- Header -->
       <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 pb-4 sm:pb-5 border-b border-white/5 mb-4 sm:mb-5">
         <div>
@@ -946,32 +946,32 @@
 
       <!-- Segmented Controls / Filters (Mobile >= 44px Touch Targets) -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-        <div class="flex items-center gap-1 p-1 bg-slate-950/80 border border-slate-800 rounded-xl text-xs overflow-x-auto no-scrollbar">
+        <div class="flex items-center gap-1 p-1 bg-slate-950/80 border border-slate-800 rounded text-xs overflow-x-auto no-scrollbar">
           <button
             type="button"
             on:click={() => (calendarTimeRange = 'all')}
-            class="px-3 min-h-[44px] sm:min-h-[32px] rounded-lg text-xs font-medium shrink-0 transition-all {calendarTimeRange === 'all' ? 'bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30' : 'text-slate-400 hover:text-white'}"
+            class="px-3 min-h-[44px] sm:min-h-[32px] rounded text-xs font-medium shrink-0 transition-all {calendarTimeRange === 'all' ? 'bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30' : 'text-slate-400 hover:text-white'}"
           >
             {$t("macro.calendar.allReleases")}
           </button>
           <button
             type="button"
             on:click={() => (calendarTimeRange = 'upcoming')}
-            class="px-3 min-h-[44px] sm:min-h-[32px] rounded-lg text-xs font-medium shrink-0 transition-all {calendarTimeRange === 'upcoming' ? 'bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30' : 'text-slate-400 hover:text-white'}"
+            class="px-3 min-h-[44px] sm:min-h-[32px] rounded text-xs font-medium shrink-0 transition-all {calendarTimeRange === 'upcoming' ? 'bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30' : 'text-slate-400 hover:text-white'}"
           >
             {$t("macro.calendar.upcoming")}
           </button>
           <button
             type="button"
             on:click={() => (calendarTimeRange = 'today')}
-            class="px-3 min-h-[44px] sm:min-h-[32px] rounded-lg text-xs font-medium shrink-0 transition-all {calendarTimeRange === 'today' ? 'bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30' : 'text-slate-400 hover:text-white'}"
+            class="px-3 min-h-[44px] sm:min-h-[32px] rounded text-xs font-medium shrink-0 transition-all {calendarTimeRange === 'today' ? 'bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30' : 'text-slate-400 hover:text-white'}"
           >
             {$t("macro.calendar.today")}
           </button>
           <button
             type="button"
             on:click={() => (calendarTimeRange = 'week')}
-            class="px-3 min-h-[44px] sm:min-h-[32px] rounded-lg text-xs font-medium shrink-0 transition-all {calendarTimeRange === 'week' ? 'bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30' : 'text-slate-400 hover:text-white'}"
+            class="px-3 min-h-[44px] sm:min-h-[32px] rounded text-xs font-medium shrink-0 transition-all {calendarTimeRange === 'week' ? 'bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30' : 'text-slate-400 hover:text-white'}"
           >
             {$t("macro.calendar.thisWeek")}
           </button>
@@ -979,37 +979,37 @@
 
         <!-- Impact & Search Filters -->
         <div class="flex items-center gap-2 flex-wrap text-xs">
-          <div class="flex items-center gap-1 p-1 bg-slate-950/80 border border-slate-800 rounded-xl">
+          <div class="flex items-center gap-1 p-1 bg-slate-950/80 border border-slate-800 rounded">
             <button
               type="button"
               on:click={() => (selectedImpactFilter = null)}
-              class="px-2.5 min-h-[44px] sm:min-h-[32px] rounded-lg text-xs font-medium transition-all {selectedImpactFilter === null ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'}"
+              class="px-2.5 min-h-[44px] sm:min-h-[32px] rounded text-xs font-medium transition-all {selectedImpactFilter === null ? 'bg-slate-800 text-white font-bold' : 'text-slate-400 hover:text-white'}"
             >
               {$language === 'en' ? 'All Impact' : 'Semua Dampak'}
             </button>
             <button
               type="button"
               on:click={() => (selectedImpactFilter = 3)}
-              class="px-2.5 min-h-[44px] sm:min-h-[32px] rounded-lg text-xs font-medium transition-all {selectedImpactFilter === 3 ? 'bg-rose-500/20 text-rose-300 font-bold border border-rose-500/40' : 'text-slate-400 hover:text-white'}"
+              class="px-2.5 min-h-[44px] sm:min-h-[32px] rounded text-xs font-medium transition-all {selectedImpactFilter === 3 ? 'bg-rose-500/20 text-rose-300 font-bold border border-rose-500/40' : 'text-slate-400 hover:text-white'}"
             >
               {$language === 'en' ? 'High' : 'Tinggi'}
             </button>
             <button
               type="button"
               on:click={() => (selectedImpactFilter = 2)}
-              class="px-2.5 min-h-[44px] sm:min-h-[32px] rounded-lg text-xs font-medium transition-all {selectedImpactFilter === 2 ? 'bg-amber-500/20 text-amber-300 font-bold border border-amber-500/40' : 'text-slate-400 hover:text-white'}"
+              class="px-2.5 min-h-[44px] sm:min-h-[32px] rounded text-xs font-medium transition-all {selectedImpactFilter === 2 ? 'bg-amber-500/20 text-amber-300 font-bold border border-amber-500/40' : 'text-slate-400 hover:text-white'}"
             >
               {$language === 'en' ? 'Medium' : 'Sedang'}
             </button>
           </div>
 
           <!-- Currency Selector -->
-          <div class="flex items-center gap-1 p-1 bg-slate-950/80 border border-slate-800 rounded-xl font-mono text-xs">
+          <div class="flex items-center gap-1 p-1 bg-slate-950/80 border border-slate-800 rounded font-mono text-xs">
             {#each ["ALL", "USD", "EUR", "GBP"] as cCode}
               <button
                 type="button"
                 on:click={() => (selectedCurrencyFilter = cCode)}
-                class="px-2.5 min-h-[44px] sm:min-h-[32px] rounded-lg text-[11px] font-bold transition-all {selectedCurrencyFilter === cCode ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'text-slate-400 hover:text-white'}"
+                class="px-2.5 min-h-[44px] sm:min-h-[32px] rounded text-[11px] font-bold transition-all {selectedCurrencyFilter === cCode ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'text-slate-400 hover:text-white'}"
               >
                 {cCode === 'ALL' ? ($language === 'en' ? 'ALL' : 'SEMUA') : cCode}
               </button>
@@ -1027,7 +1027,7 @@
               bind:value={calendarSearchQuery}
               placeholder={$language === 'en' ? "Search releases..." : "Cari rilis..."}
               aria-label={$language === 'en' ? "Search economic release" : "Cari rilis kalender ekonomi"}
-              class="w-full sm:w-44 min-h-[44px] sm:min-h-[36px] px-3 py-1.5 pl-8 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200 placeholder-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 font-inter"
+              class="w-full sm:w-44 min-h-[44px] sm:min-h-[36px] px-3 py-1.5 pl-8 rounded bg-slate-950 border border-slate-800 text-xs text-slate-200 placeholder-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 font-inter"
             />
             <MagnifyingGlass size={13} aria-hidden="true" class="absolute left-2.5 top-3.5 sm:top-2.5 text-slate-400" />
           </div>
@@ -1042,7 +1042,7 @@
         </div>
       {:else if groupedCalendarEvents.length === 0}
         <div class="py-16 text-center text-xs flex flex-col items-center justify-center space-y-3">
-          <div class="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-400">
+          <div class="w-12 h-12 rounded bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-400">
             <CalendarBlank size={24} aria-hidden="true" />
           </div>
           <div>
@@ -1058,7 +1058,7 @@
           <button
             type="button"
             on:click={() => { calendarTimeRange = 'all'; selectedImpactFilter = null; selectedCurrencyFilter = 'ALL'; calendarSearchQuery = ''; }}
-            class="px-4 min-h-[44px] sm:min-h-[36px] rounded-xl bg-slate-900 border border-slate-700 text-amber-300 hover:text-white text-xs font-semibold cursor-pointer"
+            class="px-4 min-h-[44px] sm:min-h-[36px] rounded bg-slate-900 border border-slate-700 text-amber-300 hover:text-white text-xs font-semibold cursor-pointer"
           >
             {$language === 'en' ? 'Reset Filters' : 'Reset Filter'}
           </button>
@@ -1066,7 +1066,7 @@
       {:else}
         <div class="space-y-5 sm:space-y-6">
           {#each groupedCalendarEvents as group}
-            <div class="border border-slate-800/80 rounded-2xl overflow-hidden bg-slate-950/40">
+            <div class="border border-slate-800/80 rounded overflow-hidden bg-slate-950/40">
               <div class="px-4 py-2.5 bg-slate-900/80 border-b border-slate-800/80 flex items-center justify-between gap-2 flex-wrap">
                 <div class="flex items-center gap-2 flex-wrap">
                   <CalendarBlank size={14} aria-hidden="true" class="text-amber-400" />
@@ -1241,12 +1241,12 @@
     {/if}
 
     {#if arbitrageError}
-      <div class="mb-6 p-4 rounded-2xl bg-rose-950/30 border border-rose-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+      <div class="mb-6 p-4 rounded bg-rose-950/30 border border-rose-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
         <div class="text-rose-200">{arbitrageError}</div>
         <button
           type="button"
           on:click={evaluateArbitrage}
-          class="px-3.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 font-semibold transition-all cursor-pointer shrink-0"
+          class="px-3.5 py-1.5 rounded bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 font-semibold transition-all cursor-pointer shrink-0"
         >
           {$language === 'en' ? 'Retry Evaluation' : 'Coba Lagi'}
         </button>
@@ -1255,7 +1255,7 @@
 
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4 mb-8">
       {#each specialistDesks as desk}
-        <div class="bg-slate-900/60 rounded-2xl p-5 flex flex-col justify-between transition-all shadow-md">
+        <div class="bg-slate-900/60 rounded p-5 flex flex-col justify-between transition-all shadow-md">
           <div>
             <div class="flex items-center justify-between gap-2 mb-2">
               <span class="font-outfit font-bold text-sm text-white">{desk.name}</span>
@@ -1272,7 +1272,7 @@
             </div>
             <div class="text-[11px] text-purple-400 font-medium mb-3">{desk.title}</div>
             {#if !desk.thesis || desk.bias === 'PROCESSING'}
-              <div class="py-5 px-3 flex flex-col items-center justify-center text-center space-y-1.5 rounded-xl bg-slate-950/40 border border-white/5 my-2">
+              <div class="py-5 px-3 flex flex-col items-center justify-center text-center space-y-1.5 rounded bg-slate-950/40 border border-white/5 my-2">
                 <div class="flex items-center gap-1.5 {arbitrageError ? 'text-rose-300' : 'text-amber-400'} text-xs font-mono font-medium">
                   <span class="w-2 h-2 rounded-full {arbitrageError ? 'bg-rose-400' : 'bg-amber-400 animate-pulse'}"></span>
                   <span>

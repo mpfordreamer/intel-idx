@@ -50,7 +50,7 @@
         {$t("articles.2.desc")}
       </p>
 
-      <div class="relative aspect-[16/10] w-full rounded-2xl overflow-hidden border border-white/10 shadow-2xl bg-[#111111]">
+      <div class="relative aspect-[16/10] w-full rounded overflow-hidden border border-white/10 shadow-2xl bg-[#111111]">
         <img
           src="/assets/article-2.webp"
           alt="Stock Fundamental"
@@ -63,7 +63,7 @@
     <!-- Article Content (Anti-Slop Human Writing) -->
     <article class="space-y-8 text-slate-300 text-base sm:text-lg leading-relaxed">
       <!-- Quote Callout (Clean Symmetric Container, Anti-AI Slop) -->
-      <div class="bg-[#0A0E17] border border-white/5 p-6 rounded-2xl">
+      <div class="bg-[#0A0E17] border border-white/5 p-6 rounded">
         <p class="text-lg sm:text-xl font-medium text-white italic">
           "Revenue is vanity, profit is sanity, but cash is king."
         </p>
@@ -150,7 +150,7 @@
       </section>
 
       <!-- Key Takeaways Box -->
-      <div class="p-6 sm:p-8 rounded-2xl bg-blue-950/20 border border-blue-500/30">
+      <div class="p-6 sm:p-8 rounded bg-blue-950/20 border border-blue-500/30">
         <h3 class="font-outfit font-bold text-blue-400 text-lg sm:text-xl flex items-center gap-2 mb-4">
           <CheckCircle size={22} weight="fill" />
           {$language === 'en' ? 'Fundamental Screening Checklist:' : 'Indikator Seleksi Fundamental:'}
@@ -184,7 +184,7 @@
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
         <a
           href="/articles/warren-buffett-mindset"
-          class="group bg-[#0A0A0A] border border-white/10 rounded-2xl overflow-hidden hover:border-emerald-500/50 transition-all duration-300 hover:-translate-y-2 hover:shadow-[0_12px_40px_rgba(16,185,129,0.2)] flex flex-col h-full cursor-pointer"
+          class="group bg-[#0A0A0A] border border-white/10 rounded overflow-hidden hover:border-emerald-500/50 transition-all duration-300 hover:-translate-y-2 hover:shadow-[0_12px_40px_rgba(16,185,129,0.2)] flex flex-col h-full cursor-pointer"
         >
           <div class="relative aspect-[16/10] overflow-hidden bg-[#111111]">
             <img
@@ -223,7 +223,7 @@
 
         <a
           href="/articles/idx-intel-ai"
-          class="group bg-[#0A0A0A] border border-white/10 rounded-2xl overflow-hidden hover:border-emerald-500/50 transition-all duration-300 hover:-translate-y-2 hover:shadow-[0_12px_40px_rgba(16,185,129,0.2)] flex flex-col h-full cursor-pointer"
+          class="group bg-[#0A0A0A] border border-white/10 rounded overflow-hidden hover:border-emerald-500/50 transition-all duration-300 hover:-translate-y-2 hover:shadow-[0_12px_40px_rgba(16,185,129,0.2)] flex flex-col h-full cursor-pointer"
         >
           <div class="relative aspect-[16/10] overflow-hidden bg-[#111111]">
             <img
@@ -262,7 +262,7 @@
       </div>
     </div>
 
-    <div class="mt-12 glass-card p-8 text-center border-blue-500/30">
+    <div class="mt-12 glass-card !rounded p-8 text-center border-blue-500/30">
       <h3 class="font-outfit font-bold text-xl sm:text-2xl text-white mb-2">
         {$t("articles.cta.grid_title")}
       </h3>

@@ -107,7 +107,7 @@
 {#if (showRSI || showMAReversal) && totalBars >= 3}
   <div class="mt-3 space-y-2.5 border-t border-white/5 pt-3 select-none font-inter">
     {#if showRSI}
-      <div class="bg-[#060911]/85 border border-white/5 rounded-xl px-3 py-2.5">
+      <div class="bg-[#060911]/85 border border-white/5 rounded px-3 py-2.5">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
           <div class="lg:col-span-8 min-w-0">
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] mb-1.5">
@@ -225,7 +225,7 @@
     {/if}
 
     {#if showMAReversal && maReversal}
-      <div class="bg-[#060911]/85 border border-white/5 rounded-xl px-3 py-2.5">
+      <div class="bg-[#060911]/85 border border-white/5 rounded px-3 py-2.5">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
           <div class="lg:col-span-8 min-w-0">
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] mb-1.5">

@@ -101,12 +101,12 @@
   <!-- Floating In-Page Chat Popup Modal Dialog -->
   {#if isChatOpen}
     <div
-      class="fixed bottom-[88px] sm:bottom-[94px] right-4 sm:right-6 z-[100] w-[92vw] sm:w-[420px] h-[530px] max-h-[80vh] flex flex-col rounded-2xl bg-[#0B1120]/95 border border-slate-700/80 shadow-[0_20px_60px_rgba(0,0,0,0.8)] backdrop-blur-2xl overflow-hidden pointer-events-auto transition-all duration-200"
+      class="fixed bottom-[88px] sm:bottom-[94px] right-4 sm:right-6 z-[100] w-[92vw] sm:w-[420px] h-[530px] max-h-[80vh] flex flex-col rounded bg-[#0B1120]/95 border border-slate-700/80 shadow-[0_20px_60px_rgba(0,0,0,0.8)] backdrop-blur-2xl overflow-hidden pointer-events-auto transition-all duration-200"
     >
       <!-- Chat Dialog Header -->
       <div class="px-4 py-3 bg-[#0F172A] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
         <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-lg {isLanding ? 'bg-emerald-600' : 'bg-[#E1242E]'} flex items-center justify-center text-white transition-colors">
+          <div class="w-8 h-8 rounded {isLanding ? 'bg-emerald-600' : 'bg-[#E1242E]'} flex items-center justify-center text-white transition-colors">
             <Robot size={18} weight="fill" />
           </div>
           <div>
@@ -130,7 +130,7 @@
           <button
             type="button"
             on:click={() => (isChatOpen = false)}
-            class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            class="p-1.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
             aria-label={$language === 'en' ? "Close Chat" : "Tutup Chat"}
           >
             <X size={18} />
@@ -146,7 +146,7 @@
         {#each activeMessages as msg (msg.id)}
           {#if msg.sender === 'user'}
             <div class="flex justify-end">
-              <div class="max-w-[85%] bg-[#E1242E] text-white px-3.5 py-2 rounded-2xl rounded-tr-sm shadow-md">
+              <div class="max-w-[85%] bg-[#E1242E] text-white px-3.5 py-2 rounded rounded-tr-sm shadow-md">
                 <p class="whitespace-pre-wrap">{msg.text}</p>
                 <div class="text-[9px] text-white/70 text-right mt-1 font-mono">
                   {msg.timestamp}
@@ -155,17 +155,17 @@
             </div>
           {:else}
             <div class="flex items-start gap-2 ai-bubble-animate">
-              <div class="w-6 h-6 rounded-md bg-slate-800 border border-slate-700/80 {isLanding ? 'text-emerald-400' : 'text-[#E1242E]'} flex items-center justify-center shrink-0 mt-0.5">
+              <div class="w-6 h-6 rounded bg-slate-800 border border-slate-700/80 {isLanding ? 'text-emerald-400' : 'text-[#E1242E]'} flex items-center justify-center shrink-0 mt-0.5">
                 <Robot size={12} weight="fill" aria-hidden="true" />
               </div>
-              <div class="max-w-[85%] bg-slate-900/90 border border-slate-700/70 text-slate-200 px-3.5 py-2.5 rounded-2xl rounded-tl-sm hover:border-slate-600/80 transition-colors">
+              <div class="max-w-[85%] bg-slate-900/90 border border-slate-700/70 text-slate-200 px-3.5 py-2.5 rounded rounded-tl-sm hover:border-slate-600/80 transition-colors">
                 {#if msg.personaName}
                   <div class="text-[10px] font-bold {isLanding ? 'text-emerald-400' : 'text-amber-400'} mb-1 flex items-center gap-1">
                     <span>{msg.personaName && !msg.personaName.toLowerCase().includes('hermes') && msg.personaName !== 'AUTO_HERMES' ? msg.personaName : ($language === 'en' ? 'AI Analyst' : 'Analis AI')}</span>
                   </div>
                 {/if}
                 {#if msg.thinking}
-                  <div class="mb-2 rounded-xl bg-slate-950/80 border border-slate-800 p-2 text-[11px]">
+                  <div class="mb-2 rounded bg-slate-950/80 border border-slate-800 p-2 text-[11px]">
                     <button
                       type="button"
                       on:click={() => toggleThinking(msg.id)}
@@ -195,10 +195,10 @@
 
         {#if activeLoading}
           <div class="flex items-start gap-2 ai-bubble-animate" role="status" aria-live="polite">
-            <div class="w-6 h-6 rounded-md bg-slate-800 border {isLanding ? 'border-emerald-500/50 text-emerald-400' : 'border-[#E1242E]/50 text-[#E1242E]'} flex items-center justify-center shrink-0 animate-pulse">
+            <div class="w-6 h-6 rounded bg-slate-800 border {isLanding ? 'border-emerald-500/50 text-emerald-400' : 'border-[#E1242E]/50 text-[#E1242E]'} flex items-center justify-center shrink-0 animate-pulse">
               <Robot size={12} weight="fill" aria-hidden="true" />
             </div>
-            <div class="bg-slate-900/90 border border-slate-700/70 text-slate-300 px-3.5 py-2.5 rounded-2xl rounded-tl-sm flex items-center gap-2.5">
+            <div class="bg-slate-900/90 border border-slate-700/70 text-slate-300 px-3.5 py-2.5 rounded rounded-tl-sm flex items-center gap-2.5">
               <div class="flex items-center gap-1" aria-hidden="true">
                 <span class="tanya-typing-dot" style="animation-delay: 0ms"></span>
                 <span class="tanya-typing-dot" style="animation-delay: 160ms"></span>
@@ -221,21 +221,21 @@
             <button
               type="button"
               on:click={() => setActiveInput($language === 'en' ? 'What is Market Intel Terminal and its features?' : 'Apa itu Market Intel Terminal dan fiturnya?')}
-              class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-emerald-500/20 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
+              class="px-2.5 py-1 rounded bg-slate-800/80 hover:bg-slate-700 border border-emerald-500/20 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
             >
               {$language === 'en' ? 'Platform Features' : 'Fitur Platform'}
             </button>
             <button
               type="button"
               on:click={() => setActiveInput($language === 'en' ? 'How do I join the WhatsApp alerts?' : 'Bagaimana cara gabung grup WhatsApp?')}
-              class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-emerald-500/20 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
+              class="px-2.5 py-1 rounded bg-slate-800/80 hover:bg-slate-700 border border-emerald-500/20 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
             >
               {$language === 'en' ? 'Join WhatsApp' : 'Gabung WhatsApp'}
             </button>
             <button
               type="button"
               on:click={() => setActiveInput($language === 'en' ? 'Is access completely free?' : 'Apakah aksesnya gratis Rp 0?')}
-              class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-emerald-500/20 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
+              class="px-2.5 py-1 rounded bg-slate-800/80 hover:bg-slate-700 border border-emerald-500/20 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
             >
               {$language === 'en' ? 'Free Access?' : 'Gratis Rp 0?'}
             </button>
@@ -243,21 +243,21 @@
             <button
               type="button"
               on:click={() => setActiveInput($language === 'en' ? 'How is BBCA economic moat and valuation?' : 'Bagaimana moat dan valuasi saham BBCA?')}
-              class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
+              class="px-2.5 py-1 rounded bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
             >
               BBCA Moat
             </button>
             <button
               type="button"
               on:click={() => setActiveInput($language === 'en' ? 'What is the macro outlook for Spot Gold XAU/USD?' : 'Bagaimana prospek makro emas spot XAU/USD?')}
-              class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
+              class="px-2.5 py-1 rounded bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
             >
               Gold XAU
             </button>
             <button
               type="button"
               on:click={() => setActiveInput($language === 'en' ? 'Analyze NVDA forward PE and PEG ratio' : 'Analisis rasio forward PE dan PEG NVDA')}
-              class="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
+              class="px-2.5 py-1 rounded bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
             >
               NVDA PEG
             </button>
@@ -276,13 +276,13 @@
           on:input={handleInputChange}
           placeholder={isLanding ? $t("floating.landing.placeholder") : $t("chat.input.placeholder")}
           aria-label={isLanding ? $t("floating.landing.placeholder") : $t("chat.input.placeholder")}
-          class="flex-1 bg-slate-900 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E1242E] transition-colors"
+          class="flex-1 bg-slate-900 border border-slate-700/80 rounded px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E1242E] transition-colors"
           disabled={activeLoading}
         />
         <button
           type="submit"
           disabled={activeLoading || !activeInputValue.trim()}
-          class="p-2 rounded-xl {isLanding ? 'bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/30' : 'bg-[#E1242E] hover:bg-[#B91C1C] shadow-[#E1242E]/30'} disabled:opacity-50 disabled:cursor-not-allowed text-white transition-all cursor-pointer shadow-md"
+          class="p-2 rounded {isLanding ? 'bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/30' : 'bg-[#E1242E] hover:bg-[#B91C1C] shadow-[#E1242E]/30'} disabled:opacity-50 disabled:cursor-not-allowed text-white transition-all cursor-pointer shadow-md"
           aria-label={$language === 'en' ? "Send Message" : "Kirim Pesan"}
         >
           {#if activeLoading}
@@ -300,7 +300,7 @@
     <!-- Tooltip on hover (hidden when chat open) -->
     {#if !isChatOpen}
       <div
-        class="absolute bottom-full right-0 mb-3 px-3.5 py-1.5 rounded-lg bg-slate-900/95 border border-slate-700/80 shadow-2xl text-xs text-slate-200 whitespace-nowrap opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 pointer-events-none"
+        class="absolute bottom-full right-0 mb-3 px-3.5 py-1.5 rounded bg-slate-900/95 border border-slate-700/80 shadow-2xl text-xs text-slate-200 whitespace-nowrap opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 pointer-events-none"
       >
         <div class="flex items-center gap-1.5 font-medium">
           <span>{isLanding ? $t("floating.landing.tooltip") : $t("floating.tooltip")}</span>

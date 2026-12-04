@@ -70,7 +70,7 @@
   });
 </script>
 
-<div class="w-full mb-6 relative overflow-hidden rounded-xl sm:rounded-2xl bg-[#0A0E17] shadow-lg shadow-black/20">
+<div class="w-full mb-6 relative overflow-hidden rounded sm:rounded bg-[#0A0E17] shadow-lg shadow-black/20">
   <!-- Gradient Fade Mask on Left and Right for Smooth Carousel Feel -->
   <div class="pointer-events-none absolute inset-y-0 left-0 w-6 sm:w-16 bg-gradient-to-r from-[#0A0E17] to-transparent z-10"></div>
   <div class="pointer-events-none absolute inset-y-0 right-0 w-6 sm:w-16 bg-gradient-to-l from-[#0A0E17] to-transparent z-10"></div>
@@ -105,7 +105,7 @@
       <div class="animate-marquee-left flex items-center gap-4 sm:gap-6">
         <!-- Repeated items for smooth seamless infinite loop -->
         {#each [...sessions, ...sessions] as item, idx}
-          <div class="inline-flex items-center gap-2 text-[11px] sm:text-xs whitespace-nowrap px-2.5 py-1 rounded-xl bg-slate-900/80 hover:bg-slate-800 transition-colors">
+          <div class="inline-flex items-center gap-2 text-[11px] sm:text-xs whitespace-nowrap px-2.5 py-1 rounded bg-slate-900/80 hover:bg-slate-800 transition-colors">
             <span class="text-sm">{item.flag}</span>
             <span class="font-bold text-slate-200">{item.city}</span>
             <span class="text-[10px] text-slate-500 font-mono">[{item.code}]</span>
@@ -131,7 +131,7 @@
       <div class="animate-marquee-right flex items-center gap-3.5 sm:gap-5">
         <!-- Repeated items for smooth seamless infinite loop -->
         {#each [...currencies, ...currencies] as curr, idx}
-          <div class="inline-flex items-center gap-2 sm:gap-2.5 text-[11px] sm:text-xs whitespace-nowrap px-2.5 sm:px-3 py-1 rounded-xl bg-slate-900/80 hover:bg-slate-800 transition-all font-mono">
+          <div class="inline-flex items-center gap-2 sm:gap-2.5 text-[11px] sm:text-xs whitespace-nowrap px-2.5 sm:px-3 py-1 rounded bg-slate-900/80 hover:bg-slate-800 transition-all font-mono">
             <span class="text-sm font-sans">{curr.flag}</span>
             <span class="font-bold text-slate-300">{curr.code}</span>
             <span class="text-white font-extrabold tracking-tight">

@@ -880,8 +880,8 @@
   <div class={$$slots['right-panel'] ? "grid grid-cols-1 xl:grid-cols-12 gap-5 items-start" : ""}>
     <div
       class={$$slots['right-panel']
-        ? "xl:col-span-8 min-w-0 bg-[#0A0E17] border border-white/10 rounded-md p-4 md:p-5 relative overflow-hidden shadow-2xl"
-        : "bg-[#0A0E17] border border-white/10 rounded-md p-4 md:p-5 relative overflow-hidden shadow-2xl"}
+        ? "xl:col-span-8 min-w-0 bg-[#0A0E17] border border-white/10 rounded p-4 md:p-5 relative overflow-hidden shadow-2xl"
+        : "bg-[#0A0E17] border border-white/10 rounded p-4 md:p-5 relative overflow-hidden shadow-2xl"}
     >
     
     <!-- Unified Top Bar: Asset Icon, Live Price & Dynamic Return (Left) + Timeframe Selector & Refresh (Right) -->
@@ -890,7 +890,7 @@
         <span class="text-2xl sm:text-3xl select-none">
           {activeAsset.ticker === 'IHSG' ? '🇮🇩' : activeAsset.ticker === 'SPX' ? '🇺🇸' : activeAsset.ticker === 'BTC' ? '₿' : activeAsset.ticker === 'US10Y' ? '🏦' : (activeAsset.ticker === 'USD/IDR' || activeAsset.ticker === 'USDIDR' ? '💵' : '🪙')}
         </span>
-        <span class={`text-xs font-mono font-bold px-2.5 py-1 rounded-lg border shrink-0 ${assetClassHighlight.cls}`}>
+        <span class={`text-xs font-mono font-bold px-2.5 py-1 rounded border shrink-0 ${assetClassHighlight.cls}`}>
           {assetClassHighlight.label}
         </span>
         <div class="flex items-baseline gap-2.5">
@@ -898,7 +898,7 @@
             {formatYPrice(activePrice, activeAsset.currency)}
           </span>
           <span
-            class={`text-sm font-semibold flex items-center gap-1 px-2.5 py-0.5 rounded-lg ${
+            class={`text-sm font-semibold flex items-center gap-1 px-2.5 py-0.5 rounded ${
               isPositive
                 ? "text-emerald-400 bg-emerald-500/10 border border-emerald-500/20"
                 : "text-rose-400 bg-rose-500/10 border border-rose-500/20"
@@ -918,13 +918,13 @@
       <!-- Timeframe Selector + Chart Type Switcher + Force Refresh Action -->
       <div class="flex flex-wrap items-center justify-end gap-2 ml-auto">
         <!-- Dual-Mode Switcher: Ikon Murni -->
-        <div class="flex items-center bg-slate-950/80 p-1 rounded-xl border border-white/5">
+        <div class="flex items-center bg-slate-950/80 p-1 rounded border border-white/5">
           <button
             type="button"
             title={$language === 'en' ? 'Candlestick chart' : 'Grafik candlestick'}
             aria-label={$language === 'en' ? 'Candlestick chart' : 'Grafik candlestick'}
             on:click={() => (chartType = 'candlestick')}
-            class={`p-2 rounded-lg transition-all cursor-pointer flex items-center justify-center ${
+            class={`p-2 rounded transition-all cursor-pointer flex items-center justify-center ${
               chartType === 'candlestick'
                 ? "bg-[#E1242E] text-white shadow-sm"
                 : "text-slate-400 hover:text-white hover:bg-slate-800/60"
@@ -937,7 +937,7 @@
             title={$language === 'en' ? 'Line area chart' : 'Grafik garis area'}
             aria-label={$language === 'en' ? 'Line area chart' : 'Grafik garis area'}
             on:click={() => (chartType = 'line')}
-            class={`p-2 rounded-lg transition-all cursor-pointer flex items-center justify-center ${
+            class={`p-2 rounded transition-all cursor-pointer flex items-center justify-center ${
               chartType === 'line'
                 ? "bg-[#E1242E] text-white shadow-sm"
                 : "text-slate-400 hover:text-white hover:bg-slate-800/60"
@@ -948,7 +948,7 @@
         </div>
 
         <!-- Dropdown Durasi 1 Batang Candle (1L) -->
-        <label class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-white/5 text-[11px] font-mono text-slate-300 select-none cursor-pointer">
+        <label class="flex items-center gap-1 px-2.5 py-1.5 rounded bg-slate-950/80 border border-white/5 text-[11px] font-mono text-slate-300 select-none cursor-pointer">
           <span class="text-slate-500 font-semibold">1L:</span>
           <select
             bind:value={selectedInterval}
@@ -961,12 +961,12 @@
           </select>
         </label>
 
-        <div class="flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-white/5 overflow-x-auto max-w-full">
+        <div class="flex items-center gap-1 bg-slate-950/80 p-1 rounded border border-white/5 overflow-x-auto max-w-full">
           {#each timeframes as tf}
             <button
               type="button"
               on:click={() => selectTimeframe(tf)}
-              class={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+              class={`px-3 py-1.5 text-xs font-bold rounded transition-all cursor-pointer ${
                 timeframe === tf
                   ? "bg-[#E1242E] text-white shadow-sm"
                   : "text-slate-400 hover:text-white hover:bg-slate-800/60"
@@ -982,7 +982,7 @@
           title={$language === 'en' ? 'Refresh chart data' : 'Segarkan data grafik'}
           aria-label={$language === 'en' ? 'Refresh chart data' : 'Segarkan data grafik'}
           on:click={forceRefreshChart}
-          class="p-2 bg-slate-950/80 hover:bg-slate-800 text-slate-400 hover:text-white rounded-xl border border-white/5 transition-all cursor-pointer flex items-center justify-center"
+          class="p-2 bg-slate-950/80 hover:bg-slate-800 text-slate-400 hover:text-white rounded border border-white/5 transition-all cursor-pointer flex items-center justify-center"
         >
           <ArrowClockwise size={15} weight="bold" class={isRefreshing ? "animate-spin text-red-400" : ""} />
         </button>
@@ -1345,7 +1345,7 @@
         {@const c = currentHoverCandle}
         {@const barChange = c.raw.open > 0 ? ((c.raw.close - c.raw.open) / c.raw.open) * 100 : 0}
         <div
-          class="absolute pointer-events-none bg-slate-950/95 border border-slate-700/90 rounded-xl px-3.5 py-2.5 shadow-2xl text-xs font-mono text-white transition-all backdrop-blur-md z-20 min-w-[210px]"
+          class="absolute pointer-events-none bg-slate-950/95 border border-slate-700/90 rounded px-3.5 py-2.5 shadow-2xl text-xs font-mono text-white transition-all backdrop-blur-md z-20 min-w-[210px]"
           style={`left: ${Math.min(Math.max(14, (c.cx / svgWidth) * 100), 80)}%; top: 10%; transform: translate(-50%, 0);`}
         >
           <!-- Time Header -->
@@ -1399,7 +1399,7 @@
       {:else if chartType === 'line' && currentHoverPoint}
         {@const deltaBase = points[0] > 0 ? ((currentHoverPoint.val - points[0]) / points[0]) * 100 : 0}
         <div
-          class="absolute pointer-events-none bg-slate-950/95 border border-slate-700/90 rounded-xl px-3.5 py-2.5 shadow-2xl text-xs font-mono text-white transition-all backdrop-blur-md z-20"
+          class="absolute pointer-events-none bg-slate-950/95 border border-slate-700/90 rounded px-3.5 py-2.5 shadow-2xl text-xs font-mono text-white transition-all backdrop-blur-md z-20"
           style={`left: ${Math.min(Math.max(12, (currentHoverPoint.x / svgWidth) * 100), 82)}%; top: 12%; transform: translate(-50%, 0);`}
         >
           <!-- X Coordinate: Waktu / Tanggal -->
@@ -1446,7 +1446,7 @@
         <button
           type="button"
           on:click={() => (showSMC = !showSMC)}
-          class={`px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+          class={`px-2.5 py-1 rounded border transition-all cursor-pointer ${
             showSMC
               ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 font-semibold'
               : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
@@ -1457,7 +1457,7 @@
         <button
           type="button"
           on:click={() => (showSMA = !showSMA)}
-          class={`px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+          class={`px-2.5 py-1 rounded border transition-all cursor-pointer ${
             showSMA
               ? 'bg-orange-500/10 text-orange-300 border-orange-500/30 font-semibold'
               : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
@@ -1468,7 +1468,7 @@
         <button
           type="button"
           on:click={() => (showBB = !showBB)}
-          class={`px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+          class={`px-2.5 py-1 rounded border transition-all cursor-pointer ${
             showBB
               ? 'bg-blue-500/10 text-blue-300 border-blue-500/30 font-semibold'
               : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
@@ -1479,7 +1479,7 @@
         <button
           type="button"
           on:click={() => (showRSI = !showRSI)}
-          class={`px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+          class={`px-2.5 py-1 rounded border transition-all cursor-pointer ${
             showRSI
               ? 'bg-sky-500/10 text-sky-300 border-sky-500/30 font-semibold'
               : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
@@ -1490,7 +1490,7 @@
         <button
           type="button"
           on:click={() => (showMAReversal = !showMAReversal)}
-          class={`px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+          class={`px-2.5 py-1 rounded border transition-all cursor-pointer ${
             showMAReversal
               ? 'bg-amber-500/10 text-amber-300 border-amber-500/30 font-semibold'
               : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
@@ -1515,7 +1515,7 @@
         {/if}
 
         {#if showMAReversal}
-          <div class="flex items-center gap-1 bg-slate-950/80 px-2 py-1 rounded-lg border border-white/5">
+          <div class="flex items-center gap-1 bg-slate-950/80 px-2 py-1 rounded border border-white/5">
             <span class="text-slate-500 text-[10px]">MA (21):</span>
             {#each maTypes as mt}
               <button
@@ -1583,7 +1583,7 @@
   </div>
 
   {#if $$slots['right-panel'] && (showRSI || showMAReversal) && candles.length >= 3}
-    <div class="mt-4 bg-[#0A0E17] border border-white/10 rounded-md px-4 pb-4 pt-1 shadow-xl">
+    <div class="mt-4 bg-[#0A0E17] border border-white/10 rounded px-4 pb-4 pt-1 shadow-xl">
       <ChartIndicatorSubPanes
         {showRSI}
         {showMAReversal}
@@ -1597,6 +1597,12 @@
         {paddingRight}
         {chartWidth}
       />
+    </div>
+  {/if}
+
+  {#if $$slots['below-chart']}
+    <div class="mt-8">
+      <slot name="below-chart" />
     </div>
   {/if}
 

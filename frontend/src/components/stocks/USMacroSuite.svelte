@@ -138,10 +138,10 @@
 </script>
 
 <div class="w-full space-y-6 mb-8 font-inter">
-  <section class="relative overflow-hidden bg-[#0A0E17] border border-white/5 rounded-2xl p-5 sm:p-6 shadow-xl">
+  <section class="relative overflow-hidden bg-[#0A0E17] border border-white/5 rounded p-5 sm:p-6 shadow-xl">
     <div class="relative z-10 flex items-center justify-between gap-3 flex-wrap border-b border-white/5 pb-4 mb-4">
       <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shrink-0">
+        <div class="w-9 h-9 rounded bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shrink-0">
           <Gauge size={18} />
         </div>
         <div>
@@ -154,7 +154,7 @@
       <div class="flex items-center gap-2">
         {#if macroData}
           <span
-            class={`px-3 py-1 rounded-md text-xs font-mono font-bold tracking-wider border flex items-center gap-1.5 ${
+            class={`px-3 py-1 rounded text-xs font-mono font-bold tracking-wider border flex items-center gap-1.5 ${
               macroData.stance_badge === "BULLISH"
                 ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
                 : macroData.stance_badge === "SIDEWAYS"
@@ -176,7 +176,7 @@
         <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
           {#each macroData.evaluated_indicators as ind}
             <div
-              class="bg-[#060911] border border-white/5 rounded-lg p-2.5 flex flex-col justify-between shadow-sm"
+              class="bg-[#060911] border border-white/5 rounded p-2.5 flex flex-col justify-between shadow-sm"
               title={$language === "en" ? ind.assessment_en || ind.assessment : ind.assessment}
             >
               <div class="text-[10px] text-slate-400 line-clamp-1 font-medium">
@@ -212,12 +212,12 @@
         {$language === "en" ? "Loading live Wall Street macro synthesis..." : "Memuat sintesis makroekonomi Wall Street..."}
       </div>
     {:else}
-      <div class="py-8 px-4 rounded-xl bg-[#060911] border border-rose-500/20 text-center space-y-3">
+      <div class="py-8 px-4 rounded bg-[#060911] border border-rose-500/20 text-center space-y-3">
         <p class="text-xs text-rose-300 font-medium">{errorMsg || ($language === "en" ? "No Wall Street macro snapshot available yet." : "Data makro Wall Street belum tersedia.")}</p>
         <button
           type="button"
           on:click={() => loadData(true)}
-          class="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white border border-white/10"
+          class="px-4 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white border border-white/10"
         >
           {$language === "en" ? "Retry Fetch" : "Muat Ulang Data"}
         </button>
@@ -226,7 +226,7 @@
   </section>
 
   {#if macroData}
-  <section class="bg-[#0A0E17] border border-white/5 rounded-2xl p-5 sm:p-6 shadow-xl">
+  <section class="bg-[#0A0E17] border border-white/5 rounded p-5 sm:p-6 shadow-xl">
     <div class="flex items-start justify-between gap-4 flex-wrap border-b border-white/5 pb-4 mb-5">
       <div>
         <h3 class="section-title-dashboard flex items-center gap-2">
@@ -235,7 +235,7 @@
         </h3>
       </div>
       <div class="flex items-center gap-2">
-        <span class="px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-slate-800/80 text-slate-300 border border-white/5">
+        <span class="px-2.5 py-1 rounded text-xs font-mono font-semibold bg-slate-800/80 text-slate-300 border border-white/5">
           {$t("stocks.us_sector_radar_badge")}
         </span>
       </div>
@@ -246,7 +246,7 @@
         {@const sName = $language === "en"
           ? sector.theme_name_en || sector.theme_name || sector.sector_name
           : sector.theme_name || sector.sector_name}
-        <div class="bg-[#060911] border border-white/5 rounded-xl p-4 flex flex-col justify-between hover:border-white/10 transition-all shadow-sm group">
+        <div class="bg-[#060911] border border-white/5 rounded p-4 flex flex-col justify-between hover:border-white/10 transition-all shadow-sm group">
           <div>
             <div class="flex items-center justify-between gap-2 mb-2">
               <span class="text-xs sm:text-sm font-bold text-white font-outfit truncate" title={sName}>
@@ -290,7 +290,7 @@
                 <button
                   type="button"
                   on:click={() => handleStockClick(stock.ticker, stock.company_name)}
-                  class="px-2.5 py-1 rounded-md text-xs font-mono font-bold bg-slate-800/90 hover:bg-blue-600 text-slate-200 hover:text-white border border-white/10 hover:border-blue-500 transition-all cursor-pointer shadow-sm active:scale-95 min-h-[38px] sm:min-h-[32px] flex items-center gap-1"
+                  class="px-2.5 py-1 rounded text-xs font-mono font-bold bg-slate-800/90 hover:bg-blue-600 text-slate-200 hover:text-white border border-white/10 hover:border-blue-500 transition-all cursor-pointer shadow-sm active:scale-95 min-h-[38px] sm:min-h-[32px] flex items-center gap-1"
                   title={`${stock.ticker} - ${stock.company_name}: ${
                     $language === "en" ? stock.relevance_reason_en || stock.relevance_reason : stock.relevance_reason
                   }`}

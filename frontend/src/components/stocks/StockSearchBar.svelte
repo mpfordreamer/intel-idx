@@ -96,7 +96,7 @@
         if (suggestions.length > 0) isOpen = true;
       }}
       placeholder={$t("stocks.searchPlaceholder")}
-      class="w-full pl-10 pr-20 py-2.5 rounded-xl bg-[#0A0E17] border border-white/10 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-[#E1242E] focus:ring-1 focus:ring-[#E1242E] transition-all shadow-sm"
+      class="w-full pl-10 pr-20 py-2.5 rounded bg-[#0A0E17] border border-white/10 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-[#E1242E] focus:ring-1 focus:ring-[#E1242E] transition-all shadow-sm"
     />
 
     {#if value}
@@ -121,7 +121,7 @@
 
   <!-- Autocomplete Dropdown -->
   {#if isOpen && suggestions.length > 0}
-    <div class="absolute left-0 right-0 mt-1.5 bg-[#0A0E17] border border-white/10 rounded-xl shadow-2xl backdrop-blur-xl z-30 overflow-hidden">
+    <div class="absolute left-0 right-0 mt-1.5 bg-[#0A0E17] border border-white/10 rounded shadow-2xl backdrop-blur-xl z-30 overflow-hidden">
       <div class="px-3 py-1.5 border-b border-white/5 text-[10px] uppercase tracking-wider text-slate-500 flex items-center justify-between">
         <span>{$language === 'en' ? 'Stock Search Suggestions' : 'Saran Pencarian Saham'}</span>
         <span class="flex items-center gap-1 text-[#E1242E]">

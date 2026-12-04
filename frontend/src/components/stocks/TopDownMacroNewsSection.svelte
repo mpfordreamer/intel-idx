@@ -197,7 +197,7 @@
     </div>
 
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-      <div class="bg-[#0A0E17] rounded-2xl p-4 border border-white/5 flex flex-col justify-between gap-2.5">
+      <div class="bg-[#0A0E17] rounded p-4 border border-white/5 flex flex-col justify-between gap-2.5">
         <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
           <span class="font-bold flex items-center gap-1.5 text-slate-300">
             <Bank size={14} class="text-purple-400" />
@@ -208,7 +208,7 @@
         <div class="text-lg font-bold text-white font-mono tabular-nums">{anchorMetrics.fedRate}</div>
       </div>
 
-      <div class="bg-[#0A0E17] rounded-2xl p-4 border border-white/5 flex flex-col justify-between gap-2.5">
+      <div class="bg-[#0A0E17] rounded p-4 border border-white/5 flex flex-col justify-between gap-2.5">
         <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
           <span class="font-bold flex items-center gap-1.5 text-slate-300">
             <CurrencyDollar size={14} class="text-emerald-400" />
@@ -219,7 +219,7 @@
         <div class="text-lg font-bold text-white font-mono tabular-nums">{anchorMetrics.dxy}</div>
       </div>
 
-      <div class="bg-[#0A0E17] rounded-2xl p-4 border border-white/5 flex flex-col justify-between gap-2.5">
+      <div class="bg-[#0A0E17] rounded p-4 border border-white/5 flex flex-col justify-between gap-2.5">
         <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
           <span class="font-bold flex items-center gap-1.5 text-slate-300">
             <ChartLine size={14} class="text-blue-400" />
@@ -230,7 +230,7 @@
         <div class="text-lg font-bold text-white font-mono tabular-nums">{anchorMetrics.us10y}</div>
       </div>
 
-      <div class="bg-[#0A0E17] rounded-2xl p-4 border border-white/5 flex flex-col justify-between gap-2.5">
+      <div class="bg-[#0A0E17] rounded p-4 border border-white/5 flex flex-col justify-between gap-2.5">
         <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
           <span class="font-bold flex items-center gap-1.5 text-slate-300">
             <Scales size={14} class="text-amber-400" />
@@ -248,7 +248,7 @@
     <button
       type="button"
       on:click={() => (selectedCategory = 'all')}
-      class={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border ${
+      class={`px-3.5 py-1.5 rounded text-xs font-semibold whitespace-nowrap transition-all border ${
         selectedCategory === 'all'
           ? 'bg-cyan-500 text-slate-950 font-bold border-cyan-400 shadow-sm'
           : 'bg-slate-900/70 text-slate-300 hover:text-white border-white/5 hover:border-white/10'
@@ -259,7 +259,7 @@
     <button
       type="button"
       on:click={() => (selectedCategory = 'monetary')}
-      class={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border ${
+      class={`px-3.5 py-1.5 rounded text-xs font-semibold whitespace-nowrap transition-all border ${
         selectedCategory === 'monetary'
           ? 'bg-cyan-500 text-slate-950 font-bold border-cyan-400 shadow-sm'
           : 'bg-slate-900/70 text-slate-300 hover:text-white border-white/5 hover:border-white/10'
@@ -270,7 +270,7 @@
     <button
       type="button"
       on:click={() => (selectedCategory = 'inflation')}
-      class={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border ${
+      class={`px-3.5 py-1.5 rounded text-xs font-semibold whitespace-nowrap transition-all border ${
         selectedCategory === 'inflation'
           ? 'bg-cyan-500 text-slate-950 font-bold border-cyan-400 shadow-sm'
           : 'bg-slate-900/70 text-slate-300 hover:text-white border-white/5 hover:border-white/10'
@@ -281,7 +281,7 @@
     <button
       type="button"
       on:click={() => (selectedCategory = 'geopolitics')}
-      class={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border ${
+      class={`px-3.5 py-1.5 rounded text-xs font-semibold whitespace-nowrap transition-all border ${
         selectedCategory === 'geopolitics'
           ? 'bg-cyan-500 text-slate-950 font-bold border-cyan-400 shadow-sm'
           : 'bg-slate-900/70 text-slate-300 hover:text-white border-white/5 hover:border-white/10'
@@ -293,7 +293,7 @@
 
   <!-- LEVEL 3: Lead Catalyst Feature Card with Transmission Mechanism -->
   {#if leadCatalyst}
-    <div class="bg-[#0A0E17] rounded-2xl p-5 md:p-7 border border-white/5 shadow-xl">
+    <div class="bg-[#0A0E17] rounded p-5 md:p-7 border border-white/5 shadow-xl">
       <div class="flex items-center justify-between gap-2 mb-3 flex-wrap">
         <div class="flex items-center gap-2">
           <span class="px-2.5 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
@@ -331,14 +331,14 @@
       {/if}
 
       {#if summaryPoints.length > 0}
-        <div class="bg-[#070B12] rounded-xl p-4 border border-white/5">
+        <div class="bg-[#070B12] rounded p-4 border border-white/5">
           <div class="text-[11px] font-mono uppercase font-bold text-slate-400 tracking-wider mb-2 flex items-center gap-2">
             <ChartLine size={14} class="text-cyan-400" />
             <span>{$language === 'en' ? 'KEY POINTS' : 'POIN UTAMA'}</span>
           </div>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
             {#each summaryPoints as point, idx}
-              <div class="bg-[#0A0E17] p-3 rounded-lg border border-white/5 flex items-start gap-2.5">
+              <div class="bg-[#0A0E17] p-3 rounded border border-white/5 flex items-start gap-2.5">
                 <span class="w-5 h-5 rounded-full bg-cyan-500/10 text-cyan-400 flex items-center justify-center font-mono text-[10px] font-bold shrink-0 mt-0.5">
                   {idx + 1}
                 </span>
@@ -381,17 +381,17 @@
     </div>
 
     {#if isNewsLoading && visibleGridNews.length === 0}
-      <div class="p-8 text-center bg-[#0A0E17] rounded-2xl border border-white/5 text-slate-400 text-xs font-mono">
+      <div class="p-8 text-center bg-[#0A0E17] rounded border border-white/5 text-slate-400 text-xs font-mono">
         {$language === 'en' ? 'Synchronizing verified macro news stream...' : 'Menyinkronkan arus kawat berita makro terverifikasi...'}
       </div>
     {:else if visibleGridNews.length === 0}
-      <div class="p-8 text-center bg-[#0A0E17] rounded-2xl border border-white/5 text-slate-400 text-xs font-mono">
+      <div class="p-8 text-center bg-[#0A0E17] rounded border border-white/5 text-slate-400 text-xs font-mono">
         {$language === 'en' ? 'No news articles found for this category.' : 'Tidak ada berita pada kategori ini.'}
       </div>
     {:else}
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {#each visibleGridNews as item}
-          <div class="bg-[#0A0E17] hover:bg-[#0E1526] rounded-2xl p-4 md:p-5 border border-white/5 hover:border-white/10 transition-all flex flex-col justify-between shadow-sm group">
+          <div class="bg-[#0A0E17] hover:bg-[#0E1526] rounded p-4 md:p-5 border border-white/5 hover:border-white/10 transition-all flex flex-col justify-between shadow-sm group">
             <div>
               <div class="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-2.5">
                 <span class="px-2 py-0.5 rounded text-[9px] font-bold bg-slate-800 text-slate-300 uppercase tracking-wider">

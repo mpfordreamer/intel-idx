@@ -57,10 +57,10 @@
     <!-- Left Navigation: Icon-Only Back to Landing Page + Brand Logo Stacked -->
     <div class="flex items-center gap-3">
       <a
-        href="/?landing=1"
+        href="/"
         aria-label={$language === "en" ? "Back to Landing Page" : "Kembali ke Halaman Utama"}
         title={$language === "en" ? "Landing Page" : "Halaman Utama"}
-        class="w-9 h-9 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/5 hover:border-white/15 transition-all flex items-center justify-center shrink-0"
+        class="w-9 h-9 rounded bg-slate-900/75 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/5 hover:border-white/15 transition-all flex items-center justify-center shrink-0"
       >
         <ArrowLeft size={16} weight="bold" />
       </a>
@@ -148,7 +148,7 @@
 
   <!-- Mobile Drawer -->
   {#if mobileOpen}
-    <div class="lg:hidden mt-3 pt-3 border-t border-slate-800 flex flex-col gap-2.5 bg-slate-950/95 p-4 rounded-xl">
+    <div class="lg:hidden mt-3 pt-3 border-t border-slate-800 flex flex-col gap-2.5 bg-slate-950/95 p-4 rounded">
       <div class="text-[10px] uppercase font-bold text-slate-500 tracking-wider">
         {$language === 'en' ? 'Market & Instrument Menu' : 'Menu Pasar & Instrumen'}
       </div>
@@ -175,7 +175,7 @@
         <a
           href="/docs"
           on:click={() => (mobileOpen = false)}
-          class="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-200 bg-slate-900/90 hover:bg-slate-800 hover:text-white border border-white/10 transition-all"
+          class="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded text-xs font-semibold text-slate-200 bg-slate-900/90 hover:bg-slate-800 hover:text-white border border-white/10 transition-all"
         >
           <FileText size={15} weight="bold" />
           <span>Docs</span>
