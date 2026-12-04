@@ -1,199 +1,287 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { language } from '../../lib/i18n';
-  import { apiFetchSWR, getSyncCache } from '../../services/apiClient';
-  import CategorizedNewsSummarySection from './CategorizedNewsSummarySection.svelte';
+  import { onMount } from "svelte";
+  import { language } from "../../lib/i18n";
+  import { formatCleanLabel, formatHealthLabel, formatUiError } from "../../lib/utils/format";
+  import {
+    apiFetchSWR,
+    getSyncCache,
+    setSyncCache,
+  } from "../../services/apiClient";
+  import {
+    layoutPrefs,
+    advisorRefreshTick,
+  } from "../../lib/stores/layoutPreferences";
+  import CategorizedNewsSummarySection from "./CategorizedNewsSummarySection.svelte";
+  import CyberneticConvictionGauge from "../common/CyberneticConvictionGauge.svelte";
+  import GoldAnalysisCtaCard from "./GoldAnalysisCtaCard.svelte";
+  import MarketChartHero from "./MarketChartHero.svelte";
+  import type { MarketBarometerItem } from "../../models/stockGrid.types";
   import {
     ArrowsClockwise,
-    SlidersHorizontal,
-    ArrowUp,
-    ArrowDown,
-    Eye,
-    EyeSlash,
+    ArrowUpRight,
     Bank,
+    ChartBar,
+    Compass,
+    Crown,
+    CurrencyDollar,
+    FileText,
+    Sparkle,
     TrendUp,
-    ShieldCheck,
-  } from 'phosphor-svelte';
+    TrendDown,
+    X,
+  } from "phosphor-svelte";
 
+  export let barometerItems: MarketBarometerItem[] = [];
   export let onSelectInstrument: (ticker: string) => void = () => {};
-
-  type HomeBlockId = 'verdict' | 'telemetry' | 'subagents' | 'news';
-  interface HomeLayoutPrefs {
-    order: HomeBlockId[];
-    hidden: Record<HomeBlockId, boolean>;
-    columns: 1 | 2 | 3;
-    compact: boolean;
-  }
-
-  const STORAGE_KEY = 'home_layout_prefs_v1';
-  const DEFAULT_PREFS: HomeLayoutPrefs = {
-    order: ['verdict', 'telemetry', 'subagents', 'news'],
-    hidden: { verdict: false, telemetry: false, subagents: false, news: false },
-    columns: 3,
-    compact: false,
-  };
-
-  let layoutPrefs: HomeLayoutPrefs = { ...DEFAULT_PREFS, hidden: { ...DEFAULT_PREFS.hidden }, order: [...DEFAULT_PREFS.order] };
-  let showCustomizePanel: boolean = false;
 
   let advisorData: any = null;
   let isLoading: boolean = true;
   let isRefreshing: boolean = false;
   let errorMsg: string | null = null;
-  let horizonFilter: 'ALL' | 'SHORT_TERM' | 'LONG_TERM' = 'ALL';
-  let expandedAsset: string | null = null;
+  let mounted: boolean = false;
+  let lastRefreshTick: number = 0;
+  let selectedDetailReport: any | null = null;
 
   const ASSET_LOGOS: Record<string, string> = {
-    IDX_EQUITIES: '/assets/logos/idx-logo.webp',
-    US_EQUITIES: '/assets/logos/snp500-logo.webp',
-    GOLD_BULLION: '/assets/logos/xau.webp',
-    COMMODITIES: '/assets/logos/cme-group.webp',
-    CRYPTO_BTC: '/assets/logos/btc.webp',
+    IDX_EQUITIES: "/assets/logos/idx-logo.webp",
+    US_EQUITIES: "/assets/logos/snp500-logo.webp",
+    GOLD_SILVER: "/assets/logos/xau.webp",
+    // COMMODITIES: '/assets/logos/cme-group.webp',
   };
 
-  const ASSET_LABELS_ID: Record<string, string> = {
-    IDX_EQUITIES: 'Saham IDX',
-    US_EQUITIES: 'US Equities',
-    GOLD_BULLION: 'Emas XAU',
-    COMMODITIES: 'Komoditas',
-    CRYPTO_BTC: 'Bitcoin BTC',
-    BONDS_CASH: 'Obligasi & Kas',
+  const ASSET_ROUTES: Record<string, string> = {
+    IDX_EQUITIES: "/market-system?market=idx",
+    US_EQUITIES: "/market-system?market=us",
+    GOLD_SILVER: "/market-system?market=xau",
+    BONDS: "/market-system?market=macro",
+    // COMMODITIES: '/market-system?market=all',
+    CASH_USD: "/market-system?market=macro",
+    CASH_IDR: "/market-system?market=macro",
   };
 
-  const ASSET_LABELS_EN: Record<string, string> = {
-    IDX_EQUITIES: 'IDX Equities',
-    US_EQUITIES: 'US Equities',
-    GOLD_BULLION: 'Gold XAU',
-    COMMODITIES: 'Commodities',
-    CRYPTO_BTC: 'Bitcoin BTC',
-    BONDS_CASH: 'Bonds & Cash',
-  };
-
-  const BLOCK_LABELS_ID: Record<HomeBlockId, string> = {
-    verdict: 'Rekomendasi AI Expert',
-    telemetry: 'Makro Kini vs Proyeksi',
-    subagents: '6 Sub-Agent Sektor',
-    news: '6 Kategori Berita',
-  };
-
-  const BLOCK_LABELS_EN: Record<HomeBlockId, string> = {
-    verdict: 'AI Expert Verdict',
-    telemetry: 'Current vs Forecast',
-    subagents: '6 Sector Sub-Agents',
-    news: '6 News Categories',
-  };
-
-  function persistPrefs(next: HomeLayoutPrefs) {
-    layoutPrefs = next;
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch {}
-    }
-  }
-
-  function loadPrefs() {
-    if (typeof window === 'undefined') return;
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      const validIds: HomeBlockId[] = ['verdict', 'telemetry', 'subagents', 'news'];
-      const order: HomeBlockId[] = Array.isArray(parsed?.order)
-        ? parsed.order.filter((id: any) => validIds.includes(id))
-        : [...DEFAULT_PREFS.order];
-      for (const id of validIds) {
-        if (!order.includes(id)) order.push(id);
-      }
-      layoutPrefs = {
-        order,
-        hidden: { ...DEFAULT_PREFS.hidden, ...(parsed?.hidden || {}) },
-        columns: [1, 2, 3].includes(parsed?.columns) ? parsed.columns : 3,
-        compact: Boolean(parsed?.compact),
-      };
-    } catch {}
-  }
-
-  function moveBlock(id: HomeBlockId, dir: -1 | 1) {
-    const idx = layoutPrefs.order.indexOf(id);
-    const target = idx + dir;
-    if (idx === -1 || target < 0 || target >= layoutPrefs.order.length) return;
-    const nextOrder = [...layoutPrefs.order];
-    [nextOrder[idx], nextOrder[target]] = [nextOrder[target], nextOrder[idx]];
-    persistPrefs({ ...layoutPrefs, order: nextOrder });
-  }
-
-  function toggleBlock(id: HomeBlockId) {
-    persistPrefs({
-      ...layoutPrefs,
-      hidden: { ...layoutPrefs.hidden, [id]: !layoutPrefs.hidden[id] },
-    });
-  }
-
-  function setColumns(cols: 1 | 2 | 3) {
-    persistPrefs({ ...layoutPrefs, columns: cols });
-  }
-
-  function toggleCompact() {
-    persistPrefs({ ...layoutPrefs, compact: !layoutPrefs.compact });
-  }
-
-  function resetLayout() {
-    persistPrefs({
-      order: [...DEFAULT_PREFS.order],
-      hidden: { ...DEFAULT_PREFS.hidden },
-      columns: 3,
-      compact: false,
-    });
-  }
-
-  function formatAssetList(keys: string[] = []): string {
-    const map = $language === 'en' ? ASSET_LABELS_EN : ASSET_LABELS_ID;
-    if (!keys || keys.length === 0) return '-';
-    return keys.map((k) => map[k] || k).join(' · ');
-  }
-
-  function actionBadgeLabel(action: string): string {
-    switch (String(action || 'WAIT_AND_SEE').toUpperCase()) {
-      case 'BUY':
-        return 'BUY';
-      case 'ACCUMULATION':
-        return 'ACCUMULATION';
-      case 'BE_CAREFUL':
-        return 'BE CAREFUL';
-      case 'SELL':
-        return 'SELL';
-      default:
-        return 'WAIT & SEE';
-    }
+  function actionBadgeLabel(action: string, lang: 'id' | 'en' = 'id'): string {
+    const norm = String(action || "WAIT_AND_SEE").toUpperCase();
+    if (norm === "ACCUMULATION") return "Accumulate";
+    if (norm === "BUY") return "Buy / Invest";
+    if (norm === "HOLD") return lang === "en" ? "Hold Cash" : "Tahan Kas";
+    if (norm === "INVEST") return lang === "en" ? "Invest / Deploy" : "Alihkan ke Aset";
+    if (norm === "WAIT_AND_SEE" || norm === "BE_CAREFUL" || norm === "SELL") return "Hold Cash / Sell";
+    return formatCleanLabel(norm, "Hold Cash / Sell");
   }
 
   function actionBadgeClass(action: string): string {
-    switch (String(action || 'WAIT_AND_SEE').toUpperCase()) {
-      case 'BUY':
-        return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35';
-      case 'ACCUMULATION':
-        return 'bg-sky-500/15 text-sky-300 border-sky-500/35';
-      case 'BE_CAREFUL':
-        return 'bg-amber-500/15 text-amber-300 border-amber-500/35';
-      case 'SELL':
-        return 'bg-rose-500/15 text-rose-300 border-rose-500/35';
+    switch (String(action || "WAIT_AND_SEE").toUpperCase()) {
+      case "BUY":
+      case "HOLD":
+        return "bg-emerald-500/20 text-emerald-300 border-emerald-500/50";
+      case "ACCUMULATION":
+        return "bg-amber-500/15 text-amber-300 border-amber-500/45";
+      case "INVEST":
+        return "bg-orange-500/20 text-orange-300 border-orange-500/50";
+      case "WAIT_AND_SEE":
+      case "BE_CAREFUL":
+      case "SELL":
+        return "bg-rose-500/20 text-rose-300 border-rose-500/50";
       default:
-        return 'bg-slate-800 text-slate-300 border-white/15';
+        return "bg-rose-500/20 text-rose-300 border-rose-500/50";
     }
   }
 
+  function heroHighlightBorderClass(action: string): string {
+    switch (String(action || "WAIT_AND_SEE").toUpperCase()) {
+      case "BUY":
+      case "HOLD":
+        return "border-emerald-500/40";
+      case "ACCUMULATION":
+        return "border-amber-500/40";
+      case "INVEST":
+        return "border-orange-500/40";
+      case "WAIT_AND_SEE":
+      case "BE_CAREFUL":
+      case "SELL":
+        return "border-rose-500/40";
+      default:
+        return "border-white/15";
+    }
+  }
+
+  function actionDotClass(action: string): string {
+    switch (String(action || "WAIT_AND_SEE").toUpperCase()) {
+      case "BUY":
+      case "HOLD":
+        return "bg-emerald-400";
+      case "ACCUMULATION":
+        return "bg-amber-400";
+      case "INVEST":
+        return "bg-orange-400";
+      case "WAIT_AND_SEE":
+      case "BE_CAREFUL":
+      case "SELL":
+        return "bg-rose-400";
+      default:
+        return "bg-rose-400";
+    }
+  }
+
+  function healthBadgeClass(score?: number | null): string {
+    if (score === null || score === undefined)
+      return "text-slate-300 border-white/15 bg-slate-800/60";
+    if (score >= 62)
+      return "text-emerald-300 border-emerald-500/35 bg-emerald-500/15";
+    if (score > 50)
+      return "text-amber-300 border-amber-500/35 bg-amber-500/15";
+    return "text-rose-300 border-rose-500/35 bg-rose-500/15";
+  }
+
+  function getWinningHorizon(rep: any): "SHORT_TERM" | "LONG_TERM" {
+    if (
+      rep?.best_horizon === "SHORT_TERM" ||
+      rep?.best_horizon === "LONG_TERM"
+    ) {
+      return rep.best_horizon;
+    }
+    return Number(rep?.short_term_score || 0) >=
+      Number(rep?.long_term_score || 0)
+      ? "SHORT_TERM"
+      : "LONG_TERM";
+  }
+
+  function horizonLabel(h?: string): string {
+    return h === "SHORT_TERM" ? "Short-Term" : "Long-Term";
+  }
+
+  function getWinningDecision(rep: any): string {
+    if (rep?.best_horizon_decision) return rep.best_horizon_decision;
+    return getWinningHorizon(rep) === "SHORT_TERM"
+      ? rep?.short_term_decision
+      : rep?.long_term_decision;
+  }
+
+  function getWinningScore(rep: any): number | null {
+    if (
+      rep?.best_horizon_score !== undefined &&
+      rep?.best_horizon_score !== null
+    ) {
+      return rep.best_horizon_score;
+    }
+    const winH = getWinningHorizon(rep);
+    return winH === "SHORT_TERM"
+      ? (rep?.short_term_score ?? null)
+      : (rep?.long_term_score ?? null);
+  }
+
+  function openDetailModal(rep: any) {
+    selectedDetailReport = rep;
+  }
+
+  function closeDetailModal() {
+    selectedDetailReport = null;
+  }
+
+  function isMetricBearish(direction?: string): boolean {
+    const norm = String(direction || "").toUpperCase();
+    return (
+      norm.includes("BEAR") || norm.includes("PRESSUR") || norm.includes("DOWN")
+    );
+  }
+
   $: subGridClass =
-    layoutPrefs.columns === 1
-      ? 'grid-cols-1'
-      : layoutPrefs.columns === 2
-      ? 'grid-cols-1 md:grid-cols-2'
-      : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3';
+    $layoutPrefs.assetColumns === 1
+      ? "grid-cols-1"
+      : $layoutPrefs.assetColumns === 2
+        ? "grid-cols-1 md:grid-cols-2"
+        : "grid-cols-1 md:grid-cols-2 xl:grid-cols-3";
+
+  $: allReports = Array.isArray(advisorData?.sub_agent_reports)
+    ? advisorData.sub_agent_reports.filter(
+        (r: any) => r.asset_class !== "COMMODITIES",
+      )
+    : [];
+  $: primaryFocus = advisorData?.primary_focus_decision;
+  $: focusGroup = primaryFocus?.priority_1_group_decision?.chosen_group || "";
+  $: focusWinnerClass =
+    primaryFocus?.priority_2_subclass_selection?.chosen_asset_class ||
+    allReports[0]?.asset_class;
+  $: winnerReport =
+    allReports.find((r: any) => r.asset_class === focusWinnerClass) ||
+    allReports[0] ||
+    null;
+  $: remainingReports = winnerReport
+    ? allReports.filter((r: any) => r.asset_class !== winnerReport.asset_class)
+    : allReports;
+  $: assetReports = remainingReports.filter(
+    (r: any) => (r.asset_group || "ASSETS") === "ASSETS",
+  );
+  $: fiatReports = remainingReports.filter(
+    (r: any) => r.asset_group === "FIAT",
+  );
+  $: fiatAssetAlt = primaryFocus?.asset_alternative_when_fiat_wins || null;
+
+  const ASSET_CLASS_CHART_TICKER: Record<string, string> = {
+    IDX_EQUITIES: "IHSG",
+    US_EQUITIES: "SPX",
+    GOLD_SILVER: "XAU",
+    BONDS: "US10Y",
+    CASH_USD: "USD/IDR",
+    CASH_IDR: "USD/IDR",
+  };
+
+  $: allAssetGroupReports = allReports.filter(
+    (r: any) => (r.asset_group || "ASSETS") === "ASSETS",
+  );
+  $: allFiatGroupReports = allReports.filter(
+    (r: any) => r.asset_group === "FIAT",
+  );
+
+  $: resolvedGaugeMode = (
+    (focusGroup || winnerReport?.asset_group) === "FIAT" ? "fiat" : "assets"
+  ) as "assets" | "fiat";
+
+  $: gaugeTargetScore = getWinningScore(winnerReport) ?? 50;
+  $: gaugeTargetDecision = getWinningDecision(winnerReport) || "WAIT_AND_SEE";
+  $: gaugeTargetHorizon = getWinningHorizon(winnerReport);
+  $: gaugeTargetName =
+    $language === "en"
+      ? winnerReport?.display_name_en || winnerReport?.asset_class || "Market"
+      : winnerReport?.display_name_id || winnerReport?.asset_class || "Pasar";
+
+  $: assetsSellCount = allAssetGroupReports.filter((r: any) => (getWinningScore(r) ?? 50) <= 50).length;
+  $: assetsNeutralCount = allAssetGroupReports.filter((r: any) => {
+    const s = getWinningScore(r) ?? 50;
+    return s > 50 && s < 62;
+  }).length;
+  $: assetsBuyCount = allAssetGroupReports.filter((r: any) => (getWinningScore(r) ?? 50) >= 62).length;
+
+  $: fiatInvestCount = allFiatGroupReports.filter((r: any) => (getWinningScore(r) ?? 50) < 52).length;
+  $: fiatHoldCount = allFiatGroupReports.filter((r: any) => (getWinningScore(r) ?? 50) >= 52).length;
+
+  $: activeHomeChartTicker =
+    ASSET_CLASS_CHART_TICKER[winnerReport?.asset_class || ""] || "IHSG";
+
+  $: if (mounted && $advisorRefreshTick > lastRefreshTick) {
+    lastRefreshTick = $advisorRefreshTick;
+    loadAdvisor(true);
+  }
+
+  const ADVISOR_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+  const ADVISOR_MIN_REVALIDATE_MS = 60 * 1000;
+
+  function hasRenderableAdvisor(data: any): boolean {
+    return Boolean(
+      data &&
+        data.primary_focus_decision?.priority_1_group_decision &&
+        Array.isArray(data.sub_agent_reports) &&
+        data.sub_agent_reports.length >= 6,
+    );
+  }
 
   async function loadAdvisor(force: boolean = false) {
     if (!force) {
-      const cached = getSyncCache<any>('/api/v1/macro/advisor');
-      if (cached && Array.isArray(cached.sub_agent_reports)) {
+      const cached = getSyncCache<any>(
+        "/api/v1/macro/advisor",
+        ADVISOR_CACHE_MAX_AGE_MS,
+      );
+      if (hasRenderableAdvisor(cached)) {
         advisorData = cached;
         isLoading = false;
       }
@@ -204,16 +292,31 @@
     errorMsg = null;
 
     try {
-      const url = force ? '/api/v1/macro/advisor?force_refresh=true' : '/api/v1/macro/advisor';
-      const res = await apiFetchSWR<any>(url, { forceRefresh: force });
-      if (res && Array.isArray(res.sub_agent_reports)) {
+      const url = force
+        ? "/api/v1/macro/advisor?force_refresh=true"
+        : "/api/v1/macro/advisor";
+      const res = await apiFetchSWR<any>(url, {
+        forceRefresh: force,
+        maxAgeMs: ADVISOR_CACHE_MAX_AGE_MS,
+        minRevalidateIntervalMs: ADVISOR_MIN_REVALIDATE_MS,
+        onCached: (cached) => {
+          if (hasRenderableAdvisor(cached) && !advisorData) {
+            advisorData = cached;
+            isLoading = false;
+          }
+        },
+      });
+      if (hasRenderableAdvisor(res)) {
         advisorData = res;
+        if (force) {
+          setSyncCache("/api/v1/macro/advisor", res);
+        }
       } else if (!advisorData) {
-        errorMsg = $language === 'en' ? 'Unable to load advisor data.' : 'Gagal memuat data advisor.';
+        errorMsg = formatUiError("Advisor snapshot empty", $language);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (!advisorData) {
-        errorMsg = err?.message || ($language === 'en' ? 'Connection error.' : 'Kendala koneksi.');
+        errorMsg = formatUiError(err, $language);
       }
     } finally {
       isLoading = false;
@@ -222,356 +325,1155 @@
   }
 
   onMount(() => {
-    loadPrefs();
+    lastRefreshTick = $advisorRefreshTick;
+    mounted = true;
     loadAdvisor(false);
   });
 </script>
 
-<div class={`w-full font-inter ${layoutPrefs.compact ? 'space-y-3' : 'space-y-4'}`}>
-  <!-- Top Sharp Control Bar -->
-  <div class="bg-[#0A0E17] border border-white/10 rounded-md px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-    <div class="flex items-center gap-2.5 flex-wrap">
-      <h2 class="text-base sm:text-lg font-outfit font-bold text-white tracking-tight">
-        {$language === 'en' ? 'Cross-Asset AI Advisor' : 'Keputusan Investasi Lintas Aset'}
-      </h2>
-      {#if advisorData}
-        <span class="px-2 py-0.5 rounded bg-[#060911] border border-white/10 text-[11px] font-mono text-slate-200">
-          {$language === 'en' ? advisorData.macro_regime_label_en : advisorData.macro_regime_label_id}
-        </span>
-      {/if}
-    </div>
+<svelte:window
+  on:keydown={(e) =>
+    e.key === "Escape" && selectedDetailReport && closeDetailModal()}
+/>
 
-    <div class="flex items-center gap-1.5">
-      <button
-        type="button"
-        on:click={() => (showCustomizePanel = !showCustomizePanel)}
-        aria-label={$language === 'en' ? 'Customize layout' : 'Atur tata letak'}
-        title={$language === 'en' ? 'Customize layout' : 'Atur tata letak'}
-        class={`w-8 h-8 rounded flex items-center justify-center border transition-colors cursor-pointer ${
-          showCustomizePanel
-            ? 'bg-[#E1242E] text-white border-[#E1242E]'
-            : 'bg-[#060911] text-slate-300 hover:text-white border-white/10 hover:bg-slate-800'
-        }`}
-      >
-        <SlidersHorizontal size={15} />
-      </button>
-
+<div
+  class={`w-full font-inter ${$layoutPrefs.compact ? "space-y-5" : "space-y-7"}`}
+>
+  {#if errorMsg && !advisorData}
+    <div
+      class="bg-[#0A0E17] border border-rose-500/30 rounded p-4 flex items-center justify-between gap-3 text-xs text-rose-300"
+    >
+      <span>{errorMsg}</span>
       <button
         type="button"
         on:click={() => loadAdvisor(true)}
-        disabled={isRefreshing}
-        aria-label={$language === 'en' ? 'Refresh AI analysis' : 'Perbarui analisis'}
-        title={$language === 'en' ? 'Refresh AI analysis' : 'Perbarui analisis'}
-        class="w-8 h-8 rounded flex items-center justify-center bg-[#060911] hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 transition-colors cursor-pointer disabled:opacity-50"
+        aria-label={$language === "en"
+          ? "Retry loading advisor"
+          : "Coba muat ulang"}
+        title={$language === "en" ? "Retry loading advisor" : "Coba muat ulang"}
+        class="w-8 h-8 rounded flex items-center justify-center bg-[#060911] hover:bg-slate-800 border border-white/10 text-slate-200 cursor-pointer shrink-0"
       >
-        <ArrowsClockwise size={15} class={isRefreshing ? 'animate-spin text-emerald-400' : ''} />
+        <ArrowsClockwise size={14} class={isRefreshing ? "animate-spin" : ""} />
       </button>
     </div>
-  </div>
+  {:else if isLoading && !advisorData}
+    <div class="space-y-5">
+      <div class="h-8 w-56 rounded bg-[#0A0E17] animate-pulse"></div>
+      <div
+        class="h-48 rounded bg-[#0B1220] border border-white/10 animate-pulse"
+      ></div>
+      <div class={`grid ${subGridClass} gap-3`}>
+        {#each Array(5) as _}
+          <div
+            class="h-48 rounded bg-[#0A0E17] border border-white/10 animate-pulse"
+          ></div>
+        {/each}
+      </div>
+    </div>
+  {:else if advisorData}
+    {#if winnerReport}
+      {@const heroAction =
+        primaryFocus?.priority_2_subclass_selection?.chosen_action ||
+        getWinningDecision(winnerReport)}
+      {@const heroScore =
+        primaryFocus?.priority_2_subclass_selection?.chosen_score ??
+        getWinningScore(winnerReport)}
+      {@const heroHorizon =
+        primaryFocus?.priority_2_subclass_selection?.chosen_horizon ||
+        getWinningHorizon(winnerReport)}
+      {@const heroGroup = focusGroup || winnerReport.asset_group || "ASSETS"}
+      {@const heroName =
+        $language === "en"
+          ? primaryFocus?.priority_2_subclass_selection
+              ?.chosen_display_name_en || winnerReport.display_name_en
+          : primaryFocus?.priority_2_subclass_selection
+              ?.chosen_display_name_id || winnerReport.display_name_id}
+      {@const heroRoute =
+        primaryFocus?.priority_2_subclass_selection?.target_route ||
+        winnerReport.target_route ||
+        ASSET_ROUTES[winnerReport.asset_class] ||
+        "/market-system?market=macro"}
+      {@const heroLogo = ASSET_LOGOS[winnerReport.asset_class]}
 
-  <!-- Flexible Layout Customizer Strip -->
-  {#if showCustomizePanel}
-    <div class="bg-[#0A0E17] border border-white/15 rounded-md p-3.5 space-y-3 text-xs font-mono">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
-        <span class="text-white font-bold">
-          {$language === 'en' ? 'Layout Settings' : 'Pengaturan Tata Letak'}
-        </span>
-        <div class="flex flex-wrap items-center gap-1.5">
-          {#each [1, 2, 3] as col}
-            <button
-              type="button"
-              on:click={() => setColumns(col as 1 | 2 | 3)}
-              class={`px-2 py-0.5 rounded border cursor-pointer ${
-                layoutPrefs.columns === col
-                  ? 'bg-[#E1242E] text-white border-[#E1242E] font-bold'
-                  : 'bg-[#060911] text-slate-400 border-white/10 hover:text-white'
-              }`}
+      <section
+        aria-label={$language === "en"
+          ? "AI Recommendation"
+          : "Rekomendasi AI"}
+        class="space-y-4"
+      >
+        <h2 class="section-title-dashboard flex items-center gap-2">
+          <Sparkle size={20} weight="fill" class="text-[#E1242E] shrink-0" />
+          <span>
+            {$language === "en" ? "AI Recommendation" : "Rekomendasi AI"}
+          </span>
+        </h2>
+
+        <MarketChartHero
+          {barometerItems}
+          selectedTicker={activeHomeChartTicker}
+          compactSpacing={true}
+          showCommoditiesGrid={false}
+        >
+          <CyberneticConvictionGauge
+            slot="right-panel"
+            gaugeMode={resolvedGaugeMode}
+            convictionScore={gaugeTargetScore}
+            actionOverride={gaugeTargetDecision}
+            verdictLabel={gaugeTargetDecision}
+            bias={gaugeTargetScore >= 52 ? "BULLISH" : "BEARISH"}
+            sellCount={resolvedGaugeMode === "fiat" ? fiatInvestCount : assetsSellCount}
+            neutralCount={resolvedGaugeMode === "fiat" ? 0 : assetsNeutralCount}
+            buyCount={resolvedGaugeMode === "fiat" ? fiatHoldCount : assetsBuyCount}
+            activeDesks={resolvedGaugeMode === "fiat" ? allFiatGroupReports.length : allAssetGroupReports.length}
+            totalDesks={resolvedGaugeMode === "fiat" ? allFiatGroupReports.length : allAssetGroupReports.length}
+            catalystName={`${gaugeTargetName} · ${horizonLabel(gaugeTargetHorizon)}`}
+            targetPips={
+              winnerReport?.technical_summary?.rsi_14 != null
+                ? `RSI ${Number(winnerReport.technical_summary.rsi_14).toFixed(1)} · ${formatCleanLabel(winnerReport.technical_summary.trend_state, "LIVE")}`
+                : actionBadgeLabel(gaugeTargetDecision, $language)
+            }
+            maxWidthClass="max-w-none"
+          />
+        </MarketChartHero>
+
+        <div
+          class={`bg-[#0B1220] border ${heroHighlightBorderClass(heroAction)} rounded ${$layoutPrefs.compact ? "p-3.5 sm:p-4" : "p-4 sm:p-5"}`}
+        >
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <div class="lg:col-span-5 space-y-3">
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-3 min-w-0">
+                  <a
+                    href={heroRoute}
+                    aria-label={$language === "en"
+                      ? `Open ${heroName} page`
+                      : `Buka halaman ${heroName}`}
+                    title={$language === "en"
+                      ? `Open ${heroName} page`
+                      : `Buka halaman ${heroName}`}
+                    class="shrink-0 hover:opacity-85 transition-opacity cursor-pointer"
+                  >
+                    {#if heroLogo}
+                      <img
+                        src={heroLogo}
+                        alt={winnerReport.benchmark_ticker}
+                        class="w-11 h-11 rounded bg-[#060911] border border-white/15 p-1 object-contain"
+                      />
+                    {:else if winnerReport.asset_class === "CASH_USD"}
+                      <div
+                        class="w-11 h-11 rounded bg-[#060911] border border-emerald-500/35 flex items-center justify-center text-emerald-300"
+                      >
+                        <CurrencyDollar size={22} weight="bold" />
+                      </div>
+                    {:else if winnerReport.asset_class === "CASH_IDR"}
+                      <div
+                        class="w-11 h-11 rounded bg-[#060911] border border-rose-500/35 flex items-center justify-center text-sm font-mono font-bold text-rose-300"
+                      >
+                        Rp
+                      </div>
+                    {:else}
+                      <div
+                        class="w-11 h-11 rounded bg-[#060911] border border-white/15 flex items-center justify-center text-sky-400"
+                      >
+                        <Bank size={22} weight="bold" />
+                      </div>
+                    {/if}
+                  </a>
+
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <h3
+                        class="text-lg sm:text-xl font-outfit font-extrabold text-white tracking-tight truncate"
+                      >
+                        {heroName}
+                      </h3>
+                      <a
+                        href={heroRoute}
+                        aria-label={$language === "en"
+                          ? `Open ${heroName} detail page`
+                          : `Lihat halaman ${heroName}`}
+                        title={$language === "en"
+                          ? `Open ${heroName} detail page`
+                          : `Lihat halaman ${heroName}`}
+                        class="p-1 rounded bg-[#060911] hover:bg-slate-800 border border-white/15 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
+                      >
+                        <ArrowUpRight size={13} />
+                      </a>
+                    </div>
+                    <div
+                      class="text-xs font-mono text-slate-400 truncate mt-0.5"
+                    >
+                      {winnerReport.benchmark_ticker}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span
+                  class="px-2 py-0.5 rounded bg-[#060911] border border-white/15 text-slate-200 font-bold uppercase"
+                >
+                  {heroGroup === "FIAT" ? "Fiat" : ($language === "en" ? "Assets" : "Aset")}
+                </span>
+                <span
+                  class="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-300 font-semibold"
+                >
+                  {horizonLabel(heroHorizon)}
+                </span>
+                <span
+                  class={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded font-bold tracking-wide border ${actionBadgeClass(heroAction)}`}
+                >
+                  <span
+                    class={`w-1.5 h-1.5 rounded-full ${actionDotClass(heroAction)}`}
+                  ></span>
+                  {actionBadgeLabel(heroAction, $language)}
+                </span>
+                <span
+                  class={`px-2 py-0.5 rounded border font-semibold ${healthBadgeClass(heroScore)}`}
+                >
+                  <span class="font-mono tabular-nums">
+                    {heroScore != null ? `${heroScore}/100` : "-"}
+                  </span>
+                  · {formatHealthLabel(winnerReport.health_label, $language)}
+                </span>
+              </div>
+
+              <div
+                class="flex items-center justify-between gap-2 flex-wrap pt-1"
+              >
+                {#if winnerReport.example_instruments?.length > 0}
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    {#each winnerReport.example_instruments as inst}
+                      <button
+                        type="button"
+                        on:click={() => onSelectInstrument(inst)}
+                        class="px-2 py-0.5 rounded bg-[#060911] hover:bg-slate-800 border border-white/10 text-[10px] font-mono text-slate-300 hover:text-white cursor-pointer"
+                      >
+                        {inst}
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
+                <button
+                  type="button"
+                  on:click={() => openDetailModal(winnerReport)}
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#060911] hover:bg-slate-800 border border-white/10 text-[11px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0 ml-auto"
+                >
+                  <FileText size={12} />
+                  <span>
+                    {$language === "en" ? "Read More" : "Selengkapnya"}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div
+              class="lg:col-span-7 bg-[#060911] border border-white/10 rounded p-3.5 space-y-2.5"
             >
-              {col} {$language === 'en' ? 'Col' : 'Kol'}
-            </button>
+              <div class="text-xs leading-snug text-slate-100 font-medium line-clamp-2">
+                {formatCleanLabel(
+                  $language === "en"
+                    ? primaryFocus?.priority_2_subclass_selection?.subclass_rationale_en ||
+                        winnerReport.newbie_action_en ||
+                        primaryFocus?.priority_1_group_decision?.group_rationale_en ||
+                        winnerReport.reasoning_en
+                    : primaryFocus?.priority_2_subclass_selection?.subclass_rationale_id ||
+                        winnerReport.newbie_action_id ||
+                        primaryFocus?.priority_1_group_decision?.group_rationale_id ||
+                        winnerReport.reasoning_id,
+                )}
+              </div>
+
+              <div
+                class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-white/10 text-xs"
+              >
+                <div
+                  class="bg-[#0A0E17] border border-white/5 rounded px-2.5 py-1.5"
+                >
+                  <div class="text-[11px] text-slate-300 font-semibold mb-0.5">
+                    1. {$language === "en" ? "Macro" : "Makro"}
+                  </div>
+                  <div
+                    class="text-slate-400 line-clamp-2 leading-snug text-[11px]"
+                  >
+                    {formatCleanLabel(
+                      $language === "en"
+                        ? winnerReport.tier_1_macro_en
+                        : winnerReport.tier_1_macro_id,
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  class="bg-[#0A0E17] border border-white/5 rounded px-2.5 py-1.5"
+                >
+                  <div class="text-[11px] text-slate-300 font-semibold mb-0.5">
+                    2. {$language === "en" ? "Sector" : "Sektor"}
+                  </div>
+                  <div
+                    class="text-slate-400 line-clamp-2 leading-snug text-[11px]"
+                  >
+                    {formatCleanLabel(
+                      $language === "en"
+                        ? winnerReport.tier_2_sector_en
+                        : winnerReport.tier_2_sector_id,
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  class="bg-[#0A0E17] border border-white/5 rounded px-2.5 py-1.5"
+                >
+                  <div class="text-[11px] text-slate-300 font-semibold mb-0.5">
+                    3. {$language === "en" ? "Tech" : "Teknikal"}
+                  </div>
+                  <div
+                    class="text-slate-400 line-clamp-2 leading-snug text-[11px]"
+                  >
+                    {formatCleanLabel(
+                      $language === "en"
+                        ? winnerReport.tier_3_instrument_en
+                        : winnerReport.tier_3_instrument_id,
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div
+                class="pt-1.5 border-t border-white/5 text-[11px] flex flex-wrap items-center justify-between gap-2 text-slate-300"
+              >
+                <span>
+                  RSI: <strong class="font-mono tabular-nums text-white">
+                    {winnerReport.technical_summary
+                      ? winnerReport.technical_summary.rsi_14.toFixed(1)
+                      : "-"}
+                  </strong>
+                </span>
+                <span>
+                  EMA21:
+                  <strong
+                    class={`font-mono tabular-nums ${winnerReport.technical_summary && winnerReport.technical_summary.ma_distance_pct >= 0 ? "text-amber-300" : "text-emerald-300"}`}
+                  >
+                    {winnerReport.technical_summary
+                      ? `${winnerReport.technical_summary.ma_distance_pct >= 0 ? "+" : ""}${winnerReport.technical_summary.ma_distance_pct.toFixed(2)}%`
+                      : "-"}
+                  </strong>
+                </span>
+                <span>
+                  SMC: <strong class="text-sky-300 font-semibold">
+                    {formatCleanLabel(winnerReport.technical_summary?.smc_bias)}
+                  </strong>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {#if heroGroup === "FIAT" && fiatAssetAlt}
+            {@const altLogo = ASSET_LOGOS[fiatAssetAlt.asset_class]}
+            {@const altName =
+              $language === "en"
+                ? fiatAssetAlt.display_name_en
+                : fiatAssetAlt.display_name_id}
+            {@const altRoute =
+              fiatAssetAlt.target_route ||
+              ASSET_ROUTES[fiatAssetAlt.asset_class] ||
+              "/market-system?market=macro"}
+
+            <div class="mt-3.5 pt-3.5 border-t border-white/10">
+              <div
+                class="bg-[#060911] border border-white/10 rounded p-3 flex flex-col md:flex-row md:items-center justify-between gap-3"
+              >
+                <div class="flex items-start gap-3 min-w-0">
+                  <a
+                    href={altRoute}
+                    aria-label={$language === "en"
+                      ? `Open ${altName} page`
+                      : `Buka halaman ${altName}`}
+                    class="shrink-0 hover:opacity-85 transition-opacity cursor-pointer"
+                  >
+                    {#if altLogo}
+                      <img
+                        src={altLogo}
+                        alt={fiatAssetAlt.benchmark_ticker}
+                        class="w-9 h-9 rounded bg-[#0A0E17] border border-white/10 p-0.5 object-contain"
+                      />
+                    {:else}
+                      <div
+                        class="w-9 h-9 rounded bg-[#0A0E17] border border-white/10 flex items-center justify-center text-sky-400"
+                      >
+                        <Bank size={18} weight="bold" />
+                      </div>
+                    {/if}
+                  </a>
+
+                  <div class="min-w-0 space-y-1">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span
+                        class="text-[11px] font-semibold uppercase tracking-wide text-amber-300"
+                      >
+                        {$language === "en"
+                          ? "Best Asset Alternative"
+                          : "Alternatif Investasi Aset"}
+                      </span>
+                      <span class="text-slate-600">·</span>
+                      <a
+                        href={altRoute}
+                        class="inline-flex items-center gap-1 text-xs sm:text-sm font-outfit font-bold text-white hover:underline cursor-pointer"
+                      >
+                        <span>{altName}</span>
+                        <ArrowUpRight size={12} class="text-slate-400" />
+                      </a>
+                    </div>
+                    <div class="text-xs text-slate-300 leading-snug line-clamp-2">
+                      {formatCleanLabel(
+                        $language === "en"
+                          ? fiatAssetAlt.rationale_en
+                          : fiatAssetAlt.rationale_id,
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  class="flex flex-wrap items-center gap-1.5 text-[10px] shrink-0"
+                >
+                  <span
+                    class="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-300 font-semibold"
+                  >
+                    {horizonLabel(fiatAssetAlt.best_horizon)}
+                  </span>
+                  <span
+                    class={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-bold tracking-wide border ${actionBadgeClass(fiatAssetAlt.action)}`}
+                  >
+                    <span
+                      class={`w-1.5 h-1.5 rounded-full ${actionDotClass(fiatAssetAlt.action)}`}
+                    ></span>
+                    {actionBadgeLabel(fiatAssetAlt.action, $language)}
+                  </span>
+                  <span
+                    class={`px-2 py-0.5 rounded border font-mono tabular-nums font-semibold ${healthBadgeClass(fiatAssetAlt.score)}`}
+                  >
+                    {fiatAssetAlt.score}/100
+                  </span>
+                </div>
+              </div>
+            </div>
+          {/if}
+        </div>
+      </section>
+    {/if}
+
+    <section
+      aria-label={$language === "en"
+        ? "Primary Investment Guide"
+        : "Panduan Utama Investasi"}
+      class="space-y-3"
+    >
+      <h2 class="section-title-dashboard flex items-center gap-2">
+        <Compass size={20} weight="bold" class="text-sky-400 shrink-0" />
+        <span>
+          {$language === "en"
+            ? "Primary Investment Guide"
+            : "Panduan Utama Investasi"}
+        </span>
+      </h2>
+
+      <div
+        class={`bg-[#0A0E17] border border-white/10 rounded space-y-5 ${$layoutPrefs.compact ? "p-3.5" : "p-4 sm:p-5"}`}
+      >
+        {#each [{ key: "ASSETS", title: "Assets", items: assetReports }, { key: "FIAT", title: "Fiat", items: fiatReports }] as sectionGroup}
+          {#if sectionGroup.items.length > 0}
+            <div class="space-y-2.5">
+              <div
+                class="flex items-center justify-between border-b border-white/10 pb-1.5"
+              >
+                <span
+                  class="text-xs font-semibold uppercase tracking-wider text-slate-300"
+                >
+                  {sectionGroup.title}
+                </span>
+                <span class="text-[11px] font-mono tabular-nums text-slate-400">
+                  {sectionGroup.items.length}
+                </span>
+              </div>
+
+              <div
+                class={`grid ${sectionGroup.key === "FIAT" && $layoutPrefs.assetColumns === 3 ? "grid-cols-1 md:grid-cols-2" : subGridClass} gap-3`}
+              >
+                {#each sectionGroup.items as rep}
+                  {@const winHorizon = getWinningHorizon(rep)}
+                  {@const winDecision = getWinningDecision(rep)}
+                  {@const winScore = getWinningScore(rep)}
+                  {@const logoSrc = ASSET_LOGOS[rep.asset_class]}
+                  {@const repName =
+                    $language === "en"
+                      ? rep.display_name_en
+                      : rep.display_name_id}
+                  {@const cardRoute =
+                    rep.target_route ||
+                    ASSET_ROUTES[rep.asset_class] ||
+                    "/market-system?market=macro"}
+
+                  <div
+                    class={`bg-[#060911] border border-white/10 rounded flex flex-col justify-between gap-2.5 ${$layoutPrefs.compact ? "p-3" : "p-3.5"}`}
+                  >
+                    <div class="space-y-2.5">
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                          <a
+                            href={cardRoute}
+                            aria-label={$language === "en"
+                              ? `Open ${repName} page`
+                              : `Buka halaman ${repName}`}
+                            title={$language === "en"
+                              ? `Open ${repName} page`
+                              : `Buka halaman ${repName}`}
+                            class="shrink-0 hover:opacity-85 transition-opacity cursor-pointer"
+                          >
+                            {#if logoSrc}
+                              <img
+                                src={logoSrc}
+                                alt={rep.benchmark_ticker}
+                                class="w-8 h-8 rounded bg-[#0A0E17] border border-white/10 p-0.5 object-contain"
+                              />
+                            {:else if rep.asset_class === "CASH_USD"}
+                              <div
+                                class="w-8 h-8 rounded bg-[#0A0E17] border border-emerald-500/30 flex items-center justify-center text-emerald-300"
+                              >
+                                <CurrencyDollar size={16} weight="bold" />
+                              </div>
+                            {:else if rep.asset_class === "CASH_IDR"}
+                              <div
+                                class="w-8 h-8 rounded bg-[#0A0E17] border border-rose-500/30 flex items-center justify-center text-[11px] font-mono font-bold text-rose-300"
+                              >
+                                Rp
+                              </div>
+                            {:else}
+                              <div
+                                class="w-8 h-8 rounded bg-[#0A0E17] border border-white/10 flex items-center justify-center text-sky-400"
+                              >
+                                <Bank size={16} weight="bold" />
+                              </div>
+                            {/if}
+                          </a>
+
+                          <div class="min-w-0">
+                            <div class="flex items-center gap-1.5">
+                              <h3
+                                class="text-sm font-outfit font-bold text-white truncate"
+                              >
+                                {repName}
+                              </h3>
+                              <a
+                                href={cardRoute}
+                                aria-label={$language === "en"
+                                  ? `View ${repName} detail page`
+                                  : `Lihat halaman ${repName}`}
+                                title={$language === "en"
+                                  ? `Open ${repName} page`
+                                  : `Buka halaman ${repName}`}
+                                class="p-0.5 rounded bg-[#0A0E17] hover:bg-slate-800 border border-white/10 text-slate-400 hover:text-white transition-colors cursor-pointer shrink-0"
+                              >
+                                <ArrowUpRight size={12} />
+                              </a>
+                            </div>
+                            <div
+                              class="text-[10px] font-mono text-slate-400 truncate"
+                            >
+                              {rep.benchmark_ticker}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="flex flex-col items-end gap-1 shrink-0">
+                          <div class="flex items-center gap-1">
+                            <span
+                              class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/35"
+                            >
+                              {horizonLabel(winHorizon)}
+                            </span>
+                            <span
+                              class={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold tracking-wide border ${actionBadgeClass(winDecision)}`}
+                            >
+                              <span
+                                class={`w-1.5 h-1.5 rounded-full ${actionDotClass(winDecision)}`}
+                              ></span>
+                              {actionBadgeLabel(winDecision, $language)}
+                            </span>
+                          </div>
+                          <span
+                            class={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${healthBadgeClass(winScore)}`}
+                          >
+                            <span class="font-mono tabular-nums">
+                              {winScore != null ? `${winScore}/100` : "-"}
+                            </span>
+                            · {formatHealthLabel(rep.health_label, $language)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div
+                        class="bg-[#0A0E17] border border-white/10 rounded p-2.5 space-y-2"
+                      >
+                        <div class="text-xs text-slate-100 leading-snug font-medium line-clamp-2">
+                          {formatCleanLabel(
+                            $language === "en"
+                              ? rep.newbie_action_en || rep.reasoning_en
+                              : rep.newbie_action_id || rep.reasoning_id,
+                          )}
+                        </div>
+
+                        <div
+                          class="space-y-1 pt-1.5 border-t border-white/5 text-[11px] leading-snug"
+                        >
+                          <div class="flex items-start gap-1.5">
+                            <span class="font-semibold text-slate-300 shrink-0">
+                              1. {$language === "en" ? "Macro" : "Makro"}:
+                            </span>
+                            <span class="text-slate-400 line-clamp-1">
+                              {formatCleanLabel(
+                                $language === "en"
+                                  ? rep.tier_1_macro_en
+                                  : rep.tier_1_macro_id,
+                              )}
+                            </span>
+                          </div>
+                          <div class="flex items-start gap-1.5">
+                            <span class="font-semibold text-slate-300 shrink-0">
+                              2. {$language === "en" ? "Sector" : "Sektor"}:
+                            </span>
+                            <span class="text-slate-400 line-clamp-1">
+                              {formatCleanLabel(
+                                $language === "en"
+                                  ? rep.tier_2_sector_en
+                                  : rep.tier_2_sector_id,
+                              )}
+                            </span>
+                          </div>
+                          <div class="flex items-start gap-1.5">
+                            <span class="font-semibold text-slate-300 shrink-0">
+                              3. {$language === "en" ? "Tech" : "Teknikal"}:
+                            </span>
+                            <span class="text-slate-400 line-clamp-1">
+                              {formatCleanLabel(
+                                $language === "en"
+                                  ? rep.tier_3_instrument_en
+                                  : rep.tier_3_instrument_id,
+                              )}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div
+                          class="pt-1.5 border-t border-white/5 text-[10px] flex flex-wrap items-center justify-between gap-2 text-slate-300"
+                        >
+                          <span>
+                            RSI: <strong
+                              class="font-mono tabular-nums text-white"
+                            >
+                              {rep.technical_summary
+                                ? rep.technical_summary.rsi_14.toFixed(1)
+                                : "-"}
+                            </strong>
+                          </span>
+                          <span>
+                            EMA21:
+                            <strong
+                              class={`font-mono tabular-nums ${rep.technical_summary && rep.technical_summary.ma_distance_pct >= 0 ? "text-amber-300" : "text-emerald-300"}`}
+                            >
+                              {rep.technical_summary
+                                ? `${rep.technical_summary.ma_distance_pct >= 0 ? "+" : ""}${rep.technical_summary.ma_distance_pct.toFixed(2)}%`
+                                : "-"}
+                            </strong>
+                          </span>
+                          <span>
+                            SMC: <strong class="text-sky-300 font-semibold">
+                              {formatCleanLabel(
+                                rep.technical_summary?.smc_bias,
+                              )}
+                            </strong>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      class="flex items-center justify-between gap-2 pt-2 border-t border-white/10"
+                    >
+                      <div class="flex flex-wrap gap-1">
+                        {#each rep.example_instruments || [] as inst}
+                          <button
+                            type="button"
+                            on:click={() => onSelectInstrument(inst)}
+                            class="px-1.5 py-0.5 rounded bg-[#0A0E17] hover:bg-slate-800 border border-white/10 text-[10px] font-mono text-slate-300 hover:text-white cursor-pointer"
+                          >
+                            {inst}
+                          </button>
+                        {/each}
+                      </div>
+
+                      <button
+                        type="button"
+                        on:click={() => openDetailModal(rep)}
+                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0A0E17] hover:bg-slate-800 border border-white/10 text-[11px] font-medium text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
+                      >
+                        <FileText size={12} />
+                        <span>
+                          {$language === "en" ? "Read More" : "Selengkapnya"}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            </div>
+          {/if}
+        {/each}
+      </div>
+    </section>
+
+    {#if advisorData.fx_saving_verdict}
+      {@const fxv = advisorData.fx_saving_verdict}
+      <section
+        aria-label={$language === "en"
+          ? "Cash Liquidity Guide"
+          : "Panduan Simpan Kas USD vs Rupiah"}
+        class="space-y-3"
+      >
+        <h2 class="section-title-dashboard flex items-center gap-2">
+          <CurrencyDollar size={20} weight="bold" class="text-emerald-400 shrink-0" />
+          <span>
+            {$language === "en"
+              ? "Cash Liquidity: USD vs IDR"
+              : "Panduan Simpan Kas: USD vs Rupiah"}
+          </span>
+        </h2>
+
+        <div
+          class={`bg-[#0A0E17] border border-white/10 rounded flex flex-col md:flex-row md:items-center justify-between gap-3 ${$layoutPrefs.compact ? "p-3.5" : "p-4"}`}
+        >
+          <div class="space-y-1.5 min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span
+                class={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                  fxv.preferred_currency === "USD"
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                    : fxv.preferred_currency === "IDR"
+                      ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-300"
+                      : "border-slate-500/40 bg-slate-700/40 text-slate-200"
+                }`}
+              >
+                {formatCleanLabel(fxv.preferred_currency)}
+              </span>
+              <h3 class="text-sm font-outfit font-bold text-white">
+                {formatCleanLabel(
+                  $language === "en" ? fxv.headline_en : fxv.headline_id,
+                )}
+              </h3>
+            </div>
+            <div class="text-xs text-slate-300 leading-snug line-clamp-2">
+              {formatCleanLabel(
+                $language === "en" ? fxv.summary_en : fxv.summary_id,
+              )}
+            </div>
+          </div>
+
+          <div
+            class="grid grid-cols-3 md:grid-cols-1 gap-2 shrink-0 text-[11px] bg-[#060911] border border-white/10 rounded p-2.5 min-w-[200px]"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-slate-400 font-medium">USD/IDR</span>
+              <span class="font-mono tabular-nums text-white font-bold">
+                {fxv.usd_idr_display}
+              </span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-slate-400 font-medium">DXY</span>
+              <span class="font-mono tabular-nums text-slate-200 font-semibold">
+                {fxv.dxy_display}
+              </span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-slate-400 font-medium">Spread</span>
+              <span class="font-mono tabular-nums text-amber-300 font-semibold">
+                {fxv.rate_spread_display}
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+    {/if}
+
+    {#if advisorData.current_vs_forecast?.length > 0}
+      <section
+        aria-label={$language === "en"
+          ? "Key Macro Indicators"
+          : "Indikator Makro Utama"}
+        class="space-y-3"
+      >
+        <h2 class="section-title-dashboard flex items-center gap-2">
+          <ChartBar size={20} weight="bold" class="text-amber-400 shrink-0" />
+          <span>
+            {$language === "en"
+              ? "Key Macro Indicators"
+              : "Indikator Makro Utama"}
+          </span>
+        </h2>
+
+        <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+          {#each advisorData.current_vs_forecast as item}
+            {@const bearish = isMetricBearish(item.direction)}
+            <div
+              class={`bg-[#0A0E17] border border-white/10 rounded ${$layoutPrefs.compact ? "p-3" : "p-3.5"}`}
+            >
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <div class="text-[11px] font-semibold text-slate-300 truncate">
+                  {$language === "en" ? item.label_en : item.label_id}
+                </div>
+                {#if bearish}
+                  <span
+                    aria-label="Bearish"
+                    title="Bearish"
+                    class="w-5 h-5 rounded bg-rose-500/15 border border-rose-500/35 text-rose-400 flex items-center justify-center shrink-0"
+                  >
+                    <TrendDown size={12} weight="bold" />
+                  </span>
+                {:else}
+                  <span
+                    aria-label="Bullish"
+                    title="Bullish"
+                    class="w-5 h-5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center shrink-0"
+                  >
+                    <TrendUp size={12} weight="bold" />
+                  </span>
+                {/if}
+              </div>
+              <div
+                class="text-xs sm:text-sm font-mono font-bold text-white tabular-nums truncate"
+              >
+                {item.current_display}
+              </div>
+              <div
+                class="text-[10px] font-mono text-amber-300 tabular-nums truncate mt-0.5"
+              >
+                {item.forecast_display}
+              </div>
+            </div>
           {/each}
+        </div>
+      </section>
+    {/if}
+
+    <section
+      aria-label="AI Trader Expert Feature"
+      class="space-y-3"
+    >
+      <h2 class="section-title-dashboard flex items-center gap-2">
+        <Crown size={20} weight="fill" class="text-amber-400 shrink-0" />
+        <span>AI Trader Expert Feature</span>
+      </h2>
+      <GoldAnalysisCtaCard />
+    </section>
+
+    <CategorizedNewsSummarySection
+      digests={advisorData.categorized_news_digests || []}
+      {isLoading}
+      gridColumns={$layoutPrefs.newsColumns}
+      compact={$layoutPrefs.compact}
+      embeddedMode={true}
+    />
+  {/if}
+</div>
+
+{#if selectedDetailReport}
+  {@const rep = selectedDetailReport}
+  {@const winHorizon = getWinningHorizon(rep)}
+  {@const winDecision = getWinningDecision(rep)}
+  {@const winScore = getWinningScore(rep)}
+  {@const logoSrc = ASSET_LOGOS[rep.asset_class]}
+  {@const repName =
+    $language === "en" ? rep.display_name_en : rep.display_name_id}
+  {@const cardRoute =
+    rep.target_route ||
+    ASSET_ROUTES[rep.asset_class] ||
+    "/market-system?market=macro"}
+
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 font-inter"
+    on:click={closeDetailModal}
+    role="presentation"
+  >
+    <div
+      class="bg-[#060911] border border-white/15 rounded-xl w-full max-w-2xl max-h-[88vh] overflow-y-auto p-4 sm:p-5 space-y-3 shadow-2xl"
+      role="dialog"
+      aria-modal="true"
+      aria-label={repName}
+      tabindex="-1"
+      on:click|stopPropagation
+      on:keydown|stopPropagation
+    >
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <a
+            href={cardRoute}
+            aria-label={$language === "en"
+              ? `Open ${repName} page`
+              : `Buka halaman ${repName}`}
+            title={$language === "en"
+              ? `Open ${repName} page`
+              : `Buka halaman ${repName}`}
+            class="shrink-0 hover:opacity-85 transition-opacity cursor-pointer"
+          >
+            {#if logoSrc}
+              <img
+                src={logoSrc}
+                alt={rep.benchmark_ticker}
+                class="w-9 h-9 rounded bg-[#0A0E17] border border-white/10 p-0.5 object-contain"
+              />
+            {:else if rep.asset_class === "CASH_USD"}
+              <div
+                class="w-9 h-9 rounded bg-[#0A0E17] border border-emerald-500/30 flex items-center justify-center text-emerald-300"
+              >
+                <CurrencyDollar size={18} weight="bold" />
+              </div>
+            {:else if rep.asset_class === "CASH_IDR"}
+              <div
+                class="w-9 h-9 rounded bg-[#0A0E17] border border-rose-500/30 flex items-center justify-center text-xs font-mono font-bold text-rose-300"
+              >
+                Rp
+              </div>
+            {:else}
+              <div
+                class="w-9 h-9 rounded bg-[#0A0E17] border border-white/10 flex items-center justify-center text-sky-400"
+              >
+                <Bank size={18} weight="bold" />
+              </div>
+            {/if}
+          </a>
+
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <h3
+                class="text-base sm:text-lg font-outfit font-bold text-white truncate"
+              >
+                {repName}
+              </h3>
+              <a
+                href={cardRoute}
+                aria-label={$language === "en"
+                  ? `Open ${repName} page`
+                  : `Buka halaman ${repName}`}
+                title={$language === "en"
+                  ? `Open ${repName} page`
+                  : `Buka halaman ${repName}`}
+                class="p-0.5 rounded bg-[#0A0E17] hover:bg-slate-800 border border-white/10 text-slate-400 hover:text-white transition-colors cursor-pointer shrink-0"
+              >
+                <ArrowUpRight size={13} />
+              </a>
+            </div>
+            <div class="text-xs font-mono text-slate-400 truncate">
+              {rep.benchmark_ticker}
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-start gap-2 shrink-0">
+          <div class="flex flex-col items-end gap-1">
+            <div class="flex items-center gap-1">
+              <span
+                class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/35"
+              >
+                {horizonLabel(winHorizon)}
+              </span>
+              <span
+                class={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold tracking-wide border ${actionBadgeClass(winDecision)}`}
+              >
+                <span
+                  class={`w-1.5 h-1.5 rounded-full ${actionDotClass(winDecision)}`}
+                ></span>
+                {actionBadgeLabel(winDecision, $language)}
+              </span>
+            </div>
+            <span
+              class={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${healthBadgeClass(winScore)}`}
+            >
+              <span class="font-mono tabular-nums">
+                {winScore != null ? `${winScore}/100` : "-"}
+              </span>
+              · {formatHealthLabel(rep.health_label, $language)}
+            </span>
+          </div>
+
           <button
             type="button"
-            on:click={toggleCompact}
-            class={`px-2 py-0.5 rounded border cursor-pointer ${
-              layoutPrefs.compact
-                ? 'bg-sky-500/20 text-sky-300 border-sky-500/40 font-bold'
-                : 'bg-[#060911] text-slate-400 border-white/10 hover:text-white'
-            }`}
+            on:click={closeDetailModal}
+            aria-label={$language === "en" ? "Close" : "Tutup"}
+            class="w-7 h-7 rounded flex items-center justify-center bg-[#0A0E17] hover:bg-slate-800 border border-white/10 text-slate-400 hover:text-white transition-colors cursor-pointer"
           >
-            {layoutPrefs.compact ? 'Compact' : 'Standard'}
-          </button>
-          <button
-            type="button"
-            on:click={resetLayout}
-            class="px-2 py-0.5 rounded border border-white/10 bg-[#060911] text-slate-300 hover:text-white cursor-pointer"
-          >
-            Reset
+            <X size={14} />
           </button>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-        {#each layoutPrefs.order as blockId, idx}
-          {@const isHidden = layoutPrefs.hidden[blockId]}
-          <div class="flex items-center justify-between gap-2 bg-[#060911] border border-white/10 rounded px-2.5 py-1.5">
-            <span class={isHidden ? 'text-slate-500 line-through truncate' : 'text-slate-200 truncate'}>
-              {$language === 'en' ? BLOCK_LABELS_EN[blockId] : BLOCK_LABELS_ID[blockId]}
-            </span>
-            <div class="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                disabled={idx === 0}
-                on:click={() => moveBlock(blockId, -1)}
-                aria-label="Move up"
-                class="p-1 rounded bg-slate-900 text-slate-400 hover:text-white disabled:opacity-30 cursor-pointer"
-              >
-                <ArrowUp size={12} />
-              </button>
-              <button
-                type="button"
-                disabled={idx === layoutPrefs.order.length - 1}
-                on:click={() => moveBlock(blockId, 1)}
-                aria-label="Move down"
-                class="p-1 rounded bg-slate-900 text-slate-400 hover:text-white disabled:opacity-30 cursor-pointer"
-              >
-                <ArrowDown size={12} />
-              </button>
-              <button
-                type="button"
-                on:click={() => toggleBlock(blockId)}
-                aria-label="Toggle visibility"
-                class={`p-1 rounded cursor-pointer ${isHidden ? 'bg-slate-900 text-slate-500' : 'bg-slate-900 text-emerald-400'}`}
-              >
-                {#if isHidden}
-                  <EyeSlash size={12} />
-                {:else}
-                  <Eye size={12} />
-                {/if}
-              </button>
-            </div>
+      <div class="bg-[#0A0E17] border border-white/10 rounded p-3 space-y-2.5">
+        <p
+          class="text-xs sm:text-[13px] text-slate-100 leading-relaxed font-medium"
+        >
+          {formatCleanLabel(
+            $language === "en"
+              ? rep.newbie_action_en || rep.reasoning_en
+              : rep.newbie_action_id || rep.reasoning_id,
+          )}
+        </p>
+
+        {#if rep.current_signal_id || rep.current_signal_en || rep.forecast_outlook_id || rep.forecast_outlook_en}
+          <div
+            class="space-y-1.5 pt-1.5 border-t border-white/5 text-xs leading-relaxed text-slate-300"
+          >
+            {#if $language === "en" ? rep.current_signal_en : rep.current_signal_id}
+              <p>
+                <strong class="text-white">
+                  {$language === "en" ? "Signal:" : "Sinyal:"}
+                </strong>
+                {formatCleanLabel(
+                  $language === "en"
+                    ? rep.current_signal_en
+                    : rep.current_signal_id,
+                )}
+              </p>
+            {/if}
+            {#if $language === "en" ? rep.forecast_outlook_en : rep.forecast_outlook_id}
+              <p class="text-slate-200">
+                <strong class="text-emerald-300">
+                  {$language === "en"
+                    ? "Advisor Outlook:"
+                    : "Pandangan Penasihat:"}
+                </strong>
+                {formatCleanLabel(
+                  $language === "en"
+                    ? rep.forecast_outlook_en
+                    : rep.forecast_outlook_id,
+                )}
+              </p>
+            {/if}
           </div>
-        {/each}
+        {/if}
+
+        <div
+          class="space-y-2 pt-2 border-t border-white/5 text-xs leading-relaxed"
+        >
+          <div>
+            <span class="font-semibold text-slate-200">
+              1. {$language === "en" ? "Macro" : "Makro"}:
+            </span>
+            <span class="text-slate-300">
+              {formatCleanLabel(
+                $language === "en" ? rep.tier_1_macro_en : rep.tier_1_macro_id,
+              )}
+            </span>
+          </div>
+          <div>
+            <span class="font-semibold text-slate-200">
+              2. {$language === "en" ? "Sector" : "Sektor"}:
+            </span>
+            <span class="text-slate-300">
+              {formatCleanLabel(
+                $language === "en"
+                  ? rep.tier_2_sector_en
+                  : rep.tier_2_sector_id,
+              )}
+            </span>
+          </div>
+          <div>
+            <span class="font-semibold text-slate-200">
+              3. {$language === "en" ? "Tech" : "Teknikal"}:
+            </span>
+            <span class="text-slate-300">
+              {formatCleanLabel(
+                $language === "en"
+                  ? rep.tier_3_instrument_en
+                  : rep.tier_3_instrument_id,
+              )}
+            </span>
+          </div>
+        </div>
+
+        <div
+          class="pt-2 border-t border-white/5 text-xs flex flex-wrap items-center justify-between gap-2 text-slate-300"
+        >
+          <span>
+            RSI: <strong class="font-mono tabular-nums text-white">
+              {rep.technical_summary
+                ? rep.technical_summary.rsi_14.toFixed(1)
+                : "-"}
+            </strong>
+          </span>
+          <span>
+            EMA21:
+            <strong
+              class={`font-mono tabular-nums ${rep.technical_summary && rep.technical_summary.ma_distance_pct >= 0 ? "text-amber-300" : "text-emerald-300"}`}
+            >
+              {rep.technical_summary
+                ? `${rep.technical_summary.ma_distance_pct >= 0 ? "+" : ""}${rep.technical_summary.ma_distance_pct.toFixed(2)}%`
+                : "-"}
+            </strong>
+          </span>
+          <span>
+            SMC: <strong class="text-sky-300 font-semibold">
+              {formatCleanLabel(rep.technical_summary?.smc_bias)}
+            </strong>
+          </span>
+        </div>
+
+        {#if rep.leading_drivers?.length > 0 || rep.risk_factors?.length > 0}
+          <div
+            class="pt-2 border-t border-white/5 text-xs text-slate-300 space-y-1"
+          >
+            {#if rep.leading_drivers?.length > 0}
+              <div>
+                <span class="text-emerald-400 font-bold">+</span>
+                {(rep.leading_drivers || [])
+                  .map((x: string) => formatCleanLabel(x))
+                  .join(" · ")}
+              </div>
+            {/if}
+            {#if rep.risk_factors?.length > 0}
+              <div>
+                <span class="text-rose-400 font-bold">-</span>
+                {(rep.risk_factors || [])
+                  .map((x: string) => formatCleanLabel(x))
+                  .join(" · ")}
+              </div>
+            {/if}
+          </div>
+        {/if}
+      </div>
+
+      <div
+        class="flex items-center justify-between gap-2 pt-2 border-t border-white/10"
+      >
+        <div class="flex flex-wrap gap-1.5">
+          {#each rep.example_instruments || [] as inst}
+            <button
+              type="button"
+              on:click={() => {
+                closeDetailModal();
+                onSelectInstrument(inst);
+              }}
+              class="px-2 py-0.5 rounded bg-[#0A0E17] hover:bg-slate-800 border border-white/10 text-[11px] font-mono text-slate-300 hover:text-white cursor-pointer"
+            >
+              {inst}
+            </button>
+          {/each}
+        </div>
+        <button
+          type="button"
+          on:click={closeDetailModal}
+          class="px-3 py-1 rounded bg-[#0A0E17] hover:bg-slate-800 border border-white/10 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+        >
+          {$language === "en" ? "Close" : "Tutup"}
+        </button>
       </div>
     </div>
-  {/if}
-
-  {#if errorMsg && !advisorData}
-    <div class="bg-[#0A0E17] border border-rose-500/30 rounded-md p-4 text-xs font-mono text-rose-300">
-      {errorMsg}
-    </div>
-  {:else if isLoading && !advisorData}
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-      <div class="h-32 rounded-md bg-[#0A0E17] border border-white/10 animate-pulse"></div>
-      <div class="h-32 rounded-md bg-[#0A0E17] border border-white/10 animate-pulse"></div>
-    </div>
-  {:else if advisorData}
-    {#each layoutPrefs.order as blockId (blockId)}
-      {#if !layoutPrefs.hidden[blockId]}
-        {#if blockId === 'verdict'}
-          <!-- Block: AI Expert Recommendation (Short-Term & Long-Term) -->
-          <section class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            {#each [advisorData.short_term_decision, advisorData.long_term_decision] as dec}
-              {#if dec}
-                <div class={`bg-[#0A0E17] border border-white/10 rounded-md flex flex-col justify-between gap-2.5 ${layoutPrefs.compact ? 'p-3.5' : 'p-4'}`}>
-                  <div class="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
-                    <div class="flex items-center gap-2 text-xs font-mono font-bold text-slate-300 uppercase">
-                      {#if dec.horizon === 'SHORT_TERM'}
-                        <TrendUp size={15} class="text-sky-400" />
-                      {:else}
-                        <ShieldCheck size={15} class="text-emerald-400" />
-                      {/if}
-                      <span>{$language === 'en' ? dec.horizon_label_en : dec.horizon_label_id}</span>
-                    </div>
-                    <div class="flex items-center gap-2">
-                      <span class="text-[11px] font-semibold text-slate-400">
-                        {$language === 'en' ? 'AI Expert Recommendation:' : 'Rekomendasi AI Expert:'}
-                      </span>
-                      <span class={`px-2 py-0.5 rounded text-[11px] font-mono font-bold border ${actionBadgeClass(dec.headline_action)}`}>
-                        {actionBadgeLabel(dec.headline_action)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs font-mono">
-                    <div class="bg-[#060911] border border-white/10 rounded px-2.5 py-2">
-                      <div class="text-[10px] text-slate-500 mb-0.5">{$language === 'en' ? 'PRIMARY' : 'UTAMA'}</div>
-                      <div class="text-emerald-300 font-semibold truncate" title={formatAssetList(dec.primary_asset_classes)}>
-                        {formatAssetList(dec.primary_asset_classes)}
-                      </div>
-                    </div>
-                    <div class="bg-[#060911] border border-white/10 rounded px-2.5 py-2">
-                      <div class="text-[10px] text-slate-500 mb-0.5">{$language === 'en' ? 'ACCUMULATE' : 'AKUMULASI'}</div>
-                      <div class="text-sky-300 font-semibold truncate" title={formatAssetList(dec.accumulate_on_weakness_classes)}>
-                        {formatAssetList(dec.accumulate_on_weakness_classes)}
-                      </div>
-                    </div>
-                    <div class="bg-[#060911] border border-white/10 rounded px-2.5 py-2">
-                      <div class="text-[10px] text-slate-500 mb-0.5">{$language === 'en' ? 'AVOID' : 'WASPADA'}</div>
-                      <div class="text-amber-300 font-semibold truncate" title={formatAssetList(dec.cautious_or_avoid_classes)}>
-                        {formatAssetList(dec.cautious_or_avoid_classes)}
-                      </div>
-                    </div>
-                  </div>
-
-                  {#if dec.key_catalysts && dec.key_catalysts.length > 0}
-                    <div class="text-[11px] font-mono text-slate-400 truncate">
-                      <span class="text-slate-500 mr-1">{$language === 'en' ? 'Catalyst:' : 'Katalis:'}</span>
-                      {dec.key_catalysts.join(' · ')}
-                    </div>
-                  {/if}
-                </div>
-              {/if}
-            {/each}
-          </section>
-        {:else if blockId === 'telemetry' && advisorData.current_vs_forecast?.length > 0}
-          <!-- Block: Current vs Forecast Telemetry Strip -->
-          <section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            {#each advisorData.current_vs_forecast as item}
-              <div class={`bg-[#0A0E17] border border-white/10 rounded-md font-mono ${layoutPrefs.compact ? 'p-3' : 'p-3.5'}`}>
-                <div class="text-[11px] font-sans font-bold text-slate-300 truncate mb-1">
-                  {$language === 'en' ? item.label_en : item.label_id}
-                </div>
-                <div class="text-sm font-bold text-white tabular-nums truncate">
-                  {item.current_display}
-                </div>
-                <div class="text-[11px] text-amber-300 tabular-nums truncate mt-0.5">
-                  Est: {item.forecast_display}
-                </div>
-              </div>
-            {/each}
-          </section>
-        {:else if blockId === 'subagents'}
-          <!-- Block: 6 Sector & Asset-Class Sub-Agents -->
-          <section class={`bg-[#0A0E17] border border-white/10 rounded-md ${layoutPrefs.compact ? 'p-3.5' : 'p-4 sm:p-5'}`}>
-            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-white/10">
-              <span class="text-xs font-mono font-bold uppercase tracking-wider text-slate-300">
-                {$language === 'en' ? 'Sector & Asset-Class Sub-Agents' : 'Sub-Agent Sektor & Kelas Aset'}
-              </span>
-              <div class="flex items-center gap-1 text-[11px]">
-                {#each [
-                  { key: 'ALL', labelId: 'Semua', labelEn: 'All' },
-                  { key: 'SHORT_TERM', labelId: 'Jangka Pendek', labelEn: 'Short-Term' },
-                  { key: 'LONG_TERM', labelId: 'Jangka Panjang', labelEn: 'Long-Term' },
-                ] as tab}
-                  <button
-                    type="button"
-                    on:click={() => (horizonFilter = tab.key as any)}
-                    class={`px-2.5 py-1 rounded font-semibold border transition-colors cursor-pointer ${
-                      horizonFilter === tab.key
-                        ? 'bg-[#E1242E] text-white border-[#E1242E]'
-                        : 'bg-[#060911] text-slate-400 border-white/10 hover:text-white'
-                    }`}
-                  >
-                    {$language === 'en' ? tab.labelEn : tab.labelId}
-                  </button>
-                {/each}
-              </div>
-            </div>
-
-            <div class={`grid ${subGridClass} gap-3`}>
-              {#each advisorData.sub_agent_reports as rep}
-                {@const activeDecision =
-                  horizonFilter === 'SHORT_TERM'
-                    ? rep.short_term_decision
-                    : horizonFilter === 'LONG_TERM'
-                    ? rep.long_term_decision
-                    : rep.index_decision}
-                {@const isExpanded = expandedAsset === rep.asset_class}
-                {@const logoSrc = ASSET_LOGOS[rep.asset_class]}
-
-                <div class={`bg-[#060911] border border-white/10 rounded flex flex-col justify-between gap-2.5 ${layoutPrefs.compact ? 'p-3' : 'p-3.5'}`}>
-                  <div>
-                    <div class="flex items-center justify-between gap-2 mb-2.5">
-                      <div class="flex items-center gap-2 min-w-0">
-                        {#if logoSrc}
-                          <img
-                            src={logoSrc}
-                            alt={rep.benchmark_ticker}
-                            class="w-7 h-7 rounded bg-[#0A0E17] border border-white/10 p-0.5 object-contain shrink-0"
-                          />
-                        {:else}
-                          <div class="w-7 h-7 rounded bg-[#0A0E17] border border-white/10 flex items-center justify-center text-sky-400 shrink-0">
-                            <Bank size={15} weight="bold" />
-                          </div>
-                        {/if}
-                        <div class="min-w-0">
-                          <h3 class="text-sm font-outfit font-bold text-white truncate">
-                            {$language === 'en' ? rep.display_name_en : rep.display_name_id}
-                          </h3>
-                          <div class="text-[10px] font-mono text-slate-500">
-                            {rep.benchmark_ticker}
-                          </div>
-                        </div>
-                      </div>
-                      <span class={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border shrink-0 ${actionBadgeClass(activeDecision)}`}>
-                        {actionBadgeLabel(activeDecision)}
-                      </span>
-                    </div>
-
-                    <!-- Sharp Telemetry Row -->
-                    <div class="grid grid-cols-4 gap-1 bg-[#0A0E17] border border-white/5 rounded px-2 py-1.5 text-[10px] font-mono tabular-nums text-center">
-                      <div>
-                        <span class="text-slate-500 block">ST</span>
-                        <span class="text-slate-200 font-bold">{rep.short_term_decision === 'WAIT_AND_SEE' ? 'WAIT' : rep.short_term_decision === 'ACCUMULATION' ? 'ACCUM' : rep.short_term_decision === 'BE_CAREFUL' ? 'CARE' : rep.short_term_decision}</span>
-                      </div>
-                      <div>
-                        <span class="text-slate-500 block">LT</span>
-                        <span class="text-slate-200 font-bold">{rep.long_term_decision === 'WAIT_AND_SEE' ? 'WAIT' : rep.long_term_decision === 'ACCUMULATION' ? 'ACCUM' : rep.long_term_decision === 'BE_CAREFUL' ? 'CARE' : rep.long_term_decision}</span>
-                      </div>
-                      <div>
-                        <span class="text-slate-500 block">RSI</span>
-                        <span class="text-white font-bold">{rep.technical_summary ? rep.technical_summary.rsi_14.toFixed(1) : '-'}</span>
-                      </div>
-                      <div>
-                        <span class="text-slate-500 block">MA21</span>
-                        <span class={rep.technical_summary && rep.technical_summary.ma_distance_pct >= 0 ? 'text-amber-300 font-bold' : 'text-emerald-300 font-bold'}>
-                          {rep.technical_summary ? `${rep.technical_summary.ma_distance_pct >= 0 ? '+' : ''}${rep.technical_summary.ma_distance_pct.toFixed(1)}%` : '-'}
-                        </span>
-                      </div>
-                    </div>
-
-                    {#if isExpanded}
-                      <div class="mt-2 pt-2 border-t border-white/10 text-[11px] font-mono text-slate-300 space-y-1">
-                        <div>SMC: {rep.technical_summary?.smc_bias || '-'}</div>
-                        <div class="text-slate-400">{$language === 'en' ? rep.reasoning_en : rep.reasoning_id}</div>
-                      </div>
-                    {/if}
-                  </div>
-
-                  <div class="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
-                    <div class="flex flex-wrap gap-1">
-                      {#each rep.example_instruments || [] as inst}
-                        <button
-                          type="button"
-                          on:click={() => onSelectInstrument(inst)}
-                          class="px-1.5 py-0.5 rounded bg-[#0A0E17] hover:bg-slate-800 border border-white/10 text-[10px] font-mono text-slate-300 hover:text-white cursor-pointer"
-                        >
-                          {inst}
-                        </button>
-                      {/each}
-                    </div>
-                    <button
-                      type="button"
-                      on:click={() => (expandedAsset = isExpanded ? null : rep.asset_class)}
-                      class="text-[10px] font-mono text-slate-400 hover:text-white cursor-pointer shrink-0"
-                    >
-                      {isExpanded ? '-' : '+'}
-                    </button>
-                  </div>
-                </div>
-              {/each}
-            </div>
-          </section>
-        {:else if blockId === 'news'}
-          <CategorizedNewsSummarySection
-            digests={advisorData.categorized_news_digests || []}
-            isLoading={isLoading}
-            gridColumns={layoutPrefs.columns}
-            compact={layoutPrefs.compact}
-          />
-        {/if}
-      {/if}
-    {/each}
-  {/if}
-</div>
+  </div>
+{/if}

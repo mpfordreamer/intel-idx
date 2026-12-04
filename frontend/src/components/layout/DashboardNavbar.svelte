@@ -57,7 +57,7 @@
     <!-- Left Navigation: Icon-Only Back to Landing Page + Brand Logo Stacked -->
     <div class="flex items-center gap-3">
       <a
-        href="/"
+        href="/?landing=1"
         aria-label={$language === "en" ? "Back to Landing Page" : "Kembali ke Halaman Utama"}
         title={$language === "en" ? "Landing Page" : "Halaman Utama"}
         class="w-9 h-9 rounded-xl bg-slate-900/75 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/5 hover:border-white/15 transition-all flex items-center justify-center shrink-0"
@@ -106,14 +106,14 @@
         </a>
       {/each}
 
-      <!-- Distinct Docs Utility Layout (Separated from asset market tabs) -->
+      <!-- API Docs Utility Button -->
       <div class="h-4 w-px bg-white/10 mx-1"></div>
       <a
         href="/docs"
-        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-medium text-slate-400 hover:text-white bg-slate-900/60 hover:bg-slate-800 border border-white/5 hover:border-white/15 transition-all shadow-sm group"
-        title="Documentation & Methodology"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:text-white bg-slate-900/90 hover:bg-slate-800 border border-white/10 transition-all"
+        title={$language === 'en' ? 'API Integration Guide' : 'Panduan Integrasi API'}
       >
-        <FileText size={14} class="text-slate-400 group-hover:text-amber-400 transition-colors" />
+        <FileText size={14} weight="bold" />
         <span>Docs</span>
       </a>
     </nav>
@@ -170,15 +170,15 @@
         {/each}
       </div>
 
-      <!-- Distinct Docs Utility Row for Mobile -->
+      <!-- API Docs Row for Mobile -->
       <div class="pt-2 border-t border-white/5">
         <a
           href="/docs"
           on:click={() => (mobileOpen = false)}
-          class="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-mono font-medium text-slate-300 bg-slate-900/80 hover:bg-slate-800 border border-white/5 hover:border-white/15 transition-all"
+          class="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-200 bg-slate-900/90 hover:bg-slate-800 hover:text-white border border-white/10 transition-all"
         >
-          <FileText size={15} class="text-amber-400" />
-          <span>{$language === 'en' ? 'System Documentation (Docs)' : 'Dokumentasi Sistem (Docs)'}</span>
+          <FileText size={15} weight="bold" />
+          <span>Docs</span>
         </a>
       </div>
     </div>

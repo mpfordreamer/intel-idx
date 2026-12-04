@@ -230,7 +230,7 @@ export const stockGridService = {
    */
   async getMultiTimeframeChart(
     ticker: string,
-    timeframe: string = "1D",
+    timeframe: string = "1Y",
     forceRefresh: boolean = false,
     interval?: string
   ): Promise<any> {
@@ -244,10 +244,16 @@ export const stockGridService = {
     if (asset && !forceRefresh) {
       try {
         const cached = await getAssetTimeframeChart(asset, cacheKeySuffix);
-        // TTL: 1D = 60s, 1W = 5m, 1M = 15m, 1Y = 1h, 3Y = 2h, 5Y = 6h
+        const intervalTtlMap: Record<string, number> = {
+          "1m": 60_000,
+          "5m": 300_000,
+          "15m": 900_000,
+          "30m": 1_800_000,
+          "1h": 3_600_000,
+        };
         const ttlMs =
           tf === "1D"
-            ? 60000
+            ? (intervalTtlMap[effItv] ?? 300_000)
             : tf === "1W"
             ? 300000
             : tf === "1M"

@@ -332,7 +332,7 @@ class ChatAgentService:
                     "1. On-Chain & Siklus Pasokan",
                     f"- Harga Terkini: ${btc.spot_price_usd:,.2f} USD ({btc.change_24h_pct:+0.2f}%).",
                     f"- Fase Pasokan: {btc.halving_phase_label} ({btc.days_since_halving} hari pasca halving).",
-                    f"- Arus Dana Spot ETF (7D Net Inflow): ${btc.etf_net_inflow_7d_usd_million}M USD.",
+                    f"- Arus Dana Spot ETF (7D Net Inflow): {f'${btc.etf_net_inflow_7d_usd_million:,.1f}M USD' if btc.etf_net_inflow_7d_usd_million is not None else 'Menunggu sinkronisasi data live'}.",
                     "",
                     "2. Struktur Likuiditas & SMC",
                     f"- Level Kunci: {piv_str}",
@@ -797,9 +797,14 @@ class ChatAgentService:
                         btc_d = macro.bitcoin_btcusd
                         tech = btc_d.technical_pattern
                         tech_desc = f"Pivot: ${tech.pivot_point}, S1: ${tech.support_levels[0]}, R1: ${tech.resistance_levels[0]}, Pattern: {tech.current_pattern}, SMC: {tech.smc_key_levels}" if tech else "Technical data pending"
+                        etf_desc = (
+                            f", ETF Net Inflow 7D: ${btc_d.etf_net_inflow_7d_usd_million:,.1f}M"
+                            if btc_d.etf_net_inflow_7d_usd_million is not None
+                            else ""
+                        )
                         context_content.append(
                             f"[DATA PASAR BITCOIN TERUPDATE]: Harga: ${btc_d.spot_price_usd} USD ({btc_d.change_24h_pct:+0.2f}%), "
-                            f"Halving: {btc_d.halving_phase_label} ({btc_d.days_since_halving} hari), ETF Net Inflow 7D: ${btc_d.etf_net_inflow_7d_usd_million}M. "
+                            f"Halving: {btc_d.halving_phase_label} ({btc_d.days_since_halving} hari){etf_desc}. "
                             f"{tech_desc}"
                         )
                         context_sources.append("Bitcoin On-Chain & SMC Technical Engine")

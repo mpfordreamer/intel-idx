@@ -1,4 +1,5 @@
 from app.models.base import Base
+from app.models.api_key_model import PublicApiKey
 from app.models.event_model import CorporateEvent
 from app.models.user_model import User, UserSubscription
 from app.models.alert_log_model import AlertLog
@@ -9,6 +10,7 @@ from app.models.realtime_quote_model import RealtimeMarketQuote
 
 __all__ = [
     "Base",
+    "PublicApiKey",
     "CorporateEvent",
     "User",
     "UserSubscription",

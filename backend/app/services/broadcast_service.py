@@ -127,7 +127,7 @@ class BroadcastService:
                 "discord": [settings.DISCORD_WEBHOOK_URL_US] if settings.DISCORD_WEBHOOK_URL_US else [],
             },
             "macro": {
-                "whatsapp": [settings.BROADCAST_CHAT_ID_TERNAK_NEWS] if settings.BROADCAST_CHAT_ID_TERNAK_NEWS else [],
+                "whatsapp": [settings.BROADCAST_CHAT_ID_ANNOUNCEMENTS] if settings.BROADCAST_CHAT_ID_ANNOUNCEMENTS else [],
                 "telegram": [settings.TELEGRAM_CHAT_ID_MACRO] if settings.TELEGRAM_CHAT_ID_MACRO else [],
                 "discord": [settings.DISCORD_WEBHOOK_URL_MACRO] if settings.DISCORD_WEBHOOK_URL_MACRO else [],
             },
@@ -254,7 +254,7 @@ class BroadcastService:
                 val = getattr(settings, "BROADCAST_CHAT_ID_SP500", None)
                 return [val] if val else []
             elif canonical_cat == "macro":
-                val = getattr(settings, "BROADCAST_CHAT_ID_TERNAK_NEWS", None)
+                val = getattr(settings, "BROADCAST_CHAT_ID_ANNOUNCEMENTS", None)
                 return [val] if val else []
             elif canonical_cat == "idx":
                 val = getattr(settings, "BROADCAST_CHAT_ID", None)

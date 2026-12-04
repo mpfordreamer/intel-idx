@@ -607,28 +607,49 @@ scheduler.add_job(
 logger.info("Scheduled Sunday Weekly Macro Summary Broadcast (Sun 08:00 WIB / 01:00 UTC)")
 
 
+async def scheduled_fast_advisor_telemetry_refresh():
+    """Fast 30-minute telemetry sync updating live yields, FX, silver, OHLCV, and news without LLM cost."""
+    try:
+        from app.services.macro_advisor_service import MacroAdvisorService
+        res = await MacroAdvisorService().refresh_telemetry_only()
+        logger.debug(
+            f"Fast Multi-Asset telemetry sync done: group={res.primary_focus_decision.priority_1_group_decision.chosen_group}, "
+            f"pick={res.primary_focus_decision.priority_2_subclass_selection.chosen_asset_class}"
+        )
+    except Exception as exc:
+        logger.warning(f"Failed 30m Multi-Asset telemetry refresh: {exc}")
+
+
 async def scheduled_daily_macro_advisor_refresh():
-    """Daily job at 06:15 WIB (23:15 UTC) refreshing Hermes multi-asset analysis, technicals, and 6-category news."""
-    logger.info("Executing daily Multi-Asset Hermes Advisor refresh (06:15 WIB)...")
+    """Strategic 3x/day Hermes Thinking synthesis at Asia open (06:15 WIB), IDX midday (13:15 WIB), and US open (21:15 WIB)."""
+    logger.info("Executing Multi-Asset Advisor session synthesis refresh...")
     try:
         from app.services.macro_advisor_service import MacroAdvisorService
         svc = MacroAdvisorService()
-        res = await svc.get_advisor_recommendation(force_refresh=True)
+        res = await svc.get_advisor_recommendation(force_refresh=True, wait_for_llm=True)
         logger.info(
-            f"Daily Multi-Asset Advisor refresh done: regime={res.macro_regime}, engine={res.engine_used}, "
-            f"reports={len(res.sub_agent_reports)}, digests={len(res.categorized_news_digests)}"
+            f"Multi-Asset Advisor session refresh done: group={res.primary_focus_decision.priority_1_group_decision.chosen_group}, "
+            f"pick={res.primary_focus_decision.priority_2_subclass_selection.chosen_asset_class}, engine={res.engine_used}"
         )
     except Exception as exc:
-        logger.warning(f"Failed daily Multi-Asset Advisor refresh: {exc}")
+        logger.warning(f"Failed Multi-Asset Advisor session refresh: {exc}")
 
 
 scheduler.add_job(
+    scheduled_fast_advisor_telemetry_refresh,
+    'interval',
+    minutes=30,
+    id="macro_advisor_telemetry_30m",
+    replace_existing=True,
+    misfire_grace_time=900,
+)
+scheduler.add_job(
     scheduled_daily_macro_advisor_refresh,
     'cron',
-    hour=23,
+    hour='6,14,23',
     minute=15,
     id="daily_multi_asset_macro_advisor_refresh",
     replace_existing=True,
     misfire_grace_time=36000,
 )
-logger.info("Scheduled daily Multi-Asset Hermes Advisor refresh once every day at 06:15 WIB (23:15 UTC)")
+logger.info("Scheduled Multi-Asset Advisor: 30m live telemetry sync + 3x/day session reasoning (06:15, 13:15, 21:15 WIB)")

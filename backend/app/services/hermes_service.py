@@ -241,6 +241,7 @@ class HermesService:
         timeout_seconds: float = 90.0,
         router_domain: str = "global",
         router_mode: Optional[str] = None,
+        thinking_mode: bool = False,
     ) -> str:
         """Send chat completion request via configured AI router (default, bifrost, or 9router)."""
         return await invoke_hermes_gateway(
@@ -253,6 +254,7 @@ class HermesService:
             timeout_seconds=timeout_seconds,
             router_domain=router_domain,
             router_mode=router_mode,
+            thinking_mode=thinking_mode,
         )
 
     @staticmethod
@@ -520,12 +522,12 @@ Sistematika Analisis Makro Forensik BTC/USD (Format Teks Bersih WhatsApp Tanpa T
 
         user_prompt = f"""Susun analisis makro forensik BTC/USD terkini.
 Data Pasar & On-Chain Terkini:
-- Harga Bitcoin Spot: {f'${btc_price_usd:,.2f} USD' if btc_price_usd else 'Sekitar $70,000 - $78,000 USD'}
-- US 10Y TIPS Real Yield: {f'{tips_real_yield:.2f}%' if tips_real_yield is not None else '1.62%'}
+- Harga Bitcoin Spot: {f'${btc_price_usd:,.2f} USD' if btc_price_usd else 'Data live tidak tersedia'}
+- US 10Y TIPS Real Yield: {f'{tips_real_yield:.2f}%' if tips_real_yield is not None else 'Data live tidak tersedia'}
 - Siklus Halving: {f'{halving_days} hari pasca-halving ke-4' if halving_days else 'Siklus ke-4 (2024-2028)'}
-- Arus ETF Spot Wall Street (7H): {f'${etf_inflow_7d:,.1f} Juta USD' if etf_inflow_7d is not None else '+US$ 850 Juta'}
-- Struktur SMC Kunci: {smc_levels or 'Support $72,500 | Resistance $81,200 | Order Block $70,800'}
-Konteks Tambahan: {context or 'Permintaan institusional ETF spot terus menyerap pasokan baru dari bursa derivatif.'}"""
+- Arus ETF Spot Wall Street (7H): {f'${etf_inflow_7d:,.1f} Juta USD' if etf_inflow_7d is not None else 'Data live tidak tersedia'}
+- Struktur SMC Kunci: {smc_levels or 'Menunggu kalkulasi teknikal live'}
+Konteks Tambahan: {context or 'Gunakan konteks makro dan teknikal live yang tersedia di atas.'}"""
 
         messages = [
             {"role": "system", "content": system_prompt},
@@ -1994,6 +1996,9 @@ Keluarkan format JSON murni:
         async def _safe_fetch_live_commodities() -> str:
             return await asyncio.wait_for(sec_svc.get_live_commodities_movement_id(), timeout=5.0)
 
+        async def _safe_fetch_idx_macro() -> Dict[str, Any]:
+            return await asyncio.wait_for(self.get_indonesian_macro_subagent(), timeout=8.0)
+
         (
             scanner_res,
             news_res,
@@ -2002,6 +2007,7 @@ Keluarkan format JSON murni:
             currencies_res,
             live_comm_res,
             trending_res,
+            idx_macro_res,
         ) = await asyncio.gather(
             FundamentalScraperService.fetch_all_idx_fundamentals_scanner(),
             idx_svc.get_news(limit=40),
@@ -2010,6 +2016,7 @@ Keluarkan format JSON murni:
             _safe_fetch_currencies(),
             _safe_fetch_live_commodities(),
             idx_svc.get_multi_horizon_catalysts(),
+            _safe_fetch_idx_macro(),
             return_exceptions=True,
         )
 
@@ -2144,6 +2151,17 @@ Keluarkan format JSON murni:
                     if raw_cp is not None:
                         currency_pcts[code] = raw_cp
 
+        idx_macro_live: Dict[str, Any] = idx_macro_res if isinstance(idx_macro_res, dict) else {}
+        idx_macro_vars = idx_macro_live.get("evaluated_variables") or []
+        idx_macro_score = idx_macro_live.get("composite_macro_score", "-")
+        idx_macro_stance = idx_macro_live.get("stance_badge", "-")
+        idx_macro_health = idx_macro_live.get("macro_health_label", "-")
+        ri_macro_lines = "\n".join(
+            f"   - {v.get('variable_name')}: {v.get('raw_display')} ({v.get('health_status')}) - {v.get('assessment')}"
+            for v in idx_macro_vars[:7]
+            if isinstance(v, dict)
+        ) or "   - Data makro RI sedang disinkronkan dari scraper live."
+
         macro_live_line = (
             f"USD/IDR={currency_snapshot.get('USD/IDR', 'N/A')} | "
             f"DXY={currency_snapshot.get('DXY', 'N/A')} | "
@@ -2241,24 +2259,17 @@ BERITA IDX TERKINI ({', '.join(idx_news_sources) or 'CNBC Indonesia, Kontan, IDX
 KANDIDAT LIVE SCANNER TERKURASI:
 {shortlists['prompt_text']}
 
-HIERARKI ANALISIS WAJIB (TOP-DOWN APPROACH & 7 VARIABEL MAKRO INDONESIA):
-1. TINGKAT 1 — KONDISI MAKROEKONOMI INDONESIA (7 VARIABEL UTAMA):
-   - PDB: Pertumbuhan ekonomi nasional solid (~5.05% YoY ekspansi berdaya tahan).
-   - Inflasi: Terkendali aman (~1.71% YoY dalam batas sasaran BI 2.5% ± 1%).
-   - Tingkat Bunga: Siklus BI-Rate (6.00% vs Fed Funds Rate 4.75%) menopang likuiditas perbankan.
-   - Kurs Rupiah: Volatilitas USD/IDR (~Rp 15.800-16.200) berdampak pada margin eksportir USD-earner vs importir.
-   - Anggaran Defisit: Disiplin APBN terjaga sehat (< 3% PDB) dengan belanja modal terarah.
-   - Investasi Swasta: Realisasi PMA & PMDN kuat di proyek hilirisasi mineral, smelter, & energi hijau.
-   - Neraca Perdagangan & Pembayaran: Surplus ekspor bulanan beruntun didorong komoditas CPO, Nikel, Batubara.
-2. TINGKAT 2 — KONDISI SEKTORAL INDUSTRI BEI (11 SEKTOR IDX-IC):
-   - Model bisnis industri & rantai pasok.
-   - Pertumbuhan kredit industri OJK (Kredit perbankan +10.4% YoY, investasi industri +14.2%).
-   - Relaksasi pajak & insentif fiskal (PPN DTP properti 100%, Tax Holiday industri pionir smelter, insentif KLM BI).
-   - Kemudahan investasi industri & regulasi kepastian berusaha.
-3. TINGKAT 3 — KONDISI EMITEN (COMPANY CONDITION):
-   - Model bisnis perusahaan & keunggulan kompetitif struktural (Economic Moat).
+HIERARKI ANALISIS WAJIB (TOP-DOWN APPROACH & 7 VARIABEL MAKRO INDONESIA LIVE):
+1. TINGKAT 1 (KONDISI MAKROEKONOMI INDONESIA - SKOR {idx_macro_score}/100, {idx_macro_stance} / {idx_macro_health}):
+{ri_macro_lines}
+2. TINGKAT 2 (KONDISI SEKTORAL INDUSTRI BEI):
+   - Rotasi Sektor Live: {idx_sector_summary_line}
+   - Sinyal Komoditas Live: {commodity_signal_summary} ({commodity_spot_line})
+   - Pertimbangkan daya tahan margin terhadap BI-Rate, kurs USD/IDR, kredit perbankan, dan regulasi hilirisasi/fiskal sektor terkait.
+3. TINGKAT 3 (KONDISI EMITEN):
+   - Model bisnis perusahaan dan keunggulan kompetitif struktural (Economic Moat).
    - Profitabilitas riil (ROE >= 12%, Operating Margin sehat, Arus Kas Bersih FCF positif).
-   - Legalitas, kepemilikan PSP terpercaya, zero repo, zero transaksi berelasi berisiko.
+   - Legalitas, kepemilikan PSP terpercaya, bebas risiko repo.
    - Rekam jejak manajemen dan integritas tata kelola.
 
 KRITERIA GAYA TRADING:
@@ -2970,24 +2981,43 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
                 except Exception as e:
                     logger.debug(f"[get_top_down_ihsg_analysis] Disk cache read skipped: {e}")
 
-        # Live calculation / synthesis
+        # Live calculation / synthesis sourced from IndonesianMacroSubagent + Currency + Sectors + AI Picks
         from app.services.macro_service import MacroService
         from app.services.sector_service import SectorIntelligenceService
         macro_svc = MacroService()
         sec_svc = SectorIntelligenceService()
 
-        # Fetch live currencies for USD/IDR spot
-        usd_idr = 15850.0
+        id_macro_data: Dict[str, Any] = {}
+        try:
+            id_macro_data = await self.get_indonesian_macro_subagent(force_refresh=force_refresh)
+        except Exception as e:
+            logger.debug(f"[get_top_down_ihsg_analysis] IDX macro subagent fetch error: {e}")
+
+        def _extract_var(idx: int) -> Dict[str, Any]:
+            ev = id_macro_data.get("evaluated_variables") or []
+            return ev[idx] if idx < len(ev) and isinstance(ev[idx], dict) else {}
+
+        def _parse_num(raw: Any) -> float:
+            txt = str(raw or "")
+            m = re.search(r"[-+]?\d+(?:[.,]\d+)?", txt)
+            if not m:
+                return 0.0
+            return float(m.group(0).replace(",", "."))
+
+        usd_idr = 0.0
         try:
             currencies = await macro_svc.get_currency_quotes_data()
             if isinstance(currencies, list):
                 for c in currencies:
-                    if c.get("code") == "USD/IDR":
-                        raw_p = c.get("price")
-                        if raw_p:
-                            usd_idr = float(raw_p)
+                    if c.get("code") == "USD/IDR" and c.get("price"):
+                        usd_idr = float(c["price"])
+                        break
         except Exception as e:
             logger.debug(f"[get_top_down_ihsg_analysis] Currency fetch error: {e}")
+        if not usd_idr:
+            fx_raw = str(_extract_var(3).get("raw_display") or "")
+            fx_digits = re.sub(r"[^\d]", "", fx_raw.split("·")[0])
+            usd_idr = float(fx_digits) if fx_digits else 0.0
 
         # Sektor BEI
         sector_items: List[Dict[str, Any]] = []
@@ -2999,60 +3029,44 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
                     sector_items.append({
                         "sector_name": r.sector_name,
                         "stance": st,
-                        "business_model_outlook": "Model bisnis sektor didukung momentum permintaan domestik dan efisiensi rantai pasok.",
-                        "credit_growth_outlook": "Pertumbuhan kredit sektoral perbankan OJK berada pada tren ekspansif (>10% YoY).",
-                        "tax_and_incentive_support": "Didukung insentif perpajakan dan stimulus likuiditas makroprudensial terarah.",
-                        "ease_of_investment": "Peningkatan kepastian hukum berusaha dan integrasi izin berusaha satu pintu OSS.",
+                        "business_model_outlook": r.ai_thesis or "Mengikuti dinamika sektor BEI terkini.",
+                        "credit_growth_outlook": r.catalyst_notes or "Mengacu tren pembiayaan dan permintaan sektor terkait.",
+                        "tax_and_incentive_support": f"Stance sektor live: {r.stance}.",
+                        "ease_of_investment": "Terintegrasi regulasi perizinan sektor BEI berjalan.",
                     })
         except Exception as e:
             logger.debug(f"[get_top_down_ihsg_analysis] Sector fetch error: {e}")
 
-        if not sector_items:
-            sector_items = [
-                {
-                    "sector_name": "Financials (Perbankan & Jasa Keuangan)",
-                    "stance": "OVERWEIGHT",
-                    "business_model_outlook": "Model bisnis perbankan didukung dominasi dana murah (CASA > 80%) dan rasio NIM yang defensif.",
-                    "credit_growth_outlook": "Pertumbuhan kredit nasional OJK mencapai 10.4% YoY dengan NPL gross rendah 2.2%.",
-                    "tax_and_incentive_support": "Kebijakan Insentif Likuiditas Makroprudensial (KLM) Bank Indonesia untuk kredit hilirisasi dan UMKM.",
-                    "ease_of_investment": "Kerangka regulasi UU PPSK memperkuat tata kelola dan percepatan perbankan digital.",
-                },
-                {
-                    "sector_name": "Basic Materials (Bahan Baku & Mineral)",
-                    "stance": "OVERWEIGHT",
-                    "business_model_outlook": "Transisi dari eksportir bijih mentah menuju logam bernilai tambah (smelter nikel, tembaga, emas).",
-                    "credit_growth_outlook": "Penyaluran pembiayaan sindikasi fasilitas pengolahan industri mineral tumbuh +14.2% YoY.",
-                    "tax_and_incentive_support": "Fasilitas pembebasan bea masuk mesin dan Tax Holiday PPh Badan untuk industri pionir smelter.",
-                    "ease_of_investment": "Pemberian status Proyek Strategis Nasional (PSN) menjamin kepastian pasokan energi dan perizinan OSS.",
-                },
-                {
-                    "sector_name": "Properties & Real Estate (Properti)",
-                    "stance": "NEUTRAL",
-                    "business_model_outlook": "Permintaan residensial menengah stabil didukung pemulihan daya beli kelas pekerja.",
-                    "credit_growth_outlook": "Pertumbuhan kredit pemilikan rumah (KPR) stabil di kisaran 11.2% YoY.",
-                    "tax_and_incentive_support": "Insentif PPN DTP (Pajak Pertambahan Nilai Ditanggung Pemerintah) 100% untuk rumah tinggal hingga Rp 5 Miliar.",
-                    "ease_of_investment": "Pelonggaran rasio LTV (Loan to Value) 100% memungkinkan pembelian properti dengan DP 0%.",
-                },
-            ]
+        v_gdp = _extract_var(0)
+        v_inf = _extract_var(1)
+        v_rate = _extract_var(2)
+        v_fx = _extract_var(3)
+        v_budget = _extract_var(4)
+        v_priv = _extract_var(5)
+        v_trade = _extract_var(6)
+        macro_headline = (
+            f"Skor Makro RI {id_macro_data.get('composite_macro_score', '-')}/100 ({id_macro_data.get('stance_badge', 'SIDEWAYS')})"
+        )
 
-        # Top stock picks from ai recommended stocks
+        # Top stock picks from ai recommended stocks (shared SSOT)
         picks: List[Dict[str, Any]] = []
         try:
-            curated_ai = await self.get_ai_recommended_idx_stocks()
+            curated_ai = await self.get_ai_recommended_idx_stocks(force_refresh=force_refresh)
             stock_list = curated_ai.get("stocks", []) if isinstance(curated_ai, dict) else []
             for s in stock_list[:4]:
+                roe_txt = f"ROE {s.get('roe_pct')}%" if s.get("roe_pct") is not None else "ROE -"
                 picks.append({
                     "ticker": s.get("ticker", ""),
                     "company_name": s.get("company_name", ""),
                     "sector": s.get("sector", "IDX"),
                     "price": float(s.get("price", 0.0)),
-                    "recommendation": s.get("recommendation", "BUY"),
+                    "recommendation": s.get("recommendation", "HOLD WATCH"),
                     "trading_style": s.get("trading_style", "INVESTING"),
-                    "macro_fit": "Diuntungkan oleh inflasi rendah (1.71%) dan stabilitas Rupiah yang menjaga likuiditas biaya modal.",
-                    "sector_fit": "Penerima manfaat ekspansi kredit industri dan insentif makroprudensial terarah.",
-                    "company_strengths": f"Profitabilitas solid (ROE {s.get('roe_pct') or 15}%), parit ekonomi {s.get('moat', 'NARROW')}, serta bebas risiko repo.",
-                    "primary_catalyst": s.get("primary_catalyst") or "Katalis fundamental positif dan momentum pertumbuhan laba.",
-                    "tactical_action": "Akumulasi bertahap dengan disiplin batas proteksi modal.",
+                    "macro_fit": f"{macro_headline}: {v_inf.get('raw_display', '-')} inflasi, {v_rate.get('raw_display', '-')} BI-Rate.",
+                    "sector_fit": s.get("hermes_reasoning") or "Selaras dengan rotasi sektor live BEI.",
+                    "company_strengths": f"{roe_txt}, parit ekonomi {s.get('moat') or '-'}.",
+                    "primary_catalyst": s.get("primary_catalyst") or "-",
+                    "tactical_action": "Akumulasi bertahap atau pantau sesuai batas risiko.",
                 })
         except Exception as e:
             logger.debug(f"[get_top_down_ihsg_analysis] Stock picks fetch error: {e}")
@@ -3061,23 +3075,23 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
             "success": True,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "macroeconomic_condition": {
-                "gdp_growth_pct": 5.05,
-                "gdp_assessment": "Pertumbuhan ekonomi domestik terjaga solid di atas 5.0% didorong konsumsi rumah tangga yang berdaya tahan dan belanja modal infrastruktur.",
-                "inflation_pct": 1.71,
-                "inflation_assessment": "Inflasi IHK sangat terkendali di batas bawah koridor sasaran Bank Indonesia (2.5% ± 1%), menjaga daya beli riil masyarakat.",
-                "bi_rate_pct": 6.00,
-                "interest_rate_stance": "Netral-Akomodatif. Bank Indonesia mempertahankan suku bunga untuk menjaga stabilitas Rupiah dengan ruang pelonggaran terbuka.",
+                "gdp_growth_pct": _parse_num(v_gdp.get("raw_display")),
+                "gdp_assessment": v_gdp.get("assessment") or "-",
+                "inflation_pct": _parse_num(v_inf.get("raw_display")),
+                "inflation_assessment": v_inf.get("assessment") or "-",
+                "bi_rate_pct": _parse_num(v_rate.get("raw_display")),
+                "interest_rate_stance": v_rate.get("assessment") or "-",
                 "usd_idr_rate": usd_idr,
-                "fx_momentum": "Konsolidasi stabil. Pasokan devisa hasil ekspor dan intervensi moneter menjaga volatilitas Rupiah dalam rentang terkendali.",
-                "fiscal_deficit_pct": 2.29,
-                "fiscal_assessment": "Disiplin fiskal APBN terjaga sehat di bawah batas undang-undang (< 3% PDB) dengan alokasi belanja infrastruktur tetap ekspansif.",
-                "private_investment_status": "Realisasi investasi swasta (PMA & PMDN) tumbuh kuat di luar Jawa, dipimpin oleh ekspansi hilirisasi mineral dan energi hijau.",
-                "trade_balance_usd_b": 2.48,
-                "trade_assessment": "Surplus neraca perdagangan berlanjut selama 54 bulan berturut-turut, ditopang ketahanan ekspor CPO, Nikel, dan Batubara bernilai tambah.",
+                "fx_momentum": v_fx.get("assessment") or "-",
+                "fiscal_deficit_pct": abs(_parse_num(v_budget.get("raw_display"))),
+                "fiscal_assessment": v_budget.get("assessment") or "-",
+                "private_investment_status": v_priv.get("assessment") or "-",
+                "trade_balance_usd_b": _parse_num(v_trade.get("raw_display")),
+                "trade_assessment": v_trade.get("assessment") or "-",
             },
             "sectoral_conditions": sector_items,
             "top_down_stock_picks": picks,
-            "executive_mentor_summary": "Kondisi makroekonomi Indonesia saat ini berada dalam fase ekspansi yang sehat dengan inflasi rendah dan surplus perdagangan berkelanjutan. Sektor Keuangan dan Bahan Baku menjadi penggerak utama pertumbuhan berkat akselerasi kredit dan insentif hilirisasi. Fokuskan modal pada emiten berparit lebar dengan profitabilitas teruji (ROE tinggi) dan tata kelola bersih tanpa risiko spekulatif.",
+            "executive_mentor_summary": id_macro_data.get("summary_conclusion") or macro_headline,
         }
 
         # Cache update

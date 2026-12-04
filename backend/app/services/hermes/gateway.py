@@ -241,10 +241,12 @@ async def invoke_hermes_gateway(
     timeout_seconds: float = 90.0,
     router_domain: str = "global",
     router_mode: Optional[str] = None,
+    thinking_mode: bool = False,
 ) -> str:
     """Send chat completion via configured AI router (default, bifrost, hermes, or 9router) with safe failover."""
     gateway_timeout = httpx.Timeout(float(timeout_seconds), connect=5.0)
     client = get_http_client()
+    target_max_tokens = max(max_tokens, 4000) if thinking_mode else max_tokens
 
     active_router, router_cfg = resolve_ai_router(domain=router_domain, override_mode=router_mode)
     if active_router in ("bifrost", "9router") and router_cfg:
@@ -254,12 +256,14 @@ async def invoke_hermes_gateway(
             return await LLMFactory.invoke_resilient(
                 _build_langchain_messages(messages),
                 temperature=temperature,
-                max_tokens=max_tokens,
+                max_tokens=target_max_tokens,
                 purpose=failover_purpose,
             )
 
         router_ep = f"{router_cfg['base_url']}/chat/completions"
-        eff_max_tokens = effective_reasoning_max_tokens(max_tokens, router_cfg["model"])
+        eff_max_tokens = effective_reasoning_max_tokens(target_max_tokens, router_cfg["model"])
+        if thinking_mode:
+            eff_max_tokens = max(eff_max_tokens, 4000)
         use_bifrost_stream = active_router == "bifrost"
         router_payload: Dict[str, Any] = {
             "model": router_cfg["model"],
@@ -359,7 +363,7 @@ async def invoke_hermes_gateway(
         return await LLMFactory.invoke_resilient(
             _build_langchain_messages(messages),
             temperature=temperature,
-            max_tokens=max_tokens,
+            max_tokens=target_max_tokens,
             purpose=failover_purpose,
         )
 
@@ -370,7 +374,7 @@ async def invoke_hermes_gateway(
         return await LLMFactory.invoke_resilient(
             _build_langchain_messages(messages),
             temperature=temperature,
-            max_tokens=max_tokens,
+            max_tokens=target_max_tokens,
             purpose=hermes_failover_purpose,
         )
 
@@ -378,7 +382,7 @@ async def invoke_hermes_gateway(
         "model": model,
         "messages": messages,
         "temperature": temperature,
-        "max_tokens": max_tokens,
+        "max_tokens": target_max_tokens,
         "stream": False,
     }
     headers = {
@@ -413,7 +417,7 @@ async def invoke_hermes_gateway(
     return await LLMFactory.invoke_resilient(
         _build_langchain_messages(messages),
         temperature=temperature,
-        max_tokens=max_tokens,
+        max_tokens=target_max_tokens,
         purpose=hermes_failover_purpose,
     )
 

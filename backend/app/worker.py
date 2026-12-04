@@ -43,10 +43,19 @@ async def _initial_sync_and_warmup() -> None:
         if not comm_proxy_file.exists():
             tasks.append(hermes.get_commodity_equity_proxies(force_refresh=False))
 
+        from app.services.macro_advisor_service import MacroAdvisorService
+        from app.utils.async_file_cache import read_json_async
+
         advisor_file = root_cache / "macro" / "macro_advisor_latest.json"
-        if not advisor_file.exists():
-            from app.services.macro_advisor_service import MacroAdvisorService
-            tasks.append(MacroAdvisorService().get_advisor_recommendation(force_refresh=False))
+        needs_advisor_warmup = True
+        if advisor_file.exists():
+            try:
+                existing_adv = await read_json_async(advisor_file)
+                needs_advisor_warmup = not MacroAdvisorService._is_valid_cached(existing_adv)
+            except Exception:
+                needs_advisor_warmup = True
+        if needs_advisor_warmup:
+            tasks.append(MacroAdvisorService().get_advisor_recommendation(force_refresh=True))
 
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)

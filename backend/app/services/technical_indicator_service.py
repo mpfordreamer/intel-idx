@@ -438,6 +438,169 @@ class TechnicalIndicatorService:
 
         return "WAIT_AND_SEE"
 
+    @staticmethod
+    def compute_trend_and_bollinger(
+        closes: Sequence[float],
+        bb_length: int = 20,
+        bb_mult: float = 2.0,
+        sma_length: int = 50,
+    ) -> Dict[str, Any]:
+        """Compute SMA(50) alignment and Bollinger Bands(20, 2.0) %B / width / expansion."""
+        n = len(closes)
+        last_c = float(closes[-1]) if n > 0 else 0.0
+        sma50_series = _compute_sma(closes, sma_length)
+        sma_50 = next((v for v in reversed(sma50_series) if v is not None), None)
+        ema21_series = _compute_ema(closes, 21)
+        ema_21 = next((v for v in reversed(ema21_series) if v is not None), None)
+
+        sma50_dist = round(((last_c / sma_50) - 1.0) * 100.0, 2) if (sma_50 and sma_50 > 0 and last_c > 0) else 0.0
+        ema21_above_sma50 = bool(ema_21 is not None and sma_50 is not None and ema_21 > sma_50)
+
+        pct_b = 0.5
+        bb_width_pct = 0.0
+        bb_expanding = False
+        if n >= bb_length and last_c > 0:
+            widths: List[float] = []
+            last_upper = last_c
+            last_lower = last_c
+            for i in range(bb_length - 1, n):
+                win = closes[i - bb_length + 1 : i + 1]
+                mean = sum(win) / float(bb_length)
+                var = sum((x - mean) ** 2 for x in win) / float(bb_length)
+                std = math.sqrt(max(0.0, var))
+                upper = mean + bb_mult * std
+                lower = mean - bb_mult * std
+                widths.append(((upper - lower) / mean) * 100.0 if mean > 0 else 0.0)
+                last_upper, last_lower = upper, lower
+            span = last_upper - last_lower
+            pct_b = round((last_c - last_lower) / span, 3) if span > 1e-9 else 0.5
+            bb_width_pct = round(widths[-1], 2)
+            if len(widths) >= 2:
+                prior = widths[-11:-1]
+                bb_expanding = bool(widths[-1] > (sum(prior) / float(len(prior))) * 1.02)
+
+        return {
+            "sma_50": round(float(sma_50), 2) if sma_50 is not None else None,
+            "sma50_distance_pct": sma50_dist,
+            "ema21_above_sma50": ema21_above_sma50,
+            "bb_percent_b": pct_b,
+            "bb_width_pct": bb_width_pct,
+            "bb_expanding": bb_expanding,
+        }
+
+    @staticmethod
+    def compute_technical_pillars(
+        rsi_14: float,
+        ma_latest: Dict[str, Any],
+        smc_summary: Dict[str, Any],
+        bb_meta: Optional[Dict[str, Any]] = None,
+        rsi_signal_spread: float = 0.0,
+    ) -> Dict[str, int]:
+        """Compute 4 orthogonal 0-100 technical pillars and average equally (25% each)."""
+        dist = _safe_float(ma_latest.get("distance_pct"))
+        ext_ma = _safe_float(ma_latest.get("extension_ma_10"))
+        is_ext_high = bool(ma_latest.get("is_extreme_high"))
+        is_ext_low = bool(ma_latest.get("is_extreme_low"))
+        bos = str(smc_summary.get("last_bos_bias") or "NEUTRAL_RANGE")
+        sweep = str(smc_summary.get("recent_liquidity_sweep") or "NONE")
+        close_px = _safe_float(ma_latest.get("close"))
+        near_sup = smc_summary.get("nearest_fresh_support")
+        near_res = smc_summary.get("nearest_fresh_resistance")
+
+        near_sup_zone = bool(near_sup and close_px > 0 and abs(close_px - float(near_sup)) / close_px <= 0.025)
+        near_res_zone = bool(near_res and close_px > 0 and abs(float(near_res) - close_px) / close_px <= 0.02)
+
+        # Pillar 1 (0-100): Momentum (RSI 14 + RSI Signal MA 14 spread)
+        if 46.0 <= rsi_14 <= 62.0:
+            mom_base = 72.0 if bos != "BEARISH_BOS_ACTIVE" else 48.0
+        elif 62.0 < rsi_14 < 70.0:
+            mom_base = 68.0 - (rsi_14 - 62.0) * 2.5
+        elif rsi_14 >= 70.0:
+            mom_base = max(15.0, 45.0 - (rsi_14 - 70.0) * 3.0)
+        elif 36.0 <= rsi_14 < 46.0:
+            mom_base = 70.0 if bos == "BULLISH_BOS_HOLDING" else (52.0 if bos == "NEUTRAL_RANGE" else 30.0)
+        else:
+            mom_base = 68.0 if (near_sup_zone or sweep == "SSL_SWEPT") and bos != "BEARISH_BOS_ACTIVE" else 24.0
+
+        spread_adj = 15.0 if rsi_signal_spread >= 2.0 else (8.0 if rsi_signal_spread >= 0.5 else (-15.0 if rsi_signal_spread <= -2.0 else (-8.0 if rsi_signal_spread <= -0.5 else 0.0)))
+        momentum_score = int(round(max(0.0, min(100.0, mom_base + spread_adj))))
+
+        # Pillar 2 (0-100): Trend & Mean-Reversion (EMA 21, SMA 50, 252-bar extreme)
+        trend_raw = 55.0
+        bb = bb_meta or {}
+        if bb.get("sma_50") is not None:
+            sma50_dist = _safe_float(bb.get("sma50_distance_pct"))
+            ema21_above = bool(bb.get("ema21_above_sma50"))
+            if ema21_above and sma50_dist > 0:
+                trend_raw += 18.0
+            elif ema21_above and -3.0 <= sma50_dist <= 0.0:
+                trend_raw += 10.0
+            elif (not ema21_above) and sma50_dist < 0:
+                trend_raw -= 18.0
+
+        if is_ext_high:
+            trend_raw -= 28.0
+        elif dist > 5.0:
+            trend_raw -= 15.0
+        elif -2.5 <= dist <= 2.5:
+            trend_raw += 15.0 if dist >= ext_ma else 4.0
+        elif is_ext_low:
+            trend_raw += 18.0 if bos != "BEARISH_BOS_ACTIVE" else -22.0
+        elif dist < -3.5:
+            trend_raw += -22.0 if bos == "BEARISH_BOS_ACTIVE" else -6.0
+        trend_score = int(round(max(0.0, min(100.0, trend_raw))))
+
+        # Pillar 3 (0-100): Volatility & Breakout (Bollinger Bands 20, 2.0)
+        pct_b = _safe_float(bb.get("bb_percent_b"), 0.5)
+        expanding = bool(bb.get("bb_expanding", False))
+        if 0.50 <= pct_b <= 0.85:
+            bb_raw = 68.0 + (18.0 if (expanding and bos != "BEARISH_BOS_ACTIVE") else 6.0)
+        elif 0.20 <= pct_b < 0.50:
+            bb_raw = 54.0 if bos != "BEARISH_BOS_ACTIVE" else 34.0
+        elif pct_b < 0.20:
+            bb_raw = 66.0 if (near_sup_zone or sweep == "SSL_SWEPT") else 32.0
+        else:
+            bb_raw = (42.0 if expanding else 28.0) if pct_b > 1.0 else 56.0
+        bb_score = int(round(max(0.0, min(100.0, bb_raw))))
+
+        # Pillar 4 (0-100): MindRisk SMC Structure & Liquidity
+        smc_raw = 74.0 if bos == "BULLISH_BOS_HOLDING" else (22.0 if bos == "BEARISH_BOS_ACTIVE" else 50.0)
+        if sweep == "SSL_SWEPT":
+            smc_raw += 16.0
+        elif sweep == "BSL_SWEPT":
+            smc_raw -= 20.0
+        if near_sup_zone and bos != "BEARISH_BOS_ACTIVE":
+            smc_raw += 10.0
+        if near_res_zone:
+            smc_raw -= 14.0
+        smc_score = int(round(max(0.0, min(100.0, smc_raw))))
+
+        total = int(round(0.25 * (momentum_score + trend_score + bb_score + smc_score)))
+        return {
+            "momentum_score": momentum_score,
+            "trend_score": trend_score,
+            "bb_score": bb_score,
+            "smc_score": smc_score,
+            "technical_score": total,
+        }
+
+    @staticmethod
+    def compute_technical_score(
+        rsi_14: float,
+        ma_latest: Dict[str, Any],
+        smc_summary: Dict[str, Any],
+        bb_meta: Optional[Dict[str, Any]] = None,
+        rsi_signal_spread: float = 0.0,
+    ) -> int:
+        """Compute equal-weighted 0-100 composite across 4 orthogonal technical pillars."""
+        return TechnicalIndicatorService.compute_technical_pillars(
+            rsi_14=rsi_14,
+            ma_latest=ma_latest,
+            smc_summary=smc_summary,
+            bb_meta=bb_meta,
+            rsi_signal_spread=rsi_signal_spread,
+        )["technical_score"]
+
     @classmethod
     def analyze_candles(
         cls,
@@ -446,11 +609,13 @@ class TechnicalIndicatorService:
         ma_type: MAType = "EMA",
         ma_length: int = 21,
     ) -> Dict[str, Any]:
-        """Run full RSI(14) + AlgoBuddy MA Reversal + MindRisk SMC S&R analysis over OHLCV bars."""
+        """Run full RSI(14) + Signal MA(14) + EMA(21)/SMA(50) + BB(20,2.0) + SMC S&R analysis."""
         closes = [_safe_float(c.get("close")) for c in candles if _safe_float(c.get("close")) > 0]
         if len(candles) < 5 or len(closes) < 5:
             return {
                 "rsi_14": 50.0,
+                "rsi_signal_ma": 50.0,
+                "rsi_signal_spread": 0.0,
                 "ma_reversal": {
                     "ma_type": ma_type,
                     "ma_length": ma_length,
@@ -463,6 +628,21 @@ class TechnicalIndicatorService:
                     "close": closes[-1] if closes else 0.0,
                     "ma_value": closes[-1] if closes else 0.0,
                 },
+                "bb_sma": {
+                    "sma_50": None,
+                    "sma50_distance_pct": 0.0,
+                    "ema21_above_sma50": False,
+                    "bb_percent_b": 0.5,
+                    "bb_width_pct": 0.0,
+                    "bb_expanding": False,
+                },
+                "pillars": {
+                    "momentum_score": 50,
+                    "trend_score": 50,
+                    "bb_score": 50,
+                    "smc_score": 50,
+                    "technical_score": 50,
+                },
                 "smc": {
                     "last_bos_bias": "NEUTRAL_RANGE",
                     "nearest_fresh_support": None,
@@ -474,12 +654,22 @@ class TechnicalIndicatorService:
                     "fresh_ssl_count": 0,
                 },
                 "baseline_action": "WAIT_AND_SEE",
+                "technical_score": 50,
                 "bar_count": len(candles),
             }
 
         rsi_series = cls.compute_rsi(closes, period=14)
         latest_rsi = next((v for v in reversed(rsi_series) if v is not None), 50.0)
+        rsi_ma_series = _compute_sma(rsi_series, 14)
+        valid_rsi = [v for v in rsi_series if v is not None]
+        rsi_signal_ma = next(
+            (v for v in reversed(rsi_ma_series) if v is not None),
+            (sum(valid_rsi[-14:]) / float(len(valid_rsi[-14:]))) if valid_rsi else float(latest_rsi),
+        )
+        rsi_signal_spread = round(float(latest_rsi) - float(rsi_signal_ma), 2)
+
         ma_rev = cls.compute_moving_average_reversals(candles, ma_type=ma_type, ma_length=ma_length)
+        bb_sma = cls.compute_trend_and_bollinger(closes)
         smc = cls.compute_smc_institutional_sr(candles)
         action = cls.classify_action(
             rsi_14=float(latest_rsi),
@@ -487,11 +677,23 @@ class TechnicalIndicatorService:
             smc_summary=smc["summary"],
             macro_bias=macro_bias,
         )
+        pillars = cls.compute_technical_pillars(
+            rsi_14=float(latest_rsi),
+            ma_latest=ma_rev["latest"],
+            smc_summary=smc["summary"],
+            bb_meta=bb_sma,
+            rsi_signal_spread=rsi_signal_spread,
+        )
 
         return {
             "rsi_14": round(float(latest_rsi), 2),
+            "rsi_signal_ma": round(float(rsi_signal_ma), 2),
+            "rsi_signal_spread": rsi_signal_spread,
             "ma_reversal": ma_rev["latest"],
+            "bb_sma": bb_sma,
             "smc": smc["summary"],
+            "pillars": pillars,
             "baseline_action": action,
+            "technical_score": pillars["technical_score"],
             "bar_count": len(candles),
         }

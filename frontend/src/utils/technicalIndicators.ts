@@ -178,6 +178,18 @@ export function calculateRSI(closes: number[], period: number = 14): (number | n
   return out;
 }
 
+export function calculateRSISignalMA(
+  rsiSeries: (number | null)[],
+  length: number = 14
+): (number | null)[] {
+  const validCount = rsiSeries.filter((v) => v !== null && Number.isFinite(v)).length;
+  if (validCount < 3) return new Array(rsiSeries.length).fill(null);
+  const effLen = Math.min(length, Math.max(3, Math.floor(validCount * 0.6)));
+  return computeSMA(rsiSeries, effLen).map((v) =>
+    v !== null && Number.isFinite(v) ? Number(v.toFixed(2)) : null
+  );
+}
+
 export function calculateMovingAverageReversals(
   candles: CandleDataPoint[],
   maType: MAType = 'EMA',
@@ -430,4 +442,109 @@ export function calculateSMCSupportResistance(
     nearestFreshSupport: freshSups[0] ?? null,
     nearestFreshResistance: freshRes[0] ?? null,
   };
+}
+
+export interface SMABollingerOutput {
+  basis: (number | null)[];
+  upper: (number | null)[];
+  lower: (number | null)[];
+  smaLine: (number | null)[];
+}
+
+function computeExpandingSMA(values: number[], length: number): (number | null)[] {
+  const n = values.length;
+  const out: (number | null)[] = new Array(n).fill(null);
+  if (length <= 0 || n === 0) return out;
+  for (let i = 0; i < n; i++) {
+    const start = Math.max(0, i - length + 1);
+    let sum = 0;
+    let count = 0;
+    for (let j = start; j <= i; j++) {
+      const v = values[j];
+      if (Number.isFinite(v)) {
+        sum += v;
+        count++;
+      }
+    }
+    if (count > 0) out[i] = sum / count;
+  }
+  return out;
+}
+
+export function calculateSMABollingerBands(
+  closes: number[],
+  bbLength: number = 20,
+  bbMult: number = 2.0,
+  smaLength: number = 50
+): SMABollingerOutput {
+  const n = closes.length;
+  const basis = computeExpandingSMA(closes, bbLength);
+  const smaLine = computeExpandingSMA(closes, smaLength);
+  const upper: (number | null)[] = new Array(n).fill(null);
+  const lower: (number | null)[] = new Array(n).fill(null);
+
+  for (let i = 0; i < n; i++) {
+    const mean = basis[i];
+    if (mean === null) continue;
+    const start = Math.max(0, i - bbLength + 1);
+    let sqSum = 0;
+    let count = 0;
+    for (let j = start; j <= i; j++) {
+      const v = closes[j];
+      if (!Number.isFinite(v)) continue;
+      const diff = v - mean;
+      sqSum += diff * diff;
+      count++;
+    }
+    if (count === 0) continue;
+    // Pine Script ta.stdev uses population standard deviation (divide by N).
+    const dev = bbMult * Math.sqrt(sqSum / count);
+    upper[i] = mean + dev;
+    lower[i] = mean - dev;
+  }
+
+  return { basis, upper, lower, smaLine };
+}
+
+export function buildOverlayLinePath(
+  series: (number | null)[],
+  xAt: (idx: number) => number,
+  yAt: (val: number) => number
+): string {
+  const cmds: string[] = [];
+  let penUp = true;
+  for (let i = 0; i < series.length; i++) {
+    const v = series[i];
+    if (v === null || !Number.isFinite(v)) {
+      penUp = true;
+      continue;
+    }
+    cmds.push(`${penUp ? 'M' : 'L'} ${xAt(i).toFixed(2)} ${yAt(v).toFixed(2)}`);
+    penUp = false;
+  }
+  return cmds.join(' ');
+}
+
+export function buildOverlayBandFillPath(
+  upper: (number | null)[],
+  lower: (number | null)[],
+  xAt: (idx: number) => number,
+  yAt: (val: number) => number
+): string {
+  const topPts: string[] = [];
+  const botPts: string[] = [];
+  const len = Math.min(upper.length, lower.length);
+
+  for (let i = 0; i < len; i++) {
+    const u = upper[i];
+    const l = lower[i];
+    if (u === null || l === null || !Number.isFinite(u) || !Number.isFinite(l)) continue;
+    const x = xAt(i).toFixed(2);
+    topPts.push(`${topPts.length === 0 ? 'M' : 'L'} ${x} ${yAt(u).toFixed(2)}`);
+    botPts.push(`L ${x} ${yAt(l).toFixed(2)}`);
+  }
+
+  if (topPts.length < 2) return '';
+  botPts.reverse();
+  return `${topPts.join(' ')} ${botPts.join(' ')} Z`;
 }

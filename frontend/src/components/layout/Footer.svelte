@@ -2,7 +2,7 @@
   import { t } from '../../lib/i18n';
 </script>
 
-<footer class="border-t border-slate-800 bg-[#090D16] py-12 px-4 md:px-8 mt-24">
+<footer class="border-t border-slate-800 bg-[#090D16] py-8 px-4 md:px-8 mt-14">
   <div class="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-3 items-center gap-6">
     <div class="flex flex-col items-center md:items-start text-center md:text-left md:justify-self-start">
       <div class="flex items-center gap-2">
@@ -39,10 +39,7 @@
     </div>
 
     <div class="text-xs text-slate-500 text-center md:text-right md:justify-self-end">
-      <p>{$t("footer.copy")}</p>
-      <p class="text-[11px] text-slate-600 mt-1">
-        Built for autonomous capital market research. DYOR.
-      </p>
+      <span>{$t("footer.copy")} · DYOR</span>
     </div>
   </div>
 </footer>

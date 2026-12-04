@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { t, language } from "../../lib/i18n";
+  import { advisorRefreshTick } from "../../lib/stores/layoutPreferences";
+  import { formatCleanLabel, formatUiError } from "../../lib/utils/format";
   import { apiFetchSWR, getSyncCache } from "../../services/apiClient";
+  import SubAgentVerdictSection from "./SubAgentVerdictSection.svelte";
   import {
     Gauge,
     ArrowUpRight,
     Buildings,
-    Info,
-    ArrowsClockwise,
   } from "phosphor-svelte";
 
   export let onOpenDetails: (stock: any) => void = () => {};
@@ -105,7 +106,7 @@
       }
     } catch (e: any) {
       if (!macroData) {
-        errorMsg = e?.message || ($language === "en" ? "Failed to fetch Wall Street macro data." : "Gagal mengambil data makro Wall Street.");
+        errorMsg = formatUiError(e, $language);
       }
     } finally {
       isLoading = false;
@@ -123,9 +124,17 @@
     }
   }
 
+  let lastRefreshTick = 0;
+
   onMount(() => {
+    lastRefreshTick = $advisorRefreshTick;
     loadData();
   });
+
+  $: if (typeof window !== "undefined" && $advisorRefreshTick > lastRefreshTick) {
+    lastRefreshTick = $advisorRefreshTick;
+    loadData(true);
+  }
 </script>
 
 <div class="w-full space-y-6 mb-8 font-inter">
@@ -143,17 +152,6 @@
       </div>
 
       <div class="flex items-center gap-2">
-        <button
-          type="button"
-          on:click={() => loadData(true)}
-          disabled={isRefreshing || isLoading}
-          class="w-9 h-9 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-white/5 transition-all flex items-center justify-center cursor-pointer shadow-sm active:scale-95 disabled:opacity-50"
-          title={$t("stocks.refresh_us_tooltip")}
-          aria-label={$t("stocks.refresh_us_tooltip")}
-        >
-          <ArrowsClockwise size={15} class={isRefreshing ? "animate-spin text-blue-400" : ""} />
-        </button>
-
         {#if macroData}
           <span
             class={`px-3 py-1 rounded-md text-xs font-mono font-bold tracking-wider border flex items-center gap-1.5 ${
@@ -171,89 +169,7 @@
     </div>
 
     {#if macroData}
-    <div class="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch mb-5">
-      <div class="lg:col-span-4 bg-[#060911]/80 border border-white/5 rounded-xl p-4 flex flex-col justify-between">
-        <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
-          <span class="font-semibold uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-            <Gauge size={14} class="text-blue-400" />
-            {$t("stocks.macro_composite_score")}
-          </span>
-          <span class="font-mono text-blue-400 font-semibold text-[11px]">
-            {$t("stocks.composite_eval")}
-          </span>
-        </div>
-
-        <div class="my-2 flex items-baseline gap-2">
-          <span class="text-4xl sm:text-5xl font-extrabold font-outfit text-white tracking-tight">
-            {macroData.composite_macro_score}
-          </span>
-          <span class="text-slate-400 font-mono text-sm">/ 100</span>
-        </div>
-
-        <div class="space-y-1.5 pt-2 border-t border-white/5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs text-slate-400">{$t("stocks.macro_health_title")}</span>
-            <span
-              class={`text-xs font-bold font-mono px-2 py-0.5 rounded border ${
-                macroData.stance_badge === "BULLISH"
-                  ? "text-blue-400 bg-blue-500/10 border-blue-500/20"
-                  : macroData.stance_badge === "SIDEWAYS"
-                  ? "text-amber-400 bg-amber-500/10 border-amber-500/20"
-                  : "text-rose-400 bg-rose-500/10 border-rose-500/20"
-              }`}
-            >
-              {$language === "en" ? macroData.macro_health_label_en || macroData.macro_health_label : macroData.macro_health_label}
-            </span>
-          </div>
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs text-slate-400">{$t("stocks.sp500_direction_title")}</span>
-            <span class="text-xs font-semibold text-slate-200 text-right">
-              {$language === "en"
-                ? macroData.wall_street_direction_en || macroData.wall_street_direction || macroData.sp500_direction
-                : macroData.wall_street_direction || macroData.sp500_direction}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div class="lg:col-span-8 bg-[#060911]/80 border border-white/5 rounded-xl p-4 sm:p-5 flex flex-col justify-between">
-        <div>
-          <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center justify-between gap-1.5 mb-2.5 flex-wrap">
-            <span class="flex items-center gap-1.5">
-              <Info size={14} class="text-blue-400" />
-              {$t("stocks.ai_conclusion_title")}
-            </span>
-            {#if macroData.market_index_summary || macroData.market_index_summary_en}
-              <span class="text-[11px] font-mono text-slate-400 normal-case">
-                {$language === "en" ? macroData.market_index_summary_en || macroData.market_index_summary : macroData.market_index_summary}
-              </span>
-            {/if}
-          </div>
-          <p class="text-sm md:text-[15px] text-slate-200 leading-relaxed font-normal">
-            {$language === "en" ? macroData.summary_conclusion_en || macroData.summary_conclusion : macroData.summary_conclusion}
-          </p>
-        </div>
-
-        <div class="mt-4 pt-3 border-t border-white/5 flex items-center justify-between flex-wrap gap-2 text-xs">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="text-slate-400 text-[11px] font-semibold">{$t("stocks.leading_sectors_title")}</span>
-            {#each ($language === "en" && macroData.leading_sectors_en ? macroData.leading_sectors_en : macroData.leading_sectors) as sec}
-              <span class="px-2 py-0.5 rounded bg-slate-800/80 text-slate-300 border border-white/5 text-[11px] font-medium">
-                {sec}
-              </span>
-            {/each}
-          </div>
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="text-slate-400 text-[11px] font-semibold">{$t("stocks.risk_factors_title")}</span>
-            {#each ($language === "en" && macroData.risk_factors_en ? macroData.risk_factors_en : macroData.risk_factors) as rf}
-              <span class="px-2 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/20 text-[11px]">
-                {rf}
-              </span>
-            {/each}
-          </div>
-        </div>
-      </div>
-    </div>
+      <SubAgentVerdictSection market="us" externalMacroData={macroData} accentColor="blue" />
 
     {#if macroData.evaluated_indicators && macroData.evaluated_indicators.length > 0}
       <div class="relative z-10 pt-3 border-t border-white/5">
@@ -282,7 +198,7 @@
                     ? "text-amber-300 font-semibold"
                     : "text-blue-400 font-semibold"}
                 >
-                  {ind.health_status}
+                  {formatCleanLabel(ind.health_status)}
                 </span>
                 <span class="font-mono text-slate-300">+{ind.weighted_score}</span>
               </div>

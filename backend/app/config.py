@@ -62,6 +62,10 @@ class Settings(BaseSettings):
         return bool(v)
     PORT: int = Field(default=8002, description="HTTP API listening port")
     API_KEY_SECRET: str | None = Field(default=None, description="API Key for manual triggers")
+    REQUIRE_PUBLIC_API_KEY: bool = Field(
+        default=False,
+        description="Require Bearer/X-Api-Key authentication for external public API requests",
+    )
     CORS_ORIGINS: str = Field(
         default="*",
         description="Allowed CORS origins comma-separated, e.g. 'http://localhost:3000,http://localhost:5173' or '*' in dev",
@@ -214,7 +218,7 @@ class Settings(BaseSettings):
     DEFAULT_WHATSAPP_PHONE: str = Field(default="6285128071646", description="Default WhatsApp phone number for direct alerts")
     BROADCAST_CHAT_ID: str = Field(default="120363412465787334@g.us", description="Target WhatsApp Group ID for alerts")
     BROADCAST_CHAT_ID_SP500: str | None = Field(default="120363433329604841@g.us", description="Target WhatsApp Group ID for S&P 500 & Global alerts")
-    BROADCAST_CHAT_ID_TERNAK_NEWS: str | None = Field(default="120363410893963015@g.us", description="Target WhatsApp Group ID for Global Macro & Ternak Saham News")
+    BROADCAST_CHAT_ID_ANNOUNCEMENTS: str | None = Field(default="120363404584826450@g.us", description="Target WhatsApp Group ID for Global Macro & Announcements")
     BROADCAST_CHAT_ID_CRYPTO: str | None = Field(default=None, description="Dedicated Target WhatsApp Group ID for Crypto & WhaleAlpha alerts")
     BROADCAST_CHAT_ID_XAU: str | None = Field(default=None, description="Dedicated Target WhatsApp Group ID for Gold / Bullion alerts")
     BROADCAST_CHAT_ID_COMMODITY: str | None = Field(default=None, description="Dedicated Target WhatsApp Group ID for Global Commodity alerts (separate from Ternak News)")
@@ -225,7 +229,7 @@ class Settings(BaseSettings):
     @field_validator(
         "BROADCAST_CHAT_ID",
         "BROADCAST_CHAT_ID_SP500",
-        "BROADCAST_CHAT_ID_TERNAK_NEWS",
+        "BROADCAST_CHAT_ID_ANNOUNCEMENTS",
         "BROADCAST_CHAT_ID_CRYPTO",
         "BROADCAST_CHAT_ID_XAU",
         "BROADCAST_CHAT_ID_COMMODITY",

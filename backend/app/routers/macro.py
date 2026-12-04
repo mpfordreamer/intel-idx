@@ -378,7 +378,7 @@ async def get_schedule_status():
         "scheduled_time_utc": f"{utc_hour:02d}:{settings.TERNAK_NEWS_CRON_MINUTE_WIB:02d} UTC",
         "catchup_enabled": getattr(settings, "TERNAK_NEWS_DAILY_CATCHUP_ENABLED", True),
         "startup_delay_seconds": getattr(settings, "TERNAK_NEWS_STARTUP_DELAY_SECONDS", 15),
-        "target_chat_id": settings.BROADCAST_CHAT_ID_TERNAK_NEWS,
+        "target_chat_id": settings.BROADCAST_CHAT_ID_ANNOUNCEMENTS,
         "is_sent_today": is_sent_today,
         "last_dispatch_state": state,
         "active_scheduler_jobs": jobs_info,
@@ -649,7 +649,7 @@ async def get_multi_asset_macro_advisor(
     from app.services.macro_advisor_service import MacroAdvisorService
     svc = MacroAdvisorService()
     try:
-        return await svc.get_advisor_recommendation(force_refresh=force_refresh)
+        return await svc.get_advisor_recommendation(force_refresh=force_refresh, wait_for_llm=False)
     except Exception as e:
         logger.error(f"Error executing MacroAdvisorService: {e}")
         raise HTTPException(

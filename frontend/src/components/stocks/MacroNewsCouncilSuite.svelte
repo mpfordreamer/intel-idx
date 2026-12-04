@@ -9,10 +9,11 @@
     ArrowUpRight,
     CaretDown,
     CaretUp,
-    Lightning
+    Globe
   } from 'phosphor-svelte';
   import { clientCacheDB } from '../../models/clientCacheDB';
   import { apiFetchSWR, getSyncCache } from '../../services/apiClient';
+  import GoldAnalysisCtaCard from './GoldAnalysisCtaCard.svelte';
 
   let isRefreshing = false;
   let lastSyncTime = new Date().toLocaleTimeString();
@@ -22,35 +23,12 @@
   let isNewsLoading = false;
   let showAllNews = false;
 
-  // Fallback Top 3 News with authoritative bourse portals
-  $: defaultTop3 = $language === 'en'
-    ? [
-        { title: "Spot Gold Surges to Fresh Record Highs Amid Strong Central Bank Accumulation", source: "CME Comex", url: "https://www.cmegroup.com/markets/metals/precious/gold.html", date: "09 Nov 2026", time: "12m ago", impact: "High", category: "Precious Metals" },
-        { title: "Brent Crude Oil Holds Steady as Global Energy Producers Reaffirm Output Discipline", source: "OPEC Monitor", url: "https://www.opec.org/opec_web/en/press_room/28.htm", date: "09 Nov 2026", time: "35m ago", impact: "High", category: "Crude Oil" },
-        { title: "Global Industrial Metals and Crude Palm Oil Rebound on Resilient Asian Demand", source: "Markets Insider", url: "https://markets.businessinsider.com/commodities", date: "09 Nov 2026", time: "1h ago", impact: "Medium", category: "Commodities" }
-      ]
-    : [
-        { title: "Harga Emas Spot Dunia Menguji Rekor Tertinggi Baru di Tengah Pembelian Bank Sentral", source: "CME Comex", url: "https://www.cmegroup.com/markets/metals/precious/gold.html", date: "09 Nov 2026", time: "12 menit lalu", impact: "Tinggi", category: "Logam Mulia" },
-        { title: "Minyak Mentah Brent Bertahan Stabil Menanti Keputusan Kuota Produksi Negara Pengekspor", source: "OPEC Monitor", url: "https://www.opec.org/opec_web/en/press_room/28.htm", date: "09 Nov 2026", time: "35 menit lalu", impact: "Tinggi", category: "Minyak Mentah" },
-        { title: "Ekspor Minyak Kelapa Sawit dan Logam Industri Mencatat Kenaikan Permintaan Pasar Asia", source: "Markets Insider", url: "https://markets.businessinsider.com/commodities", date: "09 Nov 2026", time: "1 jam lalu", impact: "Sedang", category: "Komoditas Fisik" }
-      ];
-
   // Dynamic AI Executive Summary Points from Backend AI Decision
   let dynamicSummaryPoints: { id: string[]; en: string[] } | null = null;
 
   $: summaryPoints = (dynamicSummaryPoints && dynamicSummaryPoints[$language] && dynamicSummaryPoints[$language].length > 0)
     ? dynamicSummaryPoints[$language]
-    : ($language === 'en'
-        ? [
-            "Primary global market catalyst currently centers on real-time news liquidity transmission.",
-            "Institutional capital rotation shows clear preference toward tangible physical reserves over volatile paper assets.",
-            "Multi-desk consensus confirms measured volatility expansion across key benchmark assets."
-          ]
-        : [
-            "Katalis utama pasar global saat ini memandu transmisi likuiditas rilis berita ke pergerakan harga lintas aset.",
-            "Rotasi modal institusional menunjukkan preferensi nyata terhadap cadangan fisik berwujud ketimbang aset spekulatif.",
-            "Konsensus multi-meja analis mengonfirmasi ekspansi volatilitas terukur melintasi aset acuan utama."
-          ]);
+    : [];
 
   function getCategoryMeta(category?: string, source?: string): { pill: string; label: string; asset?: string } {
     const isEn = $language === 'en';
@@ -90,8 +68,8 @@
     };
   }
 
-  $: macroNewsList = allMacroNews.length > 0 ? allMacroNews : defaultTop3;
-  $: hotNews = macroNewsList[0];
+  $: macroNewsList = allMacroNews;
+  $: hotNews = macroNewsList[0] ?? null;
   $: displayNews = macroNewsList.slice(1, 4);
   $: expandedNews = macroNewsList.slice(4, 21);
 
@@ -120,13 +98,9 @@
         const items = nJson?.data || nJson || [];
         if (Array.isArray(items) && items.length > 0) {
           allMacroNews = items.slice(0, 25);
-        } else if (!hasCachedNews) {
-          allMacroNews = defaultTop3;
         }
       } catch {
-        if (!hasCachedNews) {
-          allMacroNews = defaultTop3;
-        }
+        // retain synced cache if available
       } finally {
         isNewsLoading = false;
       }
@@ -167,8 +141,8 @@
   <div class="mb-10">
     <div class="flex items-center justify-between gap-3 mb-5 flex-wrap">
       <div class="flex items-center gap-2.5">
-        <div class="w-2.5 h-5 bg-gradient-to-b from-purple-500 to-indigo-600 rounded-full shadow-[0_0_8px_rgba(168,85,247,0.3)]"></div>
         <h3 class="section-title-dashboard flex items-center gap-2">
+          <Globe size={20} weight="bold" class="text-purple-400 shrink-0" />
           <span>{isTopDownMacro ? ($language === 'en' ? 'Top-Down Macro News & Global Condition Intelligence' : 'Analisis Makro Top-Down & Berita Global Investor') : $t("macro.suite.title")}</span>
         </h3>
         <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full {isTopDownMacro ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/25' : 'bg-purple-500/10 text-purple-300 border border-purple-500/25'} text-[10px] font-mono font-bold tracking-wider">
@@ -231,25 +205,20 @@
                 {hotNews.title}
               </h4>
             {/if}
-
-            <p class="text-xs md:text-sm text-slate-400 leading-relaxed max-w-3xl mb-5">
-              {$language === 'en'
-                ? 'Primary global macroeconomic catalyst guiding real-time headline liquidity transmission into cross-asset price action and institutional capital flows.'
-                : 'Katalis makro global utama saat ini memandu transmisi likuiditas rilis berita resmi bursa ke pergerakan harga lintas aset dan arus modal institusional.'}
-            </p>
           </div>
 
-          <!-- 3 Editorial Key Takeaways (Numbered bullets) -->
-          <div class="pt-4 border-t border-white/5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
-            {#each summaryPoints.slice(0, 3) as point, pIdx}
-              <div class="p-3 rounded-xl bg-slate-950/70 text-slate-300 flex items-start gap-2.5">
-                <span class="w-4 h-4 rounded bg-[#E1242E]/20 text-[#E1242E] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
-                  {pIdx + 1}
-                </span>
-                <span class="line-clamp-2 text-[10.5px] leading-snug text-slate-300">{point}</span>
-              </div>
-            {/each}
-          </div>
+          {#if summaryPoints.length > 0}
+            <div class="pt-4 border-t border-white/5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
+              {#each summaryPoints.slice(0, 3) as point, pIdx}
+                <div class="p-3 rounded-xl bg-slate-950/70 text-slate-300 flex items-start gap-2.5">
+                  <span class="w-4 h-4 rounded bg-[#E1242E]/20 text-[#E1242E] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
+                    {pIdx + 1}
+                  </span>
+                  <span class="line-clamp-2 text-[10.5px] leading-snug text-slate-300">{point}</span>
+                </div>
+              {/each}
+            </div>
+          {/if}
         </div>
       {/if}
 
@@ -319,29 +288,7 @@
   <!-- Section 2: Gold Analysis Single Executive Card (Hidden in Macro view, available in Commodities/Dedicated page) -->
   {#if !isTopDownMacro}
     <div class="mt-8 mb-4">
-      <div class="bg-[#0A0E17] rounded-2xl p-5 md:p-6 transition-all shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-5">
-        <div class="flex-1">
-          <div class="flex items-center gap-2.5 mb-2 flex-wrap">
-            <div class="w-2.5 h-6 bg-gradient-to-b from-amber-400 to-amber-600 rounded-full shadow-[0_0_8px_rgba(251,191,36,0.4)]"></div>
-            <h3 class="section-title-dashboard">
-              {$t("macro.xau_analysis.title")}
-            </h3>
-            <span class="px-2.5 py-0.5 text-[10px] md:text-[11px] font-extrabold rounded-md bg-amber-500/15 text-amber-300 font-mono tracking-wider shadow-sm">
-              {$language === 'en' ? 'DATA ARBITRAGE ENGINE' : 'MESIN ARBITRASE DATA'}
-            </span>
-          </div>
-        </div>
-
-        <!-- Right: Single CTA Button to New Dedicated Page -->
-        <div class="shrink-0 flex items-center">
-          <a
-            href="/gold-analysis"
-            class="inline-flex items-center justify-center px-5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold shadow-amber-500/20 no-underline"
-          >
-            <span>{$language === 'en' ? 'Open Gold Analysis Suite' : 'Buka Gold Analysis Suite'}</span>
-          </a>
-        </div>
-      </div>
+      <GoldAnalysisCtaCard />
     </div>
   {/if}
 
@@ -365,14 +312,9 @@
       <!-- Expanded News Grid (Max 20 Items, Clean Symmetric Stockbit/Bloomberg Cards) -->
       {#if showAllNews && expandedNews.length > 0}
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 mt-4">
-          {#each expandedNews as item, idx}
+          {#each expandedNews as item}
             {@const meta = getCategoryMeta(item.category, item.source)}
-            {@const isHighlightCard = idx % 3 === 0}
-            <div class={`rounded-xl p-4 transition-all group flex flex-col justify-between shadow-sm border border-white/5 ${
-              isHighlightCard
-                ? 'bg-[#0E1526] hover:bg-[#131D33]'
-                : 'bg-[#0A0E17] hover:bg-[#0E1422]'
-            }`}>
+            <div class="rounded-xl p-4 transition-all group flex flex-col justify-between shadow-sm border border-white/5 bg-[#0A0E17] hover:bg-[#0E1422]">
               <div>
                 <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400 font-mono mb-2 flex-wrap">
                   <span class={`font-bold px-2 py-0.5 rounded text-[9px] uppercase tracking-wider ${meta.pill}`}>

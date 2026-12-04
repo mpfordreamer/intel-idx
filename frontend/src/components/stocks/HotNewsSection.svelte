@@ -9,6 +9,7 @@
     CaretUp,
   } from "phosphor-svelte";
   import { t, language } from "../../lib/i18n";
+  import { formatCleanLabel } from "../../lib/utils/format";
   import { apiFetchSWR, getSyncCache } from "../../services/apiClient";
   import { clientCacheDB } from "../../models/clientCacheDB";
 
@@ -161,22 +162,6 @@
       : marketSummary.points;
   $: activeBriefingDate = aiBriefing?.date_wib || "";
 
-  $: ihsgMacro = aiBriefing?.ihsg_macro_summary || (currentMarket === 'idx' ? ($language === 'en' ? {
-    overall_regime: "Domestic Liquidity Expansion Regime",
-    ihsg_direction: "Constructive Consolidation (Bullish Bias)",
-    macro_transmission: "Domestic macroeconomic conditions (low inflation at 1.71%, BI-Rate at 6.00%, and a 54-month trade surplus streak) support broad IDX liquidity. Institutional inflows cluster across major banks and mineral downstreaming.",
-    leading_sectors: ["Financials (Banking)", "Basic Materials (Minerals)"],
-    risk_factors: ["US 10Y Treasury yield volatility", "USD/IDR exchange rate swings"],
-    top_beneficiary_tickers: ["BBCA", "BMRI", "BREN", "AMMN"],
-  } : {
-    overall_regime: "Rezim Ekspansi Likuiditas Domestik",
-    ihsg_direction: "Konsolidasi Menguat (Bullish Bias)",
-    macro_transmission: "Kondisi makroekonomi domestik (inflasi rendah 1.71%, BI-Rate 6.00%, dan surplus perdagangan 54 bulan beruntun) menopang likuiditas IHSG secara menyeluruh. Aliran dana institusional terfokus pada saham-saham perbankan dan hilirisasi mineral.",
-    leading_sectors: ["Perbankan (Financials)", "Bahan Baku & Mineral (Basic Materials)"],
-    risk_factors: ["Volatilitas yield obligasi US 10Y", "Fluktuasi nilai tukar Rupiah terhadap Dolar AS"],
-    top_beneficiary_tickers: ["BBCA", "BMRI", "BREN", "AMMN"],
-  }) : null);
-
   // Standardized Stance Badge: BULLISH (emerald), SIDEWAYS (amber), BEARISH (rose)
   $: normalizedStance = (() => {
     const raw = (aiBriefing?.stance_badge || marketSummary.badge || "").toUpperCase();
@@ -230,236 +215,6 @@
         return $t("news.market_recommendation.congress");
       default:
         return $t("news.market_recommendation.default");
-    }
-  })();
-
-  // Default Fallback News Items based on active market
-  $: sampleNews = ((): NormalizedNewsItem[] => {
-    switch (currentMarket) {
-      case "idx":
-        return [
-          {
-            title:
-              "Pemerintah Akselerasi Mandat Hilirisasi Nikel & Tembaga Terpadu Menuju Standar Global",
-            source: "Kontan",
-            source_name: "Kontan",
-            url: "https://investasi.kontan.co.id/",
-            time: "15 menit lalu",
-            impact: "Tinggi",
-            category: "Hilirisasi Komoditas",
-            stock_effect:
-              "Mendorong ekspansi smelter dan valuasi emiten mineral tambang terintegrasi.",
-            beneficiary_tickers: ["BRMS", "BUMI", "ANTM", "MEDC"],
-            affected_sectors: ["Basic Materials", "Energy"],
-          },
-          {
-            title:
-              "Bank Indonesia Pertahankan Suku Bunga Acuan & Perkuat Intervensi Triple Intervention Rupiah",
-            source: "CNBC Indonesia",
-            source_name: "CNBC Indonesia",
-            url: "https://www.cnbcindonesia.com/market",
-            time: "25 menit lalu",
-            impact: "Tinggi",
-            category: "Kebijakan Moneter",
-            stock_effect:
-              "Menstabilkan biaya dana perbankan dan melindungi margin emiten importir bahan baku.",
-            beneficiary_tickers: ["BBRI", "BMRI", "BBCA", "BBNI"],
-            affected_sectors: ["Financials", "Consumer Non-Cyclicals"],
-          },
-          {
-            title:
-              "Program Mandat Bioenergi B40 dan Pembangunan Ketahanan Energi Nasional Dipercepat",
-            source: "IDX Channel",
-            source_name: "IDX Channel",
-            url: "https://www.idxchannel.com/market-news",
-            time: "45 menit lalu",
-            impact: "Tinggi",
-            category: "Politik Energi & CPO",
-            stock_effect:
-              "Lonjakan serapan domestik minyak kelapa sawit mentah dan penopang harga CPO fisik.",
-            beneficiary_tickers: ["TAPG", "AALI", "LSIP", "JARR"],
-            affected_sectors: ["Consumer Non-Cyclicals", "Energy"],
-          },
-          {
-            title:
-              "Kemenkeu Targetkan Pertumbuhan Ekonomi 5,2% Melalui Optimalisasi Anggaran Infrastruktur Prioritas",
-            source: "Google News",
-            source_name: "Google News",
-            url: "https://news.google.com/",
-            time: "1 jam lalu",
-            impact: "Sedang",
-            category: "Fiskal & Makro RI",
-            stock_effect:
-              "Katalis percepatan tender proyek strategis nasional dan perputaran likuiditas modal.",
-            beneficiary_tickers: ["ADHI", "PTPP", "JSMR"],
-            affected_sectors: ["Infrastructures", "Industrials"],
-          },
-        ];
-      case "us":
-        return [
-          {
-            title:
-              "Nvidia Meluncurkan Platform Semikonduktor AI Generasi Terbaru dengan Efisiensi Tinggi",
-            source: "Bloomberg",
-            source_name: "Bloomberg",
-            url: "https://www.bloomberg.com/markets",
-            time: "22 menit lalu",
-            impact: "Tinggi",
-            category: "Teknologi AI",
-          },
-          {
-            title:
-              "Apple Mengumumkan Ekspansi Layanan Berlangganan dan Pembelian Kembali Saham Mandiri",
-            source: "Reuters",
-            source_name: "Reuters",
-            url: "https://www.reuters.com/markets/us/",
-            time: "45 menit lalu",
-            impact: "Sedang",
-            category: "Big Tech",
-          },
-          {
-            title:
-              "Indeks S&P 500 Menguat Ditopang Kinerja Positif Sektor Industri dan Finansial",
-            source: "TradingView US",
-            source_name: "TradingView US",
-            url: "https://www.tradingview.com/news/",
-            time: "1 jam lalu",
-            impact: "Tinggi",
-            category: "Pasar Saham",
-          },
-        ];
-      case "btc":
-        return [
-          {
-            title:
-              "Arus Dana Masuk ETF Spot Bitcoin Wall Street Mencatatkan Akumulasi Bersih Mingguan",
-            source: "Farside Investors",
-            source_name: "Farside Investors",
-            url: "https://farside.co.uk/btc/",
-            time: "15 menit lalu",
-            impact: "Tinggi",
-            category: "ETF Spot",
-          },
-          {
-            title:
-              "Aktivitas Dompet Paus Menunjukkan Pemindahan Koin dari Bursa ke Penyimpanan Dingin",
-            source: "Whale Radar",
-            source_name: "Whale Radar",
-            url: "https://www.coindesk.com/",
-            time: "38 menit lalu",
-            impact: "Tinggi",
-            category: "On-Chain",
-          },
-          {
-            title:
-              "Tingkat Kesulitan Penambangan Bitcoin Menyesuaikan Naik Mencerminkan Partisipasi Kuat",
-            source: "Coindesk",
-            source_name: "Coindesk",
-            url: "https://www.coindesk.com/",
-            time: "2 jam lalu",
-            impact: "Sedang",
-            category: "Mining Hashrate",
-          },
-        ];
-      case "xau":
-        return [
-          {
-            title:
-              "Harga Emas Spot Dunia Menguji Rekor Tertinggi Baru di Tengah Pembelian Bank Sentral",
-            source: "CME Comex",
-            source_name: "CME Comex",
-            url: "https://www.cmegroup.com/markets/metals/precious/gold.html",
-            time: "12 menit lalu",
-            impact: "Tinggi",
-            category: "Emas Spot",
-          },
-          {
-            title:
-              "Minyak Mentah Brent Bertahan Stabil Menanti Keputusan Kuota Produksi Negara Pengekspor",
-            source: "OPEC Monitor",
-            source_name: "OPEC Monitor",
-            url: "https://www.opec.org/",
-            time: "50 menit lalu",
-            impact: "Tinggi",
-            category: "Minyak Mentah",
-          },
-          {
-            title:
-              "Ekspor Minyak Kelapa Sawit Menunjukkan Kenaikan Permintaan dari Pasar Konsumsi Asia",
-            source: "Markets Insider",
-            source_name: "Markets Insider",
-            url: "https://markets.businessinsider.com/commodities",
-            time: "2 jam lalu",
-            impact: "Sedang",
-            category: "Komoditas Sawit",
-          },
-        ];
-      case "congress":
-        return [
-          {
-            title:
-              "Laporan Stock Act: Pejabat Komite Anggaran Melaporkan Pembelian Saham Sektor Semikonduktor",
-            source: "House Records",
-            source_name: "House Records",
-            url: "https://disclosures-clerk.house.gov/",
-            time: "25 menit lalu",
-            impact: "Tinggi",
-            category: "Insider Kongres",
-          },
-          {
-            title:
-              "Anggota Senat Melaporkan Transaksi Pelepasan Obligasi Daerah Menjelang Rapat Kebijakan",
-            source: "Senate Disclosures",
-            source_name: "Senate Disclosures",
-            url: "https://efdsearch.senate.gov/",
-            time: "1 jam lalu",
-            impact: "Sedang",
-            category: "Transaksi Saham",
-          },
-          {
-            title:
-              "Pengawasan Regulasi Sektor Kecerdasan Buatan Mendapatkan Dukungan Bipartisan Parlemen",
-            source: "Capitol Hill News",
-            source_name: "Capitol Hill News",
-            url: "https://www.congress.gov/",
-            time: "3 jam lalu",
-            impact: "Sedang",
-            category: "Regulasi Pasar",
-          },
-        ];
-      default:
-        return [
-          {
-            title:
-              "Kalender Berita TradingView: Pasar Menantikan Rilis Data Ketenagakerjaan Global",
-            source: "TradingView",
-            source_name: "TradingView",
-            url: "https://www.tradingview.com/news/",
-            time: "10 menit lalu",
-            impact: "Tinggi",
-            category: "Makroekonomi",
-          },
-          {
-            title:
-              "Indeks Dolar Amerika Mengalami Pelemahan Tipis Memberi Dorongan pada Aset Acuan",
-            source: "Reuters",
-            source_name: "Reuters",
-            url: "https://www.reuters.com/markets/",
-            time: "30 menit lalu",
-            impact: "Tinggi",
-            category: "Valuta Asing",
-          },
-          {
-            title:
-              "Survei Sentimen Manajer Pembelian Manufaktur Global Menunjukkan Pemulihan Bertahap",
-            source: "S&P Global",
-            source_name: "S&P Global",
-            url: "https://www.spglobal.com/",
-            time: "1 jam lalu",
-            impact: "Sedang",
-            category: "Ekonomi Riil",
-          },
-        ];
     }
   })();
 
@@ -617,13 +372,13 @@
           300000,
         );
       } else if (!hasWarmCache) {
-        newsItems = sampleNews;
+        newsItems = [];
         newsSources = market === "idx" ? DEFAULT_IDX_SOURCES : [];
         aiBriefing = parsed.ai_briefing || null;
       }
     } catch {
       if (!hasWarmCache) {
-        newsItems = sampleNews;
+        newsItems = [];
         newsSources = market === "idx" ? DEFAULT_IDX_SOURCES : [];
         aiBriefing = null;
       }
@@ -641,7 +396,7 @@
     fetchMarketNews(currentMarket);
   }
 
-  $: activeNews = newsItems.length > 0 ? newsItems : sampleNews;
+  $: activeNews = newsItems;
   $: displayedNews = showAllNews
     ? activeNews.slice(0, 20)
     : activeNews.slice(0, 3);
@@ -657,7 +412,7 @@
   <!-- Vertical Top-Bottom Stack (matching MacroNewsCouncilSuite) -->
   <div class="flex flex-col gap-6">
     <!-- Top Section: Ringkasan Eksekutif AI Card (Omitted on idx & us to avoid redundancy with IHSGMacroSuite / USMacroSuite) -->
-    {#if currentMarket !== 'idx' && currentMarket !== 'us'}
+    {#if currentMarket !== 'idx' && currentMarket !== 'us' && currentMarket !== 'btc'}
     <div
       class="w-full bg-[#0A0E17] rounded-2xl p-5 md:p-6 shadow-xl"
     >
@@ -681,60 +436,6 @@
           </span>
         </div>
       </div>
-
-      <!-- Overall IHSG Top-Down Macro Analysis Banner (when in IDX mode) -->
-      {#if currentMarket === 'idx' && ihsgMacro}
-        <div class="mb-4 p-4 rounded-xl bg-[#060911] border border-white/5 space-y-3">
-          <div class="flex items-center justify-between gap-2 flex-wrap">
-            <div class="flex items-center gap-2">
-              <span class="text-xs font-bold text-white uppercase tracking-wider font-outfit">
-                {$language === 'en' ? 'Comprehensive IDX Top-Down Market Overview' : 'Tinjauan Makro Pasar IHSG Menyeluruh'}
-              </span>
-              {#if ihsgMacro.overall_regime}
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/10 text-blue-300 border border-blue-500/20 font-mono">
-                  {ihsgMacro.overall_regime}
-                </span>
-              {/if}
-            </div>
-            {#if ihsgMacro.ihsg_direction}
-              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold border font-mono tracking-wide {normalizedStance.badgeClass}">
-                {ihsgMacro.ihsg_direction}
-              </span>
-            {/if}
-          </div>
-
-          {#if ihsgMacro.macro_transmission}
-            <p class="text-xs text-slate-300 leading-relaxed font-sans">
-              {ihsgMacro.macro_transmission}
-            </p>
-          {/if}
-
-          <!-- Micro Pills: Leading Sectors & Risk Factors -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2.5 border-t border-white/5 text-[11px]">
-            {#if ihsgMacro.leading_sectors && ihsgMacro.leading_sectors.length > 0}
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="text-slate-400 font-semibold text-[10px] uppercase tracking-wider font-mono">{$language === 'en' ? 'Supporting Sectors:' : 'Sektor Penopang:'}</span>
-                {#each ihsgMacro.leading_sectors as sec}
-                  <span class="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 text-[10px] font-medium">
-                    {sec}
-                  </span>
-                {/each}
-              </div>
-            {/if}
-
-            {#if ihsgMacro.risk_factors && ihsgMacro.risk_factors.length > 0}
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="text-slate-400 font-semibold text-[10px] uppercase tracking-wider font-mono">{$language === 'en' ? 'Watch Factors:' : 'Faktor Pantauan:'}</span>
-                {#each ihsgMacro.risk_factors as rf}
-                  <span class="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[10px] font-medium">
-                    {rf}
-                  </span>
-                {/each}
-              </div>
-            {/if}
-          </div>
-        </div>
-      {/if}
 
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
         {#each activeBriefingPoints as point, idx}
@@ -806,6 +507,10 @@
               class="bg-[#0A0E17] rounded-xl p-3.5 animate-pulse h-20"
             ></div>
           {/each}
+        </div>
+      {:else if displayedNews.length === 0}
+        <div class="p-6 text-center bg-[#0A0E17] rounded-xl border border-white/5 text-xs text-slate-400 font-mono">
+          {$language === 'en' ? 'No market news yet.' : 'Belum ada berita pasar.'}
         </div>
       {:else}
         <div class="grid grid-cols-1 gap-2.5">

@@ -728,30 +728,55 @@ class FundamentalAIService:
             except Exception as e:
                 logger.debug(f"Redis cache check failed for BTC: {e}")
 
-        # 1. Fetch live Bitcoin price
+        # 1. Fetch live Bitcoin price (Trading Economics -> Binance/Yahoo MarketDataService -> DB SSOT)
         comm_data = await SectorIntelligenceService.fetch_trading_economics_commodities()
-        btc_raw = comm_data.get("Bitcoin", {"price": 94250.00, "pct": 2.15})
-        btc_price = float(btc_raw["price"])
-        btc_pct = float(btc_raw["pct"])
+        btc_raw = comm_data.get("Bitcoin") if isinstance(comm_data, dict) else None
+        btc_price = float(btc_raw.get("price", 0)) if isinstance(btc_raw, dict) else 0.0
+        btc_pct = float(btc_raw.get("pct", 0.0)) if isinstance(btc_raw, dict) else 0.0
 
-        # 2. Evaluate On-Chain & Institutional Multiples
+        from app.services.market_data_service import MarketDataService
+        from app.services.technical_indicator_service import TechnicalIndicatorService
+
+        if btc_price <= 0:
+            try:
+                live_chart = await MarketDataService.get_chart_data("BTC", "1D")
+                pts = live_chart.get("points") if isinstance(live_chart, dict) else None
+                if pts and len(pts) >= 2 and float(pts[-1]) > 0:
+                    btc_price = float(pts[-1])
+                    btc_pct = round(((float(pts[-1]) - float(pts[0])) / float(pts[0])) * 100.0, 2)
+            except Exception as e:
+                logger.debug(f"Live chart price fetch failed for BTC: {e}")
+
+        if btc_price <= 0:
+            btc_price = float(await MarketDataService._fetch_ssot_price_from_db("BTC") or 0.0)
+        if btc_price <= 0:
+            raise RuntimeError("Live Bitcoin spot price is unavailable from all live feeds.")
+
+        # 2. Evaluate Live Cycle, Technical Indicators & Honest Recommendation
         days_halving, phase_code, phase_label = self.calculator.evaluate_bitcoin_halving_cycle()
         btc_tech = self.calculator.calculate_btc_technical_sr(spot_price=btc_price)
-        etf_inflow_7d = 840.0
-        mvrv = 2.34
+        etf_inflow_7d = None
+        mvrv = None
+
+        btc_bars = await MarketDataService.get_daily_candles_for_indicators("BTC")
+        tech_eval = TechnicalIndicatorService.analyze_candles(btc_bars, macro_bias="NEUTRAL")
+        tech_score = int(tech_eval.get("technical_score") or 50)
+        composite_score = round(tech_score + max(-8.0, min(8.0, btc_pct * 1.5)))
+        composite_score = max(0, min(100, composite_score))
 
         btc_thesis = (
-            f"Bitcoin berada pada {phase_label} ({days_halving} hari pasca-halving April 2024). "
-            f"Aliran dana bersih ETF Spot Institusional AS (+$ {etf_inflow_7d:,.0f} Juta USD dalam 7 hari) dan "
-            f"ekspansi likuiditas M2 global mengonfirmasi kekuatan fundamental jaringan dengan rasio MVRV {mvrv} (zona wajar). "
-            f"Secara teknikal SMC, struktur berada dalam {btc_tech.trend_structure} dengan pola {btc_tech.current_pattern}."
+            f"Bitcoin berada pada {phase_label} ({days_halving} hari pasca-halving April 2024) di harga ${btc_price:,.2f} ({btc_pct:+.2f}%). "
+            f"Analisis teknikal live mencatat RSI {float(tech_eval.get('rsi_14') or 50.0):.1f} dengan skor komposit {composite_score}/100. "
+            f"Struktur SMC saat ini berada dalam {btc_tech.trend_structure} dengan pola {btc_tech.current_pattern}."
         )
 
         btc_rec: Literal["STRONG BUY AKUMULASI", "BUY", "HOLD WATCH", "AVOID"] = (
-            "STRONG BUY AKUMULASI" if btc_pct > 0 and etf_inflow_7d > 500 else "BUY"
+            "STRONG BUY AKUMULASI" if composite_score >= 78
+            else ("BUY" if composite_score >= 62
+                  else ("HOLD WATCH" if composite_score >= 35 else "AVOID"))
         )
 
-        current_hash = hashlib.sha256(f"BTC_{btc_price}_{phase_code}_{btc_rec}".encode()).hexdigest()
+        current_hash = hashlib.sha256(f"BTC_{btc_price}_{phase_code}_{composite_score}_{btc_rec}".encode()).hexdigest()
 
         # 3. Smart Change Detection with L2 PostgreSQL Database SSOT
         try:
@@ -807,8 +832,8 @@ class FundamentalAIService:
                         piotroski_f_score=None,
                         altman_z_score=None,
                         altman_zone=None,
-                        fair_value=105000.0,
-                        margin_of_safety_pct=round(((105000.0 - btc_price) / 105000.0) * 100, 2),
+                        fair_value=None,
+                        margin_of_safety_pct=None,
                         recommendation=btc_rec,
                         full_response_json=resp.model_dump(mode="json"),
                         formatted_social_text=btc_thesis,
@@ -885,11 +910,15 @@ class FundamentalAIService:
         top_gainers = [f"{name} ({pct:+.2f}%)" for name, pct in sorted_ranking if pct > 0][:3]
         top_losers = [f"{name} ({pct:+.2f}%)" for name, pct in reversed(sorted_ranking) if pct < 0][:3]
 
+        live_assets_score = round(
+            max(10.0, min(95.0, 55.0 + float(gold_obj.change_24h_pct or 0.0) * 4.0 + float(btc_obj.change_24h_pct or 0.0) * 2.5)),
+            1,
+        )
         ui_hints = UIHints(
-            theme_color="#10B981",
+            theme_color="#10B981" if live_assets_score >= 62 else ("#F59E0B" if live_assets_score > 50 else "#EF4444"),
             mos_badge="DISKON_BESAR" if gold_obj.change_24h_pct > 0 else "HARGA_WAJAR",
-            financial_health_status="SANGAT_SEHAT",
-            gauge_score=88.0,
+            financial_health_status="SEHAT" if live_assets_score >= 62 else ("MODERAT" if live_assets_score > 50 else "WASPADA"),
+            gauge_score=live_assets_score,
         )
 
         # 5. Broadcast-Ready WhatsApp / Social Media Copy for Ternak Saham News
@@ -948,8 +977,12 @@ class FundamentalAIService:
             f"2. 🟠 BITCOIN (BTC/USD):\n"
             f"   • Status Siklus: {btc_obj.halving_phase_label}\n"
             f"   • Hari Pasca-Halving: Hari ke-{btc_obj.days_since_halving} (Siklus 4 Tahunan)\n"
-            f"   • Aliran Dana ETF Spot 7 Hari: +${btc_obj.etf_net_inflow_7d_usd_million:,.0f} Juta USD 🟢\n"
-            f"   • Struktur & Pola SMC: {btc_obj.technical_pattern.current_pattern if btc_obj.technical_pattern else 'Consolidation Structure'}\n"
+            + (
+                f"   • Aliran Dana ETF Spot 7 Hari: +${btc_obj.etf_net_inflow_7d_usd_million:,.0f} Juta USD 🟢\n"
+                if btc_obj.etf_net_inflow_7d_usd_million is not None
+                else ""
+            )
+            + f"   • Struktur & Pola SMC: {btc_obj.technical_pattern.current_pattern if btc_obj.technical_pattern else 'Consolidation Structure'}\n"
             f"   🎯 Rekomendasi : {btc_obj.recommendation}\n\n"
             f"🔥 Top Kenaikan: {', '.join(top_gainers) if top_gainers else '-'}\n"
             f"🔻 Top Penurunan: {', '.join(top_losers) if top_losers else '-'}\n\n"

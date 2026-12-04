@@ -29,14 +29,14 @@
     ArrowCounterClockwise
   } from 'phosphor-svelte';
   import { clientCacheDB } from '../../models/clientCacheDB';
+  import { formatCleanLabel } from '../../lib/utils/format';
   import { resolveApiUrl } from '../../services/apiClient';
   import ExpertAgentSummary from './ExpertAgentSummary.svelte';
   import CyberneticConvictionGauge from '../common/CyberneticConvictionGauge.svelte';
   import CrossAssetImpactMatrix from './CrossAssetImpactMatrix.svelte';
 
   function formatCleanSignal(sig: string | null | undefined): string {
-    if (!sig) return "-";
-    return String(sig).replace(/_/g, " ").trim();
+    return formatCleanLabel(sig);
   }
 
   let activeTab: 'arbitrage' | 'council' | 'calendar' = 'arbitrage';
@@ -203,12 +203,6 @@
     if (activeDesks.length > 0) {
       const sum = activeDesks.reduce((acc, d) => acc + (d.conviction || 0), 0);
       return Math.round(sum / activeDesks.length);
-    }
-    if (arbitrageResult && arbitrageResult.xau_verdict) {
-      if (arbitrageResult.xau_verdict.includes("STRONG")) return 85;
-      if (arbitrageResult.xau_verdict.includes("TRAP")) return 82;
-      if (arbitrageResult.xau_verdict.includes("BUY") || arbitrageResult.xau_verdict.includes("SELL")) return 76;
-      return 62;
     }
     return 0;
   })();
@@ -523,8 +517,9 @@
   <div class="flex items-start sm:items-center justify-between gap-3 mb-5 sm:mb-6">
     <div class="min-w-0">
       <div class="flex items-center gap-2 sm:gap-2.5 flex-wrap">
-        <h2 class="section-title-dashboard">
-          {$t("macro.xau_analysis.title")}
+        <h2 class="section-title-dashboard flex items-center gap-2">
+          <Sparkle size={20} weight="fill" class="text-amber-400 shrink-0" />
+          <span>{$t("macro.xau_analysis.title")}</span>
         </h2>
         <span class="px-2.5 py-0.5 text-[10px] md:text-[11px] font-extrabold rounded-md bg-amber-500/15 text-amber-300 font-mono tracking-wider shadow-sm">
           {$language === 'en' ? 'DATA ARBITRAGE ENGINE' : 'MESIN ARBITRASE DATA'}

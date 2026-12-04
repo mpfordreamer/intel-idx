@@ -39,6 +39,11 @@ CNBC_SYMBOL_MAP = {
     "DX-Y.NYB": ".DXY",
     "US10Y": "US10Y",
     "^TNX": "US10Y",
+    "US5Y": "US5Y",
+    "^FVX": "US5Y",
+    "US2Y": "US2Y",
+    "US3M": "US3M",
+    "^IRX": "US3M",
     "XAU": "@GC.1",
     "GC=F": "@GC.1",
     "WTI": "@CL.1",
@@ -98,9 +103,14 @@ SYMBOL_MAP = {
     "IHSG": "^JKSE",
     "SPX": "^GSPC",
     "XAU": "GC=F",
+    "SILVER": "SI=F",
     "CPO": "FCPO.KL",
     "USDIDR": "IDR=X",
     "USD/IDR": "IDR=X",
+    "DXY": "DX-Y.NYB",
+    "US10Y": "^TNX",
+    "US5Y": "^FVX",
+    "US3M": "^IRX",
 }
 
 # Multi-symbol resolution priority for commodities and macro indices.
@@ -108,12 +118,17 @@ SYMBOL_MAP = {
 # with entirely mismatched unit prices (e.g. EIDO at $10.08 vs IHSG at Rp 5,100).
 ALTERNATIVE_SYMBOLS = {
     "XAU": ["GC=F", "XAUUSD=X"],
+    "SILVER": ["SI=F", "XAGUSD=X"],
     "BTC": ["BTC-USD"],
     "IHSG": ["^JKSE"],
     "SPX": ["^GSPC"],
     "CPO": ["FCPO.KL"],
     "USDIDR": ["IDR=X", "USDIDR=X"],
     "USD/IDR": ["IDR=X", "USDIDR=X"],
+    "DXY": ["DX-Y.NYB"],
+    "US10Y": ["^TNX"],
+    "US5Y": ["^FVX"],
+    "US3M": ["^IRX"],
 }
 
 # Real browser headers that bypass Cloudflare & bot challenges on Yahoo Finance & public market endpoints

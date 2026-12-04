@@ -665,7 +665,7 @@
 
             <!-- 3. Katalis Utama dalam Highlight Card Lembut -->
             {#if primaryCatalyst}
-              <div class="p-4 rounded-xl bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-slate-950/60 border border-amber-500/25">
+              <div class="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25">
                 <div class="flex items-center justify-between mb-1.5">
                   <div class="flex items-center gap-2 text-xs font-bold text-amber-300 uppercase tracking-wider">
                     <Sparkle size={14} class="text-amber-400" />
@@ -715,9 +715,6 @@
                   </span>
                   <span class="text-xs text-slate-500">{$t("stocks.modal.downside_tolerance")}</span>
                 </div>
-                <p class="text-[11px] text-slate-400 leading-relaxed font-sans">
-                  {$t("stocks.modal.risk_advice")}
-                </p>
               </div>
 
               <!-- Level Support & Resistance Card -->
@@ -731,15 +728,17 @@
                     {$t("stocks.modal.accumulation_eval")}
                   </span>
                 </div>
-                <div class="flex items-baseline gap-2 font-mono">
-                  <span class="text-lg font-bold text-emerald-300">
-                    {currPrefix}{supportLevel}
+                <div class="flex items-baseline justify-between gap-2 font-mono">
+                  <div>
+                    <span class="text-lg font-bold text-emerald-300">
+                      {currPrefix}{supportLevel}
+                    </span>
+                    <span class="text-xs text-slate-500 ml-1.5">{$t("stocks.modal.nearest_support")}</span>
+                  </div>
+                  <span class="text-xs text-slate-400">
+                    Res: <strong class="text-slate-200">{currPrefix}{resistanceLevel}</strong>
                   </span>
-                  <span class="text-xs text-slate-500">{$t("stocks.modal.nearest_support")}</span>
                 </div>
-                <p class="text-[11px] text-slate-400 leading-relaxed font-sans">
-                  {$t("stocks.modal.consolidation_area")} {currPrefix}{resistanceLevel}.
-                </p>
               </div>
             </div>
 

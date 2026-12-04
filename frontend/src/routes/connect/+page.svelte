@@ -6,12 +6,11 @@
     WhatsappLogo,
     CaretLeft,
     ArrowSquareOut,
-    ShieldCheck,
     QrCode,
     Users,
   } from 'phosphor-svelte';
 
-  const COMMUNITY_INVITE_URL = "https://chat.whatsapp.com/LZ2kM8bZDSECbBnO2gZa4H";
+  const COMMUNITY_INVITE_URL = "https://chat.whatsapp.com/BxRzYITszirH2hjfERr3qU";
   const COMMUNITY_QR_IMAGE = `https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=${encodeURIComponent(COMMUNITY_INVITE_URL)}&margin=12&format=svg`;
 </script>
 
@@ -43,68 +42,44 @@
 
       <!-- Badge -->
       <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-xs font-semibold text-emerald-400 mb-3">
-        <span>{$t("connect.badge")}</span>
+        <Users size={13} />
+        <span>WhatsApp Community</span>
       </div>
 
-      <!-- Title & Subtitle -->
-      <h1 class="font-outfit font-extrabold text-2xl sm:text-3xl md:text-4xl text-white mb-3 tracking-tight">
-        {$t("connect.title")}
+      <!-- Title -->
+      <h1 class="font-outfit font-extrabold text-2xl sm:text-3xl text-white mb-6 tracking-tight">
+        {$language === 'en' ? 'Join WhatsApp Community' : 'Gabung WhatsApp Community'}
       </h1>
-      <p class="text-slate-300 text-xs sm:text-sm md:text-base max-w-xl mx-auto mb-8 leading-relaxed">
-        {$t("connect.subtitle")}
-      </p>
 
       <!-- Official WhatsApp Community QR Container -->
-      <div class="w-64 h-64 sm:w-72 sm:h-72 bg-white rounded-3xl mx-auto p-4 flex flex-col items-center justify-center shadow-2xl relative border-2 border-emerald-500/40 group hover:scale-[1.02] transition-transform duration-300">
+      <div class="w-60 h-60 sm:w-64 sm:h-64 bg-white rounded-2xl mx-auto p-3.5 flex flex-col items-center justify-center shadow-xl relative border border-emerald-500/40">
         <img
           src={COMMUNITY_QR_IMAGE}
-          alt={$language === 'en' ? 'Ternak Saham WhatsApp Community QR Code' : 'QR Code Komunitas WhatsApp Ternak Saham'}
-          width="288"
-          height="288"
-          class="w-full h-full object-contain rounded-2xl"
+          alt="WhatsApp Community QR Code"
+          width="256"
+          height="256"
+          class="w-full h-full object-contain rounded-xl"
           loading="eager"
         />
       </div>
 
-      <!-- Scan Instruction Hint -->
       <div class="flex items-center justify-center gap-1.5 text-xs text-slate-400 mt-3 font-mono">
         <QrCode size={15} class="text-emerald-400" />
-        <span>{$t("connect.scan_hint")}</span>
+        <span>{$language === 'en' ? 'Scan QR or tap button below' : 'Pindai QR atau klik tombol'}</span>
       </div>
 
-      <!-- Direct CTA Button: Join WhatsApp Community Directly -->
-      <div class="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
+      <!-- Direct CTA Button -->
+      <div class="mt-5 flex justify-center">
         <a
           href={COMMUNITY_INVITE_URL}
           target="_blank"
           rel="noopener noreferrer"
-          class="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-2xl font-outfit font-bold text-sm md:text-base text-white bg-emerald-600 hover:bg-emerald-500 shadow-xl shadow-emerald-600/30 hover:shadow-emerald-600/50 hover:scale-105 active:scale-95 transition-all duration-300 cursor-pointer"
+          class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3 rounded-xl font-outfit font-bold text-sm text-white bg-emerald-600 hover:bg-emerald-500 transition-colors cursor-pointer"
         >
-          <WhatsappLogo size={22} weight="fill" />
-          <span>{$t("connect.btn.join")}</span>
-          <ArrowSquareOut size={18} weight="bold" />
+          <WhatsappLogo size={20} weight="fill" />
+          <span>{$language === 'en' ? 'Join Community' : 'Gabung Community'}</span>
+          <ArrowSquareOut size={16} weight="bold" />
         </a>
-      </div>
-
-      <!-- Verified Community Guarantee -->
-      <div class="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
-        <ShieldCheck size={15} class="text-emerald-400" />
-        <span>{$language === 'en' ? 'Official Ternak Saham Community • Free & Verified' : 'Komunitas Resmi Ternak Saham • Bebas Biaya & Terverifikasi'}</span>
-      </div>
-
-      <!-- How to Join Step-by-Step Instructions -->
-      <div class="mt-10 bg-slate-900/80 border border-slate-800 rounded-2xl p-6 text-left max-w-xl mx-auto">
-        <div class="flex items-center gap-2 mb-3">
-          <Users size={18} class="text-emerald-400" />
-          <h2 class="font-outfit font-bold text-sm text-white">
-            {$t("connect.steps.title")}
-          </h2>
-        </div>
-        <ol class="list-decimal list-inside text-xs sm:text-sm text-slate-300 space-y-2.5 leading-relaxed">
-          <li>{$t("connect.steps.1")}</li>
-          <li>{$t("connect.steps.2")}</li>
-          <li>{$t("connect.steps.3")}</li>
-        </ol>
       </div>
     </div>
   </main>

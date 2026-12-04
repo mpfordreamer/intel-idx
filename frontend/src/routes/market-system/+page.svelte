@@ -2,9 +2,10 @@
   import { onMount, onDestroy } from 'svelte';
   import { browser } from '$app/environment';
   import { page } from '$app/stores';
-  import { t } from '../../lib/i18n';
+  import { t, language } from '../../lib/i18n';
   import DashboardNavbar from '../../components/layout/DashboardNavbar.svelte';
   import Footer from '../../components/layout/Footer.svelte';
+  import GlobalLayoutDrawer from '../../components/layout/GlobalLayoutDrawer.svelte';
   import MarketChartHero from '../../components/stocks/MarketChartHero.svelte';
   import GlobalMarketTickerStrip from '../../components/stocks/GlobalMarketTickerStrip.svelte';
   import StockSearchBar from '../../components/stocks/StockSearchBar.svelte';
@@ -16,8 +17,8 @@
   import MacroAssetAdvisorSuite from '../../components/stocks/MacroAssetAdvisorSuite.svelte';
   import IHSGMacroSuite from '../../components/stocks/IHSGMacroSuite.svelte';
   import USMacroSuite from '../../components/stocks/USMacroSuite.svelte';
+  import SubAgentVerdictSection from '../../components/stocks/SubAgentVerdictSection.svelte';
   import FloatingTanyaAI from '../../components/common/FloatingTanyaAI.svelte';
-  import HermesReasoningModal from '../../components/stocks/HermesReasoningModal.svelte';
 
   import {
     currentMarket,
@@ -43,6 +44,7 @@
   import { initMarketStream, marketTicks } from '../../controllers/marketStreamController';
   import type { MarketType, StockCardItem } from '../../models/stockGrid.types';
   import { Scales, ArrowsClockwise } from 'phosphor-svelte';
+  import { triggerAdvisorRefresh } from '../../lib/stores/layoutPreferences';
 
   function handleAdvisorInstrument(inst: string): void {
     const sym = (inst || '').toUpperCase().trim();
@@ -83,7 +85,7 @@
       peg_ratio: null,
       market_cap: '-',
       moat: '-',
-      recommendation: 'HOLD_WATCH',
+      recommendation: 'HOLD WATCH',
       congress_trades_count: 0,
       conglomerate: null,
       high_52w: null,
@@ -93,15 +95,18 @@
   }
 
   let cleanupWs: () => void = () => {};
-  let isHermesModalOpen = false;
 
-  // URL searchParams sync (Defaults to 'idx' - IHSG first when no param provided)
   $: if (browser) {
     const rawMarket = $page?.url?.searchParams?.get("market");
     const target: MarketType =
       (["home", "all", "idx", "us", "btc", "xau", "congress", "macro"].includes(rawMarket || "")
         ? (rawMarket as MarketType)
-        : "idx");
+        : "home");
+    if (!rawMarket && typeof window !== "undefined") {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set("market", "home");
+      window.history.replaceState({}, "", nextUrl.toString());
+    }
     if (target !== $currentMarket) {
       setMarketFilter(target);
       prefetchMarketEndpoints(target);
@@ -151,19 +156,26 @@
             {$t("stocks.title")}
           </h1>
         </div>
-        <!-- Hermes AI Action Buttons -->
+        <!-- Grid Settings + Refresh Action Buttons -->
         <div class="flex items-center gap-2 shrink-0 mt-1">
-          <!-- Force Refresh Button -->
+          <GlobalLayoutDrawer
+            showAssetColumns={$currentMarket !== 'macro'}
+            showNewsColumns={$currentMarket === 'home'}
+          />
+
           <button
             type="button"
-            on:click={() => fetchStocks()}
-            aria-label="Refresh Data"
-            title="Refresh Data"
+            on:click={() => {
+              fetchBarometer();
+              fetchStocks();
+              triggerAdvisorRefresh();
+            }}
+            aria-label={$language === 'en' ? 'Refresh Data' : 'Segarkan Data'}
+            title={$language === 'en' ? 'Refresh Data' : 'Segarkan Data'}
             class="w-8 h-8 rounded flex items-center justify-center bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800 border border-white/10 transition-all cursor-pointer"
           >
             <ArrowsClockwise size={15} />
           </button>
-
         </div>
       </div>
     </div>
@@ -177,11 +189,21 @@
         barometerItems={$barometerList}
         selectedTicker={$selectedBarometer}
       />
+      {#if $currentMarket === 'btc' || $currentMarket === 'all' || $currentMarket === 'xau'}
+        <SubAgentVerdictSection
+          market={$currentMarket}
+          standalone={true}
+          accentColor={$currentMarket === 'btc' ? 'amber' : 'emerald'}
+        />
+      {/if}
     {/if}
 
     {#if $currentMarket === 'home'}
       <!-- Customizable Multi-Asset AI Advisor + 6-Category News Classification -->
-      <MacroAssetAdvisorSuite onSelectInstrument={handleAdvisorInstrument} />
+      <MacroAssetAdvisorSuite
+        barometerItems={$barometerList}
+        onSelectInstrument={handleAdvisorInstrument}
+      />
     {:else if $currentMarket === 'macro'}
       <!-- Dedicated Top Down Macro News & Global Condition Intelligence for Investors -->
       <TopDownMacroNewsSection />
@@ -234,7 +256,6 @@
           onSelectStock={() => {}}
           onPageChange={(p) => setGridPage(p)}
           onOpenDetails={(stock) => openStockDetail(stock)}
-          onOpenTopDown={() => (isHermesModalOpen = true)}
         />
       {/if}
 
@@ -247,12 +268,6 @@
   <StockDetailModal
     stock={$activeDetailStock}
     onClose={() => closeStockDetail()}
-  />
-
-  <!-- Hermes Reasoning Modal -->
-  <HermesReasoningModal
-    isOpen={isHermesModalOpen}
-    onClose={() => (isHermesModalOpen = false)}
   />
 
   <!-- Floating Tanya AI with Live Thinking Process -->

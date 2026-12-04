@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { goto } from "$app/navigation";
   import Navbar from "../components/layout/Navbar.svelte";
   import Footer from "../components/layout/Footer.svelte";
   import HeroSection from "../components/home/HeroSection.svelte";
@@ -10,7 +12,20 @@
   import PricingSection from "../components/home/PricingSection.svelte";
   import ArticleGuidesSection from "../components/home/ArticleGuidesSection.svelte";
   import FaqAccordion from "../components/home/FaqAccordion.svelte";
+
+  let showLanding = false;
+
+  onMount(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("landing") === "1" || Boolean(window.location.hash)) {
+      showLanding = true;
+      return;
+    }
+    goto("/market-system?market=home", { replaceState: true });
+  });
 </script>
+
+{#if showLanding}
 
 <main class="min-h-screen flex flex-col bg-[#090D16]">
   <Navbar />
@@ -45,3 +60,4 @@
   <!-- Footer -->
   <Footer />
 </main>
+{/if}

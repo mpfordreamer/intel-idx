@@ -297,15 +297,20 @@ class MarketScraperService:
             from app.services.crypto_service import CryptoIntelligenceService
             crypto_svc = CryptoIntelligenceService()
             btc_intel = await crypto_svc.get_bitcoin_intelligence()
-            spot_price = float(btc_intel.get("spot_price", 94250.0))
-            change_24h = float(btc_intel.get("change_24h", 2.15))
-            halving_phase = str(btc_intel.get("halving_phase", "Bull Run Expansion Phase"))
-            days_halving = int(btc_intel.get("days_since_halving", 924))
-            pivot = float(btc_intel.get("pivot", round(spot_price * 0.99, 1)))
-            s_floors = btc_intel.get("s_floors", [round(spot_price * 0.97, 1)])
-            r_ceilings = btc_intel.get("r_ceilings", [round(spot_price * 1.02, 1)])
-            order_block = str(btc_intel.get("order_block", f"Bullish Order Block at ${s_floors[0]:,.0f}"))
-            invalidation = float(btc_intel.get("invalidation", round(spot_price * 0.94, 1)))
+            spot_price = btc_intel.get("price_usd")
+            if spot_price is None:
+                return {"status": "degraded", "spot_price_usd": None, "change_24h_pct": None}
+            spot_price = float(spot_price)
+            change_24h = float(btc_intel.get("change_24h_pct") or 0.0)
+            halving = btc_intel.get("halving_cycle") or {}
+            halving_phase = str(halving.get("phase_label") or "-")
+            days_halving = int(halving.get("days_since_halving") or 0)
+            smc = btc_intel.get("technical_smc") or {}
+            s_floors = smc.get("support_floors") or []
+            r_ceilings = smc.get("resistance_ceilings") or []
+            pivot = float(smc.get("pivot_point") or 0.0)
+            order_block = str(smc.get("order_block") or "-")
+            invalidation = float(smc.get("invalidation_level") or 0.0)
 
             return {
                 "spot_price_usd": spot_price,
@@ -314,8 +319,8 @@ class MarketScraperService:
                 "days_since_halving": days_halving,
                 "smc_levels": {
                     "pivot": pivot,
-                    "s1": s_floors[0] if s_floors else round(spot_price * 0.97, 1),
-                    "r1": r_ceilings[0] if r_ceilings else round(spot_price * 1.02, 1),
+                    "s1": s_floors[0] if s_floors else None,
+                    "r1": r_ceilings[0] if r_ceilings else None,
                     "order_block": order_block,
                     "invalidation": invalidation,
                 },
@@ -324,18 +329,12 @@ class MarketScraperService:
         except Exception as e:
             logger.warning(f"Error extracting BTC telemetry: {e}")
             return {
-                "spot_price_usd": 94250.0,
-                "change_24h_pct": 2.15,
-                "halving_status": "Bull Run Expansion Phase (924 hari pasca-halving)",
-                "days_since_halving": 924,
-                "smc_levels": {
-                    "pivot": 93500.0,
-                    "s1": 91800.0,
-                    "r1": 95800.0,
-                    "order_block": "Bullish Order Block at $91,800 - $93,500",
-                    "invalidation": 88500.0,
-                },
-                "status": "fallback",
+                "spot_price_usd": None,
+                "change_24h_pct": None,
+                "halving_status": "Unavailable",
+                "days_since_halving": None,
+                "smc_levels": {},
+                "status": "unavailable",
             }
 
     # =========================================================================

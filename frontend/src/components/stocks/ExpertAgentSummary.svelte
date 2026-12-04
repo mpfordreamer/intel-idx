@@ -1,5 +1,6 @@
 <script lang="ts">
   import { language, t } from '../../lib/i18n';
+  import { formatCleanLabel } from '../../lib/utils/format';
   import { Scales, ShieldCheck, TrendUp, TrendDown, Minus, Lightning } from 'phosphor-svelte';
 
   export let specialistDesks: any[] = [];
@@ -61,8 +62,7 @@
   })();
 
   function cleanSignalText(text: string | null | undefined): string {
-    if (!text) return "-";
-    return text.replace(/_/g, " ").trim();
+    return formatCleanLabel(text);
   }
 </script>
 
