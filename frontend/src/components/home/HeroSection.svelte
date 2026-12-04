@@ -44,7 +44,7 @@
       class="flex flex-col sm:flex-row items-center justify-center gap-4 animate-fly-in-up delay-400"
     >
       <a
-        href="/market-system?market=idx"
+        href="/market-system?market=home"
         class="btn-patriot text-sm md:text-base py-3 px-8 w-full sm:w-auto"
       >
         {$t("hero.btn.primary")}

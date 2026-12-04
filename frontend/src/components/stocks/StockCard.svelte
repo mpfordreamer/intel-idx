@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t, language } from '../../lib/i18n';
+  import { formatCleanLabel } from '../../lib/utils/format';
   import type { StockCardItem } from '../../models/stockGrid.types';
   import { TrendUp, TrendDown, Scales, ChartLineUp, Coin } from 'phosphor-svelte';
 
@@ -14,10 +15,10 @@
   // Rule 4: Clean recommendation headline without underscores
   $: cleanRec = (() => {
     if (!stock.recommendation) return "HOLD WATCH";
-    return stock.recommendation
-      .replace(/_/g, " ")
-      .replace(/\[Class:\s*|\]/g, "")
-      .trim();
+    return formatCleanLabel(
+      stock.recommendation.replace(/\[Class:\s*|\]/g, ""),
+      "HOLD WATCH"
+    );
   })();
 
   // Color mapping for recommendation

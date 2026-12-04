@@ -112,20 +112,21 @@ async def get_commodities_charts(
 
 @router.get(
     "/charts/{ticker:path}",
-    summary="Get multi-timeframe chart points (1D, 1W, 1M, YTD, 1Y, 3Y, 5Y) from open-source feeds",
+    summary="Get multi-timeframe chart points (1D, 1W, 1M, YTD, 1Y, 3Y, 5Y) with selectable candle interval",
     status_code=status.HTTP_200_OK,
 )
 async def get_multi_timeframe_chart(
     ticker: str,
     timeframe: str = Query(default="1D", description="Timeframe: '1D', '1W', '1M', 'YTD', '1Y', '3Y', or '5Y'"),
+    interval: str | None = Query(default=None, description="Optional candle duration: '1m', '5m', '15m', '30m', '1h', '4h', '1D', '1W', '1M'"),
 ):
     """
-    Returns time series close points and metadata for interactive SVG charts.
-    Sourced from 100% free, open-source Binance Klines and Yahoo Finance v8 Rapid API.
+    Returns time series close points, OHLCV candles, and metadata for interactive SVG charts.
+    Sourced from 100% free, open-source Binance Klines and Yahoo/CNBC feeds.
     """
     from app.services.market_data_service import MarketDataService
     try:
-        return await MarketDataService.get_chart_data(ticker=ticker, timeframe=timeframe)
+        return await MarketDataService.get_chart_data(ticker=ticker, timeframe=timeframe, interval=interval)
     except Exception as e:
         logger.error(f"[ROUTER_ERROR] Error fetching chart data for {ticker}: {e}", endpoint=f"/charts/{ticker}", ticker=ticker, timeframe=timeframe, error=str(e), exc_info=True)
         raise HTTPException(
@@ -377,7 +378,7 @@ async def get_schedule_status():
         "scheduled_time_utc": f"{utc_hour:02d}:{settings.TERNAK_NEWS_CRON_MINUTE_WIB:02d} UTC",
         "catchup_enabled": getattr(settings, "TERNAK_NEWS_DAILY_CATCHUP_ENABLED", True),
         "startup_delay_seconds": getattr(settings, "TERNAK_NEWS_STARTUP_DELAY_SECONDS", 15),
-        "target_chat_id": settings.BROADCAST_CHAT_ID_TERNAK_NEWS,
+        "target_chat_id": settings.BROADCAST_CHAT_ID_ANNOUNCEMENTS,
         "is_sent_today": is_sent_today,
         "last_dispatch_state": state,
         "active_scheduler_jobs": jobs_info,
@@ -620,19 +621,41 @@ async def analyze_macro_stance(request: MacroAnalyzeRequest):
 )
 async def get_macro_regime():
     """
-    Fungsi/Tujuan:
-    Menghitung klasifikasi siklus makroekonomi global dalam 4 kuadran institusional:
-    1. Reflation (Pelonggaran & Pertumbuhan Organik)
-    2. Overheat / Inflationary Boom
-    3. Stagflation (Pertumbuhan Melambat, Inflasi Tinggi)
-    4. Deflationary Contraction (Resesi / Pengetatan)
-    Lengkap dengan persentase alokasi aset optimal (Equities, Bullion, Crypto, Bonds, Commodities, Cash).
+    Menghitung klasifikasi siklus makroekonomi global dalam 4 kuadran institusional
+    beserta arahan posisi taktis kualitatif per kelas aset.
     """
     try:
         return macro_service.get_macro_regime()
     except Exception as e:
         logger.error(f"Error calculating macro regime: {e}")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
+        )
+
+
+@router.get(
+    "/advisor",
+    summary="Get Hermes Multi-Asset AI Advisor, 6 Sector Sub-Agents, Technical Signals & 6 News Categories",
+    status_code=status.HTTP_200_OK,
+)
+async def get_multi_asset_macro_advisor(
+    force_refresh: bool = Query(default=False, description="Force bypass cache and rerun Hermes + technical pipeline"),
+):
+    """
+    Returns unified multi-asset AI expert verdict (Short-Term vs Long-Term),
+    6 Sector Sub-Agent dossiers (with RSI 14, AlgoBuddy MA Reversals, MindRisk SMC S&R),
+    and 6 Hermes-classified & summarized news digests (Indonesian Macro, US Macro, Global Macro, Gold, Silver, Crypto).
+    """
+    from app.services.macro_advisor_service import MacroAdvisorService
+    svc = MacroAdvisorService()
+    try:
+        return await svc.get_advisor_recommendation(force_refresh=force_refresh, wait_for_llm=False)
+    except Exception as e:
+        logger.error(f"Error executing MacroAdvisorService: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate multi-asset macro advisor: {str(e)}",
+        )
 
 
 # 8. 🌐 GLOBAL MARKET DUAL TICKER STRIP (SESI BURSA & MATA UANG WITA)

@@ -1,21 +1,72 @@
 <script lang="ts">
-  import { onMount, onDestroy } from 'svelte';
+  import { onDestroy } from 'svelte';
   import { t, language } from '../../lib/i18n';
   import type { MarketBarometerItem, CandleDataPoint } from '../../models/stockGrid.types';
-  import { isConnected, marketTicks } from '../../controllers/marketStreamController';
   import { stockGridService } from '../../services/stockGridService';
   import WorldCommoditiesChartGrid from './WorldCommoditiesChartGrid.svelte';
+  import ChartIndicatorSubPanes from './ChartIndicatorSubPanes.svelte';
+  import {
+    calculateRSI,
+    calculateMovingAverageReversals,
+    calculateSMCSupportResistance,
+    calculateSMABollingerBands,
+    buildOverlayLinePath,
+    buildOverlayBandFillPath,
+    type MAType,
+  } from '../../utils/technicalIndicators';
   import { TrendUp, TrendDown, ChartLineUp, ChartBar, Clock, Calendar, CaretRight, ArrowClockwise, ArrowUpRight } from 'phosphor-svelte';
 
   export let barometerItems: MarketBarometerItem[] = [];
   export let selectedTicker: string = 'IHSG';
+  export let compactSpacing: boolean = false;
+  export let showCommoditiesGrid: boolean = true;
 
   const timeframes = ['1D', '1W', '1M', 'YTD', '1Y', '3Y', '5Y'] as const;
   type TimeframeOption = typeof timeframes[number];
-  let timeframe: TimeframeOption = '1D';
+  let timeframe: TimeframeOption = '1Y';
+  let hasManualTimeframe: boolean = false;
+
+  const INTERVAL_OPTIONS: Record<TimeframeOption, string[]> = {
+    '1D': ['1m', '5m', '15m', '30m', '1h'],
+    '1W': ['15m', '30m', '1h'],
+    '1M': ['1h', '1D'],
+    'YTD': ['1h', '1D'],
+    '1Y': ['1D', '1W'],
+    '3Y': ['1D', '1W'],
+    '5Y': ['1W', '1M'],
+  };
+  const DEFAULT_INTERVAL: Record<TimeframeOption, string> = {
+    '1D': '5m',
+    '1W': '1h',
+    '1M': '1D',
+    'YTD': '1D',
+    '1Y': '1W',
+    '3Y': '1W',
+    '5Y': '1M',
+  };
+  let selectedInterval: string = DEFAULT_INTERVAL[timeframe];
+  $: availableIntervals = INTERVAL_OPTIONS[timeframe] || ['5m'];
+
+  function selectTimeframe(tf: TimeframeOption) {
+    hasManualTimeframe = true;
+    timeframe = tf;
+    const opts = INTERVAL_OPTIONS[tf];
+    if (!opts.includes(selectedInterval)) {
+      selectedInterval = DEFAULT_INTERVAL[tf];
+    }
+  }
 
   // Dual-mode chart presentation: Lilin [Candlestick] or Garis [Line & Area]
   let chartType: 'line' | 'candlestick' = 'candlestick';
+
+  // Integrated MindRisk SMC S&R, Wilder RSI(14), AlgoBuddy MA Reversals, & SMA + BB (20/50)
+  let showSMC: boolean = true;
+  let showSMA: boolean = true;
+  let showBB: boolean = true;
+  let showRSI: boolean = true;
+  let showMAReversal: boolean = true;
+  let maType: MAType = 'EMA';
+  const maTypes: MAType[] = ['EMA', 'SMA', 'HMA', 'WMA', 'VWMA'];
 
   let hoverIndex: number | null = null;
   let isPinned: boolean = false;
@@ -25,14 +76,25 @@
   let isRefreshing: boolean = false;
   let isTimeframeLoading: boolean = false;
   let activeReqKey: string = '';
-  let liveTickHistory: Record<string, CandleDataPoint[]> = {};
   let heroSyncTimer: ReturnType<typeof setInterval> | null = null;
+  let refreshResetTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const INTERVAL_MS: Record<string, number> = {
+    '1m': 60_000,
+    '5m': 300_000,
+    '15m': 900_000,
+    '30m': 1_800_000,
+    '1h': 3_600_000,
+    '1D': 3_600_000,
+    '1W': 3_600_000,
+    '1M': 3_600_000,
+  };
 
   async function syncHeroChart(silent: boolean = true) {
     if (!activeAsset?.ticker) return;
-    const reqKey = `${activeAsset.ticker}_${timeframe}`;
+    const reqKey = `${activeAsset.ticker}_${timeframe}_${selectedInterval}`;
     try {
-      const res = await stockGridService.getMultiTimeframeChart(activeAsset.ticker, timeframe, silent);
+      const res = await stockGridService.getMultiTimeframeChart(activeAsset.ticker, timeframe, silent, selectedInterval);
       if (activeReqKey === reqKey && res?.points && res.points.length > 0) {
         timeframePoints = res.points;
         timeframeTimestamps = res.timestamps || [];
@@ -47,55 +109,34 @@
     }
   }
 
-  onMount(() => {
+  function resetHeroSyncTimer(itv: string) {
+    if (heroSyncTimer) {
+      clearInterval(heroSyncTimer);
+      heroSyncTimer = null;
+    }
+    if (typeof window === 'undefined') return;
+    const periodMs = INTERVAL_MS[itv] || 300_000;
     heroSyncTimer = setInterval(() => {
       if (timeframe !== '1D') return;
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      if (!$isConnected || activeAsset.ticker === 'IHSG' || activeAsset.ticker === 'SPX') {
-        syncHeroChart(true);
-      }
-    }, 30000);
-  });
+      syncHeroChart(true);
+    }, periodMs);
+  }
+
+  $: if (selectedInterval) {
+    resetHeroSyncTimer(selectedInterval);
+  }
 
   onDestroy(() => {
     if (heroSyncTimer) clearInterval(heroSyncTimer);
+    if (refreshResetTimer) clearTimeout(refreshResetTimer);
   });
-
-  // Record incoming WebSocket ticks on 1D so index & macro charts visibly extend live
-  $: if (timeframe === '1D' && activeAsset?.ticker) {
-    const tick = $marketTicks[activeAsset.ticker];
-    if (tick?.price && tick.price > 0) {
-      const key = activeAsset.ticker;
-      const buf = liveTickHistory[key] || [];
-      const ts = tick.timestamp || Math.floor(Date.now() / 1000);
-      const lastBar = buf[buf.length - 1];
-      if (!lastBar || ts - lastBar.time >= 15 || lastBar.close !== tick.price) {
-        const anchor = lastBar?.close ?? (timeframePoints?.length ? timeframePoints[timeframePoints.length - 1] : tick.price);
-        const diffPct = anchor > 0 ? Math.abs((tick.price - anchor) / anchor) * 100 : 0;
-        if (diffPct <= 5.0) {
-          const nextBar: CandleDataPoint = {
-            time: ts,
-            timestamp: ts,
-            open: anchor,
-            high: Math.max(anchor, tick.price),
-            low: Math.min(anchor, tick.price),
-            close: tick.price,
-            volume: 0,
-          };
-          liveTickHistory = {
-            ...liveTickHistory,
-            [key]: [...buf.slice(-29), nextBar],
-          };
-        }
-      }
-    }
-  }
 
   async function forceRefreshChart() {
     if (isRefreshing || !activeAsset.ticker) return;
     isRefreshing = true;
     try {
-      const res = await stockGridService.getMultiTimeframeChart(activeAsset.ticker, timeframe, true);
+      const res = await stockGridService.getMultiTimeframeChart(activeAsset.ticker, timeframe, true, selectedInterval);
       if (res?.points && res.points.length > 0) {
         timeframePoints = res.points;
         timeframeTimestamps = res.timestamps || [];
@@ -106,7 +147,8 @@
     } catch (e) {
       console.warn("Force refresh error:", e);
     } finally {
-      setTimeout(() => {
+      if (refreshResetTimer) clearTimeout(refreshResetTimer);
+      refreshResetTimer = setTimeout(() => {
         isRefreshing = false;
       }, 500);
     }
@@ -154,6 +196,13 @@
         name: 'Kurs Transaksi Valas USD/IDR via Yahoo Finance & Bank Indonesia',
         portal: 'Bank Indonesia & Yahoo Finance',
         url: 'https://finance.yahoo.com/quote/IDR=X'
+      };
+    }
+    if (sym === 'US10Y' || sym === '^TNX') {
+      return {
+        name: 'US 10-Year Treasury Yield via Yahoo Finance',
+        portal: 'US Treasury & Yahoo',
+        url: 'https://finance.yahoo.com/quote/%5ETNX'
       };
     }
     // 3. US Benchmarks (S&P 500, NASDAQ)
@@ -273,6 +322,7 @@
   function getTradingViewChartUrl(ticker: string, market?: string): string {
     const sym = (ticker || 'IHSG').toUpperCase().trim();
     if (sym === 'USD/IDR' || sym === 'USDIDR' || sym === 'IDR=X') return 'https://www.tradingview.com/chart/?symbol=FX_IDC%3AUSDIDR';
+    if (sym === 'US10Y' || sym === '^TNX') return 'https://www.tradingview.com/chart/?symbol=TVC%3AUS10Y';
     if (sym === 'IHSG' || sym === '^JKSE') return 'https://www.tradingview.com/chart/?symbol=IDX%3ACOMPOSITE';
     if (sym === 'SPX' || sym === '^GSPC') return 'https://www.tradingview.com/chart/?symbol=SP%3ASPX';
     if (sym === 'IXIC' || sym === '^IXIC') return 'https://www.tradingview.com/chart/?symbol=NASDAQ%3AIXIC';
@@ -306,12 +356,25 @@
       return {
         ticker: 'USD/IDR',
         name: 'Kurs Dolar AS / Rupiah',
-        price: 18195.0,
+        price: 0,
         change_pct: 0.0,
         market: 'MACRO',
         currency: 'IDR',
-        high_24h: 18250.0,
-        low_24h: 18150.0,
+        high_24h: 0,
+        low_24h: 0,
+        sparkline: [],
+      };
+    }
+    if (sym === 'US10Y' || sym === '^TNX') {
+      return {
+        ticker: 'US10Y',
+        name: 'US 10Y Treasury Yield',
+        price: 0,
+        change_pct: 0.0,
+        market: 'BONDS',
+        currency: '%',
+        high_24h: 0,
+        low_24h: 0,
         sparkline: [],
       };
     }
@@ -357,19 +420,55 @@
     };
   })();
 
+  function getAssetClassHighlight(ticker: string, market?: string): { label: string; cls: string } {
+    const sym = (ticker || 'IHSG').toUpperCase().trim();
+    if (sym === 'IHSG' || sym === '^JKSE') {
+      return { label: 'IHSG', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/35' };
+    }
+    if (sym === 'SPX' || sym === '^GSPC') {
+      return { label: 'S&P 500', cls: 'bg-blue-500/15 text-blue-300 border-blue-500/35' };
+    }
+    if (sym === 'IXIC' || sym === '^IXIC') {
+      return { label: 'NASDAQ', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/35' };
+    }
+    if (sym === 'XAU' || sym === 'GOLD' || sym === 'GC=F') {
+      return { label: 'Gold', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35' };
+    }
+    if (sym === 'US10Y' || sym === '^TNX') {
+      return { label: 'US 10Y Bond', cls: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/35' };
+    }
+    if (sym === 'BTC' || sym === 'BTC-USD' || sym === 'BTCUSDT') {
+      return { label: 'Bitcoin', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35' };
+    }
+    if (sym === 'USD/IDR' || sym === 'USDIDR' || sym === 'IDR=X') {
+      return { label: 'USD/IDR', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35' };
+    }
+    if (commodityMeta[sym]) {
+      return { label: sym === 'SILVER' ? 'Silver' : sym, cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35' };
+    }
+    return {
+      label: sym,
+      cls: (market || '').toUpperCase() === 'US'
+        ? 'bg-blue-500/15 text-blue-300 border-blue-500/35'
+        : 'bg-slate-800/80 text-slate-200 border-white/15',
+    };
+  }
+
+  $: assetClassHighlight = getAssetClassHighlight(activeAsset.ticker, activeAsset.market);
+
   $: srcMeta = getSourceMeta(activeAsset.ticker, activeAsset.market);
   $: tvChartUrl = getTradingViewChartUrl(activeAsset.ticker, activeAsset.market);
 
-  // Fetch timeframe chart series when active asset or timeframe changes
-  $: if (activeAsset.ticker && timeframe) {
-    const reqKey = `${activeAsset.ticker}_${timeframe}`;
+  // Fetch timeframe + candle interval chart series whenever selection changes
+  $: if (activeAsset.ticker && timeframe && selectedInterval) {
+    const reqKey = `${activeAsset.ticker}_${timeframe}_${selectedInterval}`;
     activeReqKey = reqKey;
     isTimeframeLoading = true;
     hoverIndex = null;
     isPinned = false;
 
     stockGridService
-      .getMultiTimeframeChart(activeAsset.ticker, timeframe)
+      .getMultiTimeframeChart(activeAsset.ticker, timeframe, false, selectedInterval)
       .then((res) => {
         if (activeReqKey === reqKey && res?.points && res.points.length > 0) {
           timeframePoints = res.points;
@@ -389,50 +488,31 @@
       });
   }
 
-  // Live price overlays from WebSocket if available
-  $: activePrice = $marketTicks[activeAsset.ticker]?.price ?? activeAsset.price;
+  // Keep displayed price aligned strictly to fetched 1L candle interval (no per-second tick drift).
+  $: activePrice = (() => {
+    if (timeframePoints && timeframePoints.length > 0) {
+      return timeframePoints[timeframePoints.length - 1];
+    }
+    if (activeAsset.price > 0) return activeAsset.price;
+    return 0;
+  })();
 
-  // Reactive real-time points array: merges base series with live WebSocket tick history
   $: points = (() => {
-    let base =
+    const base =
       timeframePoints && timeframePoints.length > 0
         ? [...timeframePoints]
         : activeAsset.sparkline && activeAsset.sparkline.length > 0
         ? [...activeAsset.sparkline]
         : [];
-
-    if (timeframe === '1D') {
-      const appended = liveTickHistory[activeAsset.ticker] || [];
-      const lastBaseTs = timeframeTimestamps.length > 0 ? timeframeTimestamps[timeframeTimestamps.length - 1] : 0;
-      for (const bar of appended) {
-        if (bar.time > lastBaseTs && base.length > 0) {
-          const prevPt = base[base.length - 1];
-          const diffPct = prevPt > 0 ? Math.abs((bar.close - prevPt) / prevPt) * 100 : 0;
-          if (diffPct <= 3.5) {
-            base.push(bar.close);
-          }
-        }
-      }
-
-      const liveTick = $marketTicks[activeAsset.ticker];
-      if (liveTick?.price && base.length > 0) {
-        const prevPoint = base.length > 1 ? base[base.length - 2] : base[0];
-        const diffPct = prevPoint > 0 ? Math.abs((liveTick.price - prevPoint) / prevPoint) * 100 : 0;
-        if (diffPct <= 3.5) {
-          base[base.length - 1] = liveTick.price;
-        }
-      }
-    }
     return base.length > 0 ? base : [activeAsset.price || 100];
   })();
 
-  // Reactive real-time candles array: merges timeframe candles with live tick history
   $: candles = (() => {
-    let base: CandleDataPoint[] = [];
     if (timeframeCandles && timeframeCandles.length > 0) {
-      base = timeframeCandles.map((c) => ({ ...c }));
-    } else if (points && points.length > 0) {
-      base = points.map((p, idx) => {
+      return timeframeCandles.map((c) => ({ ...c }));
+    }
+    if (points && points.length > 0) {
+      return points.map((p, idx) => {
         const prevPrice = idx === 0 ? p : points[idx - 1];
         const open = prevPrice;
         const close = p;
@@ -450,44 +530,17 @@
         };
       });
     }
-
-    if (timeframe === '1D' && base.length > 0) {
-      const appended = liveTickHistory[activeAsset.ticker] || [];
-      for (const bar of appended) {
-        const lastBase = base[base.length - 1];
-        if (bar.time > (lastBase.time || 0)) {
-          const diffPct = lastBase.close > 0 ? Math.abs((bar.close - lastBase.close) / lastBase.close) * 100 : 0;
-          if (diffPct <= 3.5) {
-            base.push({ ...bar });
-          }
-        }
-      }
-
-      const liveTick = $marketTicks[activeAsset.ticker];
-      if (liveTick?.price) {
-        const prevCandle = base.length > 1 ? base[base.length - 2].close : base[0].close;
-        const diffPct = prevCandle > 0 ? Math.abs((liveTick.price - prevCandle) / prevCandle) * 100 : 0;
-        if (diffPct <= 3.5) {
-          const last = { ...base[base.length - 1] };
-          last.close = liveTick.price;
-          last.high = Math.max(last.high, liveTick.price);
-          last.low = Math.min(last.low, liveTick.price);
-          base[base.length - 1] = last;
-        }
-      }
-    }
-    return base;
+    return [];
   })();
 
-  // Reactive calculation of active change and percentage based on selected timeframe
   $: activeChange = (() => {
-    if (timeframe === '1D') {
-      return $marketTicks[activeAsset.ticker]?.change_pct ?? activeAsset.change_pct ?? 0;
-    }
     if (points && points.length >= 2 && points[0] > 0) {
       const startPrice = points[0];
       const currentPrice = points[points.length - 1];
       return Number((((currentPrice - startPrice) / startPrice) * 100).toFixed(2));
+    }
+    if (timeframe === '1D') {
+      return activeAsset.change_pct ?? 0;
     }
     return 0;
   })();
@@ -496,19 +549,36 @@
   $: strokeColor = isPositive ? "#10B981" : "#EF4444";
   $: gradientId = `chartGrad_${activeAsset.ticker}`;
 
-  // Dynamic scale calculation based on active chartType
+  $: overlayCloses = candles.length > 0 ? candles.map((c) => c.close) : points;
+  $: smaBbData = calculateSMABollingerBands(overlayCloses, 20, 2.0, 50);
+
+  // Dynamic scale calculation based on active chartType and enabled SMA + BB overlay
   $: minVal = (() => {
-    if (chartType === 'candlestick' && candles.length > 0) {
-      return Math.min(...candles.map((c) => c.low));
+    let low =
+      chartType === 'candlestick' && candles.length > 0
+        ? Math.min(...candles.map((c) => c.low))
+        : Math.min(...points);
+    if (showBB) {
+      for (const v of smaBbData.lower) if (v !== null && v < low) low = v;
     }
-    return Math.min(...points);
+    if (showSMA) {
+      for (const v of smaBbData.smaLine) if (v !== null && v < low) low = v;
+    }
+    return low;
   })();
 
   $: maxVal = (() => {
-    if (chartType === 'candlestick' && candles.length > 0) {
-      return Math.max(...candles.map((c) => c.high));
+    let high =
+      chartType === 'candlestick' && candles.length > 0
+        ? Math.max(...candles.map((c) => c.high))
+        : Math.max(...points);
+    if (showBB) {
+      for (const v of smaBbData.upper) if (v !== null && v > high) high = v;
     }
-    return Math.max(...points);
+    if (showSMA) {
+      for (const v of smaBbData.smaLine) if (v !== null && v > high) high = v;
+    }
+    return high;
   })();
 
   $: range = maxVal - minVal === 0 ? 1 : maxVal - minVal;
@@ -569,6 +639,61 @@
   })();
 
   $: lastCandleCoord = candleCoords.length > 0 ? candleCoords[candleCoords.length - 1] : null;
+
+  $: rsiSeries = calculateRSI(points, 14);
+  $: maReversalData = calculateMovingAverageReversals(candles, maType, 21, 10, 252);
+  $: smcData = calculateSMCSupportResistance(candles, 10, 10, 14, 0.15);
+
+  function overlayX(idx: number): number {
+    if (candles.length <= 1) return paddingLeft;
+    if (chartType === 'candlestick') {
+      const slot = chartWidth / candles.length;
+      return paddingLeft + (idx + 0.5) * slot;
+    }
+    return paddingLeft + (idx / Math.max(1, candles.length - 1)) * chartWidth;
+  }
+
+  function overlayY(priceVal: number): number {
+    const rawY = paddingTop + chartHeight - ((priceVal - minVal) / range) * chartHeight;
+    return Math.max(paddingTop, Math.min(chartBottomY, rawY));
+  }
+
+  $: bbFillPathD = showBB
+    ? buildOverlayBandFillPath(
+        smaBbData.upper,
+        smaBbData.lower,
+        (idx) => overlayX(idx),
+        (val) => paddingTop + chartHeight - ((val - minVal) / range) * chartHeight
+      )
+    : '';
+  $: bbBasisPathD = showBB
+    ? buildOverlayLinePath(
+        smaBbData.basis,
+        (idx) => overlayX(idx),
+        (val) => paddingTop + chartHeight - ((val - minVal) / range) * chartHeight
+      )
+    : '';
+  $: bbUpperPathD = showBB
+    ? buildOverlayLinePath(
+        smaBbData.upper,
+        (idx) => overlayX(idx),
+        (val) => paddingTop + chartHeight - ((val - minVal) / range) * chartHeight
+      )
+    : '';
+  $: bbLowerPathD = showBB
+    ? buildOverlayLinePath(
+        smaBbData.lower,
+        (idx) => overlayX(idx),
+        (val) => paddingTop + chartHeight - ((val - minVal) / range) * chartHeight
+      )
+    : '';
+  $: sma50PathD = showSMA
+    ? buildOverlayLinePath(
+        smaBbData.smaLine,
+        (idx) => overlayX(idx),
+        (val) => paddingTop + chartHeight - ((val - minVal) / range) * chartHeight
+      )
+    : '';
 
   $: pathD = (() => {
     if (coords.length === 0) return "";
@@ -652,6 +777,9 @@
   })();
 
   function formatYPrice(val: number, cur: string): string {
+    if (cur === "%") {
+      return `${val.toFixed(2)}%`;
+    }
     if (cur === "IDR") {
       const isWhole = Number.isInteger(val) || Math.round(val) === val;
       return `Rp ${val.toLocaleString("id-ID", {
@@ -689,29 +817,22 @@
   }
 
   function getCandlePeriodShort(tf: TimeframeOption): string {
-    switch (tf) {
-      case '1D': return '5m';
-      case '1W': return '1h';
-      case '1M': return '1D';
-      case 'YTD': return '1D';
-      case '1Y': return '1W';
-      case '3Y': return '1W';
-      case '5Y': return '1M';
-      default: return '1b';
-    }
+    return selectedInterval || DEFAULT_INTERVAL[tf] || '5m';
   }
 
   function getCandlePeriodLabel(tf: TimeframeOption): string {
     const isEn = $language === 'en';
-    switch (tf) {
-      case '1D': return isEn ? '5 Minutes' : '5 Menit';
-      case '1W': return isEn ? '1 Hour' : '1 Jam';
-      case '1M': return isEn ? '1 Day' : '1 Hari';
-      case 'YTD': return isEn ? '1 Day' : '1 Hari';
-      case '1Y': return isEn ? '1 Week' : '1 Minggu';
-      case '3Y': return isEn ? '1 Week' : '1 Minggu';
-      case '5Y': return isEn ? '1 Month' : '1 Bulan';
-      default: return isEn ? '1 Bar' : '1 Batang';
+    const itv = getCandlePeriodShort(tf);
+    switch (itv) {
+      case '1m': return isEn ? '1 Minute' : '1 Menit';
+      case '5m': return isEn ? '5 Minutes' : '5 Menit';
+      case '15m': return isEn ? '15 Minutes' : '15 Menit';
+      case '30m': return isEn ? '30 Minutes' : '30 Menit';
+      case '1h': return isEn ? '1 Hour' : '1 Jam';
+      case '1D': return isEn ? '1 Day' : '1 Hari';
+      case '1W': return isEn ? '1 Week' : '1 Minggu';
+      case '1M': return isEn ? '1 Month' : '1 Bulan';
+      default: return itv;
     }
   }
 
@@ -755,15 +876,22 @@
   }
 </script>
 
-<div id="marketHeroChartSection" class="w-full mb-8">
-  <!-- Interactive Hero Chart Container (Directly at the Top) - Stockbit Sharp Borderless Style -->
-  <div class="bg-[#0A0E17] rounded-2xl p-4 md:p-6 backdrop-blur-md relative overflow-hidden shadow-2xl">
+<div id="marketHeroChartSection" class={compactSpacing ? "w-full" : "w-full mb-8"}>
+  <div class={$$slots['right-panel'] ? "grid grid-cols-1 xl:grid-cols-12 gap-5 items-start" : ""}>
+    <div
+      class={$$slots['right-panel']
+        ? "xl:col-span-8 min-w-0 bg-[#0A0E17] border border-white/10 rounded-md p-4 md:p-5 relative overflow-hidden shadow-2xl"
+        : "bg-[#0A0E17] border border-white/10 rounded-md p-4 md:p-5 relative overflow-hidden shadow-2xl"}
+    >
     
     <!-- Unified Top Bar: Asset Icon, Live Price & Dynamic Return (Left) + Timeframe Selector & Refresh (Right) -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-white/5">
-      <div class="flex items-center gap-3">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-white/5">
+      <div class="flex items-center gap-3 flex-wrap">
         <span class="text-2xl sm:text-3xl select-none">
-          {activeAsset.ticker === 'IHSG' ? '🇮🇩' : activeAsset.ticker === 'SPX' ? '🇺🇸' : activeAsset.ticker === 'BTC' ? '₿' : (activeAsset.ticker === 'USD/IDR' || activeAsset.ticker === 'USDIDR' ? '💵' : '🪙')}
+          {activeAsset.ticker === 'IHSG' ? '🇮🇩' : activeAsset.ticker === 'SPX' ? '🇺🇸' : activeAsset.ticker === 'BTC' ? '₿' : activeAsset.ticker === 'US10Y' ? '🏦' : (activeAsset.ticker === 'USD/IDR' || activeAsset.ticker === 'USDIDR' ? '💵' : '🪙')}
+        </span>
+        <span class={`text-xs font-mono font-bold px-2.5 py-1 rounded-lg border shrink-0 ${assetClassHighlight.cls}`}>
+          {assetClassHighlight.label}
         </span>
         <div class="flex items-baseline gap-2.5">
           <span class="font-outfit font-extrabold text-2xl md:text-3xl text-white tracking-tight">
@@ -788,13 +916,13 @@
       </div>
 
       <!-- Timeframe Selector + Chart Type Switcher + Force Refresh Action -->
-      <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+      <div class="flex flex-wrap items-center justify-end gap-2 ml-auto">
         <!-- Dual-Mode Switcher: Ikon Murni -->
         <div class="flex items-center bg-slate-950/80 p-1 rounded-xl border border-white/5">
           <button
             type="button"
-            title="Grafik Batang Lilin Candlestick"
-            aria-label="Grafik Batang Lilin Candlestick"
+            title={$language === 'en' ? 'Candlestick chart' : 'Grafik candlestick'}
+            aria-label={$language === 'en' ? 'Candlestick chart' : 'Grafik candlestick'}
             on:click={() => (chartType = 'candlestick')}
             class={`p-2 rounded-lg transition-all cursor-pointer flex items-center justify-center ${
               chartType === 'candlestick'
@@ -806,8 +934,8 @@
           </button>
           <button
             type="button"
-            title="Grafik Garis Area Line"
-            aria-label="Grafik Garis Area Line"
+            title={$language === 'en' ? 'Line area chart' : 'Grafik garis area'}
+            aria-label={$language === 'en' ? 'Line area chart' : 'Grafik garis area'}
             on:click={() => (chartType = 'line')}
             class={`p-2 rounded-lg transition-all cursor-pointer flex items-center justify-center ${
               chartType === 'line'
@@ -819,19 +947,25 @@
           </button>
         </div>
 
-        {#if chartType === 'candlestick'}
-          <!-- Badge Durasi 1 Batang Lilin Sesuai Timeframe -->
-          <div class="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-white/5 text-[11px] font-mono text-slate-300 select-none">
-            <span class="text-slate-500 font-semibold">1L:</span>
-            <span class="text-amber-400 font-bold">{getCandlePeriodShort(timeframe)}</span>
-          </div>
-        {/if}
+        <!-- Dropdown Durasi 1 Batang Candle (1L) -->
+        <label class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-white/5 text-[11px] font-mono text-slate-300 select-none cursor-pointer">
+          <span class="text-slate-500 font-semibold">1L:</span>
+          <select
+            bind:value={selectedInterval}
+            aria-label={$language === 'en' ? 'Candle interval duration' : 'Durasi per batang candle'}
+            class="bg-transparent text-amber-400 font-bold focus:outline-none cursor-pointer pr-1"
+          >
+            {#each availableIntervals as opt}
+              <option value={opt} class="bg-[#0A0E17] text-white">{opt}</option>
+            {/each}
+          </select>
+        </label>
 
         <div class="flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-white/5 overflow-x-auto max-w-full">
           {#each timeframes as tf}
             <button
               type="button"
-              on:click={() => (timeframe = tf)}
+              on:click={() => selectTimeframe(tf)}
               class={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                 timeframe === tf
                   ? "bg-[#E1242E] text-white shadow-sm"
@@ -845,8 +979,8 @@
 
         <button
           type="button"
-          title="Segarkan data grafik"
-          aria-label="Segarkan data grafik"
+          title={$language === 'en' ? 'Refresh chart data' : 'Segarkan data grafik'}
+          aria-label={$language === 'en' ? 'Refresh chart data' : 'Segarkan data grafik'}
           on:click={forceRefreshChart}
           class="p-2 bg-slate-950/80 hover:bg-slate-800 text-slate-400 hover:text-white rounded-xl border border-white/5 transition-all cursor-pointer flex items-center justify-center"
         >
@@ -896,6 +1030,70 @@
             {formatYPrice(lvl.val, activeAsset.currency)}
           </text>
         {/each}
+
+        {#if showSMC && candles.length >= 8}
+          <!-- MindRisk SMC High-Probability Institutional S&R & Liquidity Pools -->
+          <g class="pointer-events-none">
+            {#each smcData.liquidityBoxes as bx}
+              {@const bxX = overlayX(bx.left)}
+              {@const bxW = Math.max(4, overlayX(bx.right) - bxX)}
+              {@const bxTopY = overlayY(bx.top)}
+              {@const bxBotY = overlayY(bx.bottom)}
+              <rect
+                x={bxX}
+                y={Math.min(bxTopY, bxBotY)}
+                width={bxW}
+                height={Math.max(2, Math.abs(bxBotY - bxTopY))}
+                fill={bx.isBsl
+                  ? bx.isFresh
+                    ? 'rgba(239, 68, 68, 0.16)'
+                    : 'rgba(239, 68, 68, 0.04)'
+                  : bx.isFresh
+                  ? 'rgba(59, 130, 246, 0.16)'
+                  : 'rgba(59, 130, 246, 0.04)'}
+                stroke={bx.isBsl ? '#EF4444' : '#3B82F6'}
+                stroke-opacity={bx.isFresh ? 0.85 : 0.25}
+                stroke-width="1"
+                stroke-dasharray={bx.isFresh ? undefined : '3 3'}
+              />
+            {/each}
+            {#each smcData.srLines as ln}
+              {@const ly = overlayY(ln.level)}
+              <line
+                x1={overlayX(ln.x1)}
+                y1={ly}
+                x2={overlayX(ln.x2)}
+                y2={ly}
+                stroke={ln.isSupport ? '#10B981' : '#EF4444'}
+                stroke-opacity={ln.isFresh ? 0.9 : 0.28}
+                stroke-width={ln.isFresh ? 2 : 1}
+                stroke-dasharray={ln.isFresh ? undefined : '4 3'}
+              />
+            {/each}
+          </g>
+        {/if}
+
+        {#if showBB || showSMA}
+          <g class="pointer-events-none">
+            {#if showBB}
+              {#if bbFillPathD}
+                <path d={bbFillPathD} fill="rgba(59, 130, 246, 0.08)" />
+              {/if}
+              {#if bbUpperPathD}
+                <path d={bbUpperPathD} fill="none" stroke="#EF4444" stroke-width="1" stroke-linecap="round" />
+              {/if}
+              {#if bbLowerPathD}
+                <path d={bbLowerPathD} fill="none" stroke="#22C55E" stroke-width="1" stroke-linecap="round" />
+              {/if}
+              {#if bbBasisPathD}
+                <path d={bbBasisPathD} fill="none" stroke="#3B82F6" stroke-width="1" stroke-linecap="round" />
+              {/if}
+            {/if}
+            {#if showSMA && sma50PathD}
+              <path d={sma50PathD} fill="none" stroke="#F97316" stroke-width="2" stroke-linecap="round" />
+            {/if}
+          </g>
+        {/if}
 
         {#if chartType === 'candlestick'}
           <!-- Native Candlestick Rendering: Wicks and Bodies -->
@@ -1158,7 +1356,7 @@
             </div>
             <div class="flex items-center gap-1.5">
               <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-amber-400 border border-slate-700/60 font-semibold">
-                1L: {getCandlePeriodShort(timeframe)}
+                1L: {selectedInterval}
               </span>
               <span class={`font-bold px-1.5 py-0.2 rounded text-[10px] ${barChange >= 0 ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'}`}>
                 {barChange >= 0 ? '+' : ''}{barChange.toFixed(2)}%
@@ -1225,13 +1423,13 @@
         </div>
       {/if}
 
-      <!-- Solo Floating TradingView Button on Bottom-Left Corner (On Start Price) -->
+      <!-- Solo Floating TradingView Button (20% Larger & Hugging Chart Curve) -->
       <a
         href={tvChartUrl}
         target="_blank"
         rel="noopener noreferrer"
         title={$language === 'en' ? `Open Live ${activeAsset.ticker} Chart on TradingView` : `Buka Live Chart ${activeAsset.ticker} di TradingView`}
-        class="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-20 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-slate-950/90 hover:bg-slate-900 border border-slate-700/80 hover:border-blue-400 shadow-2xl backdrop-blur-md flex items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95 no-underline cursor-pointer p-2 select-none group"
+        class="absolute bottom-9 left-1.5 sm:bottom-10 sm:left-2 z-30 w-[53px] h-[53px] sm:w-[58px] sm:h-[58px] rounded-full bg-slate-950/90 hover:bg-slate-900 border border-slate-700/80 hover:border-blue-400 shadow-2xl backdrop-blur-md flex items-center justify-center transition-all duration-200 hover:scale-105 active:scale-95 no-underline cursor-pointer p-1.5 select-none group"
       >
         <img
           src="/assets/logos/tradingview-logo.webp"
@@ -1240,6 +1438,116 @@
         />
       </a>
     </div>
+
+    <!-- Compact Technical Indicator Toggle Bar + Stacked Sub-Panes Below Price Chart -->
+    <div class="mt-2 pt-2.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="text-slate-500 mr-1">{$language === 'en' ? 'Indicators:' : 'Indikator:'}</span>
+        <button
+          type="button"
+          on:click={() => (showSMC = !showSMC)}
+          class={`px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+            showSMC
+              ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 font-semibold'
+              : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
+          }`}
+        >
+          SMC S&amp;R
+        </button>
+        <button
+          type="button"
+          on:click={() => (showSMA = !showSMA)}
+          class={`px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+            showSMA
+              ? 'bg-orange-500/10 text-orange-300 border-orange-500/30 font-semibold'
+              : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
+          }`}
+        >
+          SMA
+        </button>
+        <button
+          type="button"
+          on:click={() => (showBB = !showBB)}
+          class={`px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+            showBB
+              ? 'bg-blue-500/10 text-blue-300 border-blue-500/30 font-semibold'
+              : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
+          }`}
+        >
+          BB
+        </button>
+        <button
+          type="button"
+          on:click={() => (showRSI = !showRSI)}
+          class={`px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+            showRSI
+              ? 'bg-sky-500/10 text-sky-300 border-sky-500/30 font-semibold'
+              : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
+          }`}
+        >
+          RSI (14)
+        </button>
+        <button
+          type="button"
+          on:click={() => (showMAReversal = !showMAReversal)}
+          class={`px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+            showMAReversal
+              ? 'bg-amber-500/10 text-amber-300 border-amber-500/30 font-semibold'
+              : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
+          }`}
+        >
+          MA Reversals
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3">
+        {#if showBB || showSMA}
+          <div class="flex flex-wrap items-center gap-2.5 text-[10px] text-slate-400">
+            {#if showBB}
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 bg-blue-500 shrink-0"></span><span>BB 20</span></span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 bg-red-500 shrink-0"></span><span>Upper</span></span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 bg-green-500 shrink-0"></span><span>Lower</span></span>
+            {/if}
+            {#if showSMA}
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 bg-orange-500 shrink-0"></span><span>SMA 50</span></span>
+            {/if}
+          </div>
+        {/if}
+
+        {#if showMAReversal}
+          <div class="flex items-center gap-1 bg-slate-950/80 px-2 py-1 rounded-lg border border-white/5">
+            <span class="text-slate-500 text-[10px]">MA (21):</span>
+            {#each maTypes as mt}
+              <button
+                type="button"
+                on:click={() => (maType = mt)}
+                class={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer transition-colors ${
+                  maType === mt ? 'bg-slate-800 text-amber-300 font-bold' : 'text-slate-500 hover:text-slate-300'
+                }`}
+              >
+                {mt}
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    </div>
+
+    {#if !$$slots['right-panel']}
+      <ChartIndicatorSubPanes
+        {showRSI}
+        {showMAReversal}
+        {rsiSeries}
+        maReversal={maReversalData}
+        totalBars={candles.length}
+        {chartType}
+        {hoverIndex}
+        {svgWidth}
+        {paddingLeft}
+        {paddingRight}
+        {chartWidth}
+      />
+    {/if}
 
     <!-- Authoritative Data Source Attribution Footer (Clickable Text Link) -->
     <div class="mt-3 pt-2.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 font-mono select-none">
@@ -1251,7 +1559,7 @@
             target="_blank"
             rel="noopener noreferrer"
             class="text-slate-300 hover:text-amber-400 font-semibold transition-colors inline-flex items-center gap-1 hover:underline"
-            title={`Buka portal resmi ${srcMeta.portal}`}
+            title={$language === 'en' ? `Open official ${srcMeta.portal} portal` : `Buka portal resmi ${srcMeta.portal}`}
           >
             <span>{srcMeta.name}</span>
             <ArrowUpRight size={11} class="text-slate-400" />
@@ -1261,14 +1569,39 @@
         {/if}
       </div>
       <div class="flex items-center gap-2">
-        <span class="text-emerald-400/90 font-bold">● {$language === 'en' ? 'Active Streaming' : 'Streaming Aktif'}</span>
+        <span class="text-emerald-400/90 font-bold">1L: {selectedInterval} · {timeframe}</span>
       </div>
     </div>
 
+    </div>
+
+    {#if $$slots['right-panel']}
+      <div class="xl:col-span-4 w-full">
+        <slot name="right-panel" />
+      </div>
+    {/if}
   </div>
 
+  {#if $$slots['right-panel'] && (showRSI || showMAReversal) && candles.length >= 3}
+    <div class="mt-4 bg-[#0A0E17] border border-white/10 rounded-md px-4 pb-4 pt-1 shadow-xl">
+      <ChartIndicatorSubPanes
+        {showRSI}
+        {showMAReversal}
+        {rsiSeries}
+        maReversal={maReversalData}
+        totalBars={candles.length}
+        {chartType}
+        {hoverIndex}
+        {svgWidth}
+        {paddingLeft}
+        {paddingRight}
+        {chartWidth}
+      />
+    </div>
+  {/if}
+
   <!-- Real-Time World Commodities Visual SVG Grid -->
-  {#if activeAsset.ticker === 'XAU'}
-    <WorldCommoditiesChartGrid selectedTimeframe={timeframe} />
+  {#if showCommoditiesGrid && activeAsset.ticker === 'XAU'}
+    <WorldCommoditiesChartGrid selectedTimeframe={hasManualTimeframe ? timeframe : '1D'} />
   {/if}
 </div>

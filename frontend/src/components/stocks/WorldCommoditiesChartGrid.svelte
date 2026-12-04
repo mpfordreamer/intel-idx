@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { t } from '../../lib/i18n';
+  import { formatCleanLabel } from '../../lib/utils/format';
   import { stockGridService } from '../../services/stockGridService';
   import { clientCacheDB } from '../../models/clientCacheDB';
   import type { CommodityChartItem } from '../../models/stockGrid.types';
-  import { TrendUp, TrendDown, Flame } from 'phosphor-svelte';
+  import { TrendUp, TrendDown, Flame, Coins } from 'phosphor-svelte';
 
   export let selectedTimeframe: string = '1D';
 
@@ -137,19 +138,23 @@
   }
 
   function buildSvgPaths(points: number[], width: number = 260, height: number = 65) {
-    if (!points || points.length === 0) return { pathD: '', fillD: '', coords: [], min: 0, max: 0 };
-    const min = Math.min(...points);
-    const max = Math.max(...points);
+    if (!points || points.length === 0) {
+      return { pathD: '', fillD: '', coords: [], min: 0, max: 0 };
+    }
+    let min = Math.min(...points);
+    let max = Math.max(...points);
     const range = max - min === 0 ? 1 : max - min;
     const padding = 6;
     const usableH = height - padding * 2;
     const usableW = width - padding * 2;
+    const xAt = (idx: number) => padding + (idx / Math.max(1, points.length - 1)) * usableW;
+    const yAt = (val: number) => padding + usableH - ((val - min) / range) * usableH;
 
-    const coords = points.map((val, idx) => {
-      const x = padding + (idx / Math.max(1, points.length - 1)) * usableW;
-      const y = padding + usableH - ((val - min) / range) * usableH;
-      return { x, y, val };
-    });
+    const coords = points.map((val, idx) => ({
+      x: xAt(idx),
+      y: yAt(val),
+      val,
+    }));
 
     let pathD = `M ${coords[0].x} ${coords[0].y}`;
     for (let i = 1; i < coords.length; i++) {
@@ -162,7 +167,13 @@
     const last = coords[coords.length - 1];
     const fillD = `${pathD} L ${last.x} ${height} L ${coords[0].x} ${height} Z`;
 
-    return { pathD, fillD, coords, min, max };
+    return {
+      pathD,
+      fillD,
+      coords,
+      min,
+      max,
+    };
   }
 </script>
 
@@ -174,12 +185,10 @@
         <Flame size={13} class="text-[#E1242E]" />
         <span>{$t("macro.badge")}</span>
       </div>
-      <h2 class="section-title-dashboard">
-        {$t("macro.title")}
+      <h2 class="section-title-dashboard flex items-center gap-2">
+        <Coins size={20} weight="bold" class="text-amber-400 shrink-0" />
+        <span>{$t("macro.title")}</span>
       </h2>
-      <p class="section-subtitle-dashboard">
-        {$t("macro.subtitle")}
-      </p>
     </div>
 
     <!-- Live indicator badge with active pulsing indicator -->
@@ -266,7 +275,7 @@
               )}`}
             >
               <span>{c.emoji}</span>
-              <span>{$t(`momentum.${c.momentum}`)}</span>
+              <span>{formatCleanLabel($t(`momentum.${c.momentum}`))}</span>
             </span>
           </div>
 
@@ -323,8 +332,8 @@
             </svg>
           </div>
 
-          <!-- Bottom: Range Details with Localized Labels -->
-          <div class="flex items-center justify-between text-[10px] text-slate-500 font-mono mt-1 pt-2 border-t border-slate-800/60">
+          <!-- Bottom: Range (Low / High) -->
+          <div class="flex items-center justify-between gap-2 text-[10px] text-slate-500 font-mono mt-1 pt-2 border-t border-slate-800/60">
             <span>{$t("macro.low")}: ${min < 100 ? min.toFixed(2) : Math.round(min)}</span>
             <span>{$t("macro.high")}: ${max < 100 ? max.toFixed(2) : Math.round(max)}</span>
           </div>

@@ -29,14 +29,14 @@
     ArrowCounterClockwise
   } from 'phosphor-svelte';
   import { clientCacheDB } from '../../models/clientCacheDB';
+  import { formatCleanLabel } from '../../lib/utils/format';
   import { resolveApiUrl } from '../../services/apiClient';
   import ExpertAgentSummary from './ExpertAgentSummary.svelte';
   import CyberneticConvictionGauge from '../common/CyberneticConvictionGauge.svelte';
   import CrossAssetImpactMatrix from './CrossAssetImpactMatrix.svelte';
 
   function formatCleanSignal(sig: string | null | undefined): string {
-    if (!sig) return "-";
-    return String(sig).replace(/_/g, " ").trim();
+    return formatCleanLabel(sig);
   }
 
   let activeTab: 'arbitrage' | 'council' | 'calendar' = 'arbitrage';
@@ -203,12 +203,6 @@
     if (activeDesks.length > 0) {
       const sum = activeDesks.reduce((acc, d) => acc + (d.conviction || 0), 0);
       return Math.round(sum / activeDesks.length);
-    }
-    if (arbitrageResult && arbitrageResult.xau_verdict) {
-      if (arbitrageResult.xau_verdict.includes("STRONG")) return 85;
-      if (arbitrageResult.xau_verdict.includes("TRAP")) return 82;
-      if (arbitrageResult.xau_verdict.includes("BUY") || arbitrageResult.xau_verdict.includes("SELL")) return 76;
-      return 62;
     }
     return 0;
   })();
@@ -523,18 +517,14 @@
   <div class="flex items-start sm:items-center justify-between gap-3 mb-5 sm:mb-6">
     <div class="min-w-0">
       <div class="flex items-center gap-2 sm:gap-2.5 flex-wrap">
-        <h2 class="section-title-dashboard">
-          {$t("macro.xau_analysis.title")}
+        <h2 class="section-title-dashboard flex items-center gap-2">
+          <Sparkle size={20} weight="fill" class="text-amber-400 shrink-0" />
+          <span>{$t("macro.xau_analysis.title")}</span>
         </h2>
         <span class="px-2.5 py-0.5 text-[10px] md:text-[11px] font-extrabold rounded-md bg-amber-500/15 text-amber-300 font-mono tracking-wider shadow-sm">
           {$language === 'en' ? 'DATA ARBITRAGE ENGINE' : 'MESIN ARBITRASE DATA'}
         </span>
       </div>
-      <p class="section-subtitle-dashboard">
-        {$language === 'en'
-          ? 'Unified Spot Gold (XAU/USD) quantitative intelligence: data divergence evaluation, Expert AI Agent consensus, and official economic calendar.'
-          : 'Pusat analisis terpadu Spot Gold (XAU/USD): evaluasi divergensi data rilis simultan, konsensus Expert AI Agent, dan kalender ekonomi resmi.'}
-      </p>
     </div>
 
     <div class="flex items-center text-xs shrink-0">
@@ -652,9 +642,6 @@
           <h2 class="section-title-dashboard">
             {activeArbitrageTemplate ? activeArbitrageTemplate.catalyst_name : ($language === 'en' ? "Simultaneous Release Arbitrage Evaluation" : "Evaluasi Arbitrase Data Rilis")}
           </h2>
-          <p class="section-subtitle-dashboard max-w-2xl leading-relaxed">
-            {activeArbitrageTemplate ? activeArbitrageTemplate.dominant_rule : ($language === 'en' ? "Analyzing simultaneous sub-data prints (Actual vs Forecast vs Previous) to detect market divergence and headline trap risks." : "Menganalisis sub-data simultan (Actual vs Forecast vs Previous) untuk mendeteksi divergensi pasar dan jebakan headline.")}
-          </p>
         </div>
 
         <!-- Catalyst Pills & Single What-If Simulation Control -->
@@ -954,11 +941,6 @@
               {$language === 'en' ? 'LIVE TV SYNC' : 'SINKRONISASI TV LIVE'}
             </span>
           </div>
-          <p class="section-subtitle-dashboard">
-            {$language === 'en'
-              ? "Schedule of institutional macroeconomic releases, inflation prints, and central bank catalysts."
-              : "Jadwal rilis resmi indikator makroekonomi, inflasi, tenaga kerja, dan suku bunga acuan bank sentral."}
-          </p>
         </div>
       </div>
 

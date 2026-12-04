@@ -787,7 +787,7 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
         Dispatches sector intelligence messages to the 3 designated WhatsApp channels:
         - 1. IDX alert -> settings.BROADCAST_CHAT_ID (IDX Intel AI)
         - 2. US Equities alert -> settings.BROADCAST_CHAT_ID_SP500 (US Intel AI)
-        - 3. Global Macro & Commodities -> settings.BROADCAST_CHAT_ID_TERNAK_NEWS (Ternak Saham News)
+        - 3. Global Macro & Commodities -> settings.BROADCAST_CHAT_ID_ANNOUNCEMENTS (Ternak Saham News)
         """
         status: dict[str, Any] = {"idx_sent": False, "us_sent": False, "ternak_news_sent": False}
 
@@ -813,7 +813,7 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
                 logger.error("Failed to send US sector WAHA alert", error=str(e))
 
         # 3. Dispatch Global Macro & Commodities to Ternak Saham News Group
-        ternak_chat_id = settings.BROADCAST_CHAT_ID_TERNAK_NEWS or settings.BROADCAST_CHAT_ID
+        ternak_chat_id = settings.BROADCAST_CHAT_ID_ANNOUNCEMENTS or settings.BROADCAST_CHAT_ID
         if macro_comm_recs and ternak_chat_id:
             live_body = await self.get_live_commodities_movement_id(force_refresh=True)
             ternak_msg = self.format_ternak_news_wa_message(macro_comm_recs, live_comm_body=live_body)
@@ -846,7 +846,7 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
 
     async def dispatch_ternak_news_report(self, target_chat_id: str | None = None) -> bool:
         """Sends Ternak Saham News macro & commodities report to target chat ID or default group."""
-        chat_id = target_chat_id or settings.BROADCAST_CHAT_ID_TERNAK_NEWS or settings.BROADCAST_CHAT_ID
+        chat_id = target_chat_id or settings.BROADCAST_CHAT_ID_ANNOUNCEMENTS or settings.BROADCAST_CHAT_ID
         if not chat_id:
             return False
         recs = [r for r in self.get_latest_recommendations().recommendations if r.category == "commodity"]
@@ -856,7 +856,7 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
 
     async def dispatch_weekly_sector_radar(self, target_chat_id: str | None = None) -> bool:
         """Sends Ternak Saham News Weekly Sector Radar to target chat ID or default group."""
-        chat_id = target_chat_id or settings.BROADCAST_CHAT_ID_TERNAK_NEWS or settings.BROADCAST_CHAT_ID
+        chat_id = target_chat_id or settings.BROADCAST_CHAT_ID_ANNOUNCEMENTS or settings.BROADCAST_CHAT_ID
         if not chat_id:
             return False
         msg = await self.generate_weekly_sector_radar()
@@ -937,7 +937,7 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
         1. Checks idempotency guard (skips if already sent today unless force=True).
         2. Refreshes live commodity price movements from global exchanges.
         3. Retrieves latest commodity sector recommendations.
-        4. Dispatches formatted report to BROADCAST_CHAT_ID_TERNAK_NEWS with retry.
+        4. Dispatches formatted report to BROADCAST_CHAT_ID_ANNOUNCEMENTS with retry.
         5. Records successful state to Redis & disk cache.
         """
         wib_today = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
@@ -952,7 +952,7 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
                 "idempotent_skip": True,
             }
 
-        chat_id = target_chat_id or settings.BROADCAST_CHAT_ID_TERNAK_NEWS or settings.BROADCAST_CHAT_ID
+        chat_id = target_chat_id or settings.BROADCAST_CHAT_ID_ANNOUNCEMENTS or settings.BROADCAST_CHAT_ID
         if not chat_id:
             logger.warning("No chat_id configured for Ternak Saham News broadcast.")
             return {"delivered": False, "reason": "No chat_id configured"}
@@ -1011,7 +1011,7 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
         Executes Sunday weekly pipeline for Ternak Saham News Sector Radar:
         1. Checks idempotency guard (skips if already sent this week unless force=True).
         2. Generates weekly briefing via current LLM model with fallback.
-        3. Dispatches formatted report to BROADCAST_CHAT_ID_TERNAK_NEWS with retry.
+        3. Dispatches formatted report to BROADCAST_CHAT_ID_ANNOUNCEMENTS with retry.
         4. Records state in Redis.
         """
         wib_week = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-W%W")
@@ -1030,7 +1030,7 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
             except Exception as e:
                 logger.debug(f"Redis weekly check skipped: {e}")
 
-        chat_id = target_chat_id or settings.BROADCAST_CHAT_ID_TERNAK_NEWS or settings.BROADCAST_CHAT_ID
+        chat_id = target_chat_id or settings.BROADCAST_CHAT_ID_ANNOUNCEMENTS or settings.BROADCAST_CHAT_ID
         if not chat_id:
             return {"delivered": False, "reason": "No chat_id configured"}
 

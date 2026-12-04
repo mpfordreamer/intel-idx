@@ -5,7 +5,7 @@ What-If Scenarios, Hermes-Powered Debate, and Multi-News Arbitration.
 """
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -244,7 +244,14 @@ class MacroRegimeResponse(BaseModel):
     regime_probability_pct: float = Field(description="Probabilitas keyakinan rezim saat ini (0-100%)")
     growth_momentum: str = Field(description="EXPANDING, SLOWING, atau CONTRACTING")
     inflation_momentum: str = Field(description="ACCELERATING, DECELERATING, atau STICKY")
-    asset_allocation_weights: Dict[str, float] = Field(description="Persentase bobot alokasi ideal: Equities, Gold, Commodities, Bonds, Crypto, Cash")
+    asset_allocation_weights: Dict[str, float] = Field(
+        default_factory=dict,
+        description="Deprecated numeric field maintained empty for Rule 9 compliance",
+    )
+    tactical_asset_stances: Dict[str, str] = Field(
+        default_factory=dict,
+        description="Arahan taktis kualitatif per kelas aset tanpa bobot persentase",
+    )
     historical_playbook: str = Field(description="Panduan taktis rotasi aset institusional")
     key_signals: List[Dict[str, Any]] = Field(default_factory=list)
     timestamp: datetime = Field(default_factory=datetime.utcnow)
@@ -322,3 +329,220 @@ class MacroTransmissionResponse(BaseModel):
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 
 
+
+
+# Multi-Asset Hermes Advisor, Sector Sub-Agents & Categorized News Schemas
+
+DecisionAction = Literal["BUY", "ACCUMULATION", "WAIT_AND_SEE", "BE_CAREFUL", "SELL", "HOLD", "INVEST"]
+AssetGroupType = Literal["ASSETS", "FIAT"]
+HorizonWindowType = Literal["SHORT_TERM", "LONG_TERM"]
+AssetClassType = Literal[
+    "IDX_EQUITIES",
+    "US_EQUITIES",
+    "GOLD_SILVER",
+    "BONDS",
+    # "COMMODITIES",
+    "CASH_USD",
+    "CASH_IDR",
+]
+NewsCategoryType = Literal[
+    "INDONESIAN_MACRO",
+    "US_MACRO",
+    "GLOBAL_MACRO",
+    "GOLD",
+    "SILVER",
+    "CRYPTO",
+]
+
+
+class TechnicalSignalSummary(BaseModel):
+    ma_type: str = Field(default="EMA")
+    ma_length: int = Field(default=21)
+    rsi_14: float = Field(default=50.0)
+    ma_distance_pct: float = Field(default=0.0)
+    extension_ma_10: float = Field(default=0.0)
+    lowest_252d_pct: float = Field(default=0.0)
+    highest_252d_pct: float = Field(default=0.0)
+    is_extreme_low: bool = Field(default=False)
+    is_extreme_high: bool = Field(default=False)
+    sma_50: Optional[float] = None
+    sma50_distance_pct: float = Field(default=0.0)
+    ema21_above_sma50: bool = Field(default=False)
+    bb_percent_b: float = Field(default=0.5)
+    bb_width_pct: float = Field(default=0.0)
+    bb_expanding: bool = Field(default=False)
+    rsi_signal_ma: float = Field(default=50.0)
+    rsi_signal_spread: float = Field(default=0.0)
+    momentum_score: int = Field(default=50)
+    trend_score: int = Field(default=50)
+    bb_score: int = Field(default=50)
+    smc_score: int = Field(default=50)
+    smc_bias: str = Field(default="NEUTRAL_RANGE")
+    nearest_fresh_support: Optional[float] = None
+    nearest_fresh_resistance: Optional[float] = None
+    recent_liquidity_sweep: str = Field(default="NONE")
+    liquidity_note: str = Field(default="")
+
+
+class MacroForecastMetric(BaseModel):
+    indicator_key: str
+    label_id: str
+    label_en: str
+    current_display: str
+    forecast_display: str
+    direction: str = Field(description="BULLISH, NEUTRAL_EASING, STABLE, PRESSURED, CONTRACTION")
+    impact_note_id: str
+    impact_note_en: str
+
+
+class AssetClassSubAgentReport(BaseModel):
+    asset_class: AssetClassType
+    asset_group: AssetGroupType = Field(default="ASSETS")
+    display_name_id: str
+    display_name_en: str
+    benchmark_ticker: str
+    target_route: str = Field(default="/market-system?market=macro")
+    source_conclusion_ref: str = Field(default="")
+    index_decision: DecisionAction
+    short_term_decision: DecisionAction
+    long_term_decision: DecisionAction
+    best_horizon: HorizonWindowType = Field(default="LONG_TERM")
+    best_horizon_score: int = Field(default=50)
+    best_horizon_decision: DecisionAction = Field(default="WAIT_AND_SEE")
+    newbie_action_id: str = Field(default="")
+    newbie_action_en: str = Field(default="")
+    tier_1_score: int = Field(default=50)
+    tier_2_score: int = Field(default=50)
+    tier_3_score: int = Field(default=50)
+    upside_opportunity_score: int = Field(default=50)
+    short_term_score: int = Field(default=50)
+    long_term_score: int = Field(default=50)
+    top_down_score: int = Field(default=50)
+    quant_score: Optional[int] = None
+    hermes_ai_score: Optional[int] = None
+    hermes_weight_pct: int = Field(default=0)
+    score_breakdown_note: str = Field(default="")
+    health_label: str = Field(default="MODERAT")
+    tier_1_macro_id: str = Field(default="")
+    tier_1_macro_en: str = Field(default="")
+    tier_2_sector_id: str = Field(default="")
+    tier_2_sector_en: str = Field(default="")
+    tier_3_instrument_id: str = Field(default="")
+    tier_3_instrument_en: str = Field(default="")
+    leading_drivers: List[str] = Field(default_factory=list)
+    risk_factors: List[str] = Field(default_factory=list)
+    technical_summary: TechnicalSignalSummary = Field(default_factory=TechnicalSignalSummary)
+    current_signal_id: str
+    current_signal_en: str
+    forecast_outlook_id: str
+    forecast_outlook_en: str
+    reasoning_id: str
+    reasoning_en: str
+    example_instruments: List[str] = Field(default_factory=list)
+
+
+class FxSavingVerdict(BaseModel):
+    preferred_currency: Literal["USD", "IDR", "BALANCED"] = Field(default="BALANCED")
+    headline_id: str
+    headline_en: str
+    summary_id: str
+    summary_en: str
+    usd_idr_display: str = Field(default="Menunggu Kutipan")
+    dxy_display: str = Field(default="Menunggu Kutipan")
+    rate_spread_display: str = Field(default="-")
+
+
+class HorizonDecision(BaseModel):
+    horizon: Literal["SHORT_TERM", "LONG_TERM"]
+    horizon_label_id: str
+    horizon_label_en: str
+    headline_action: DecisionAction
+    primary_asset_classes: List[AssetClassType] = Field(default_factory=list)
+    accumulate_on_weakness_classes: List[AssetClassType] = Field(default_factory=list)
+    cautious_or_avoid_classes: List[AssetClassType] = Field(default_factory=list)
+    tactical_guidance_id: str
+    tactical_guidance_en: str
+    key_catalysts: List[str] = Field(default_factory=list)
+
+
+class CategorizedNewsItem(BaseModel):
+    title: str
+    source: str
+    url: str = Field(default="")
+    published_at: str = Field(default="")
+    sentiment: str = Field(default="NEUTRAL")
+    impact: str = Field(default="MEDIUM")
+
+
+class NewsCategoryDigest(BaseModel):
+    category: NewsCategoryType
+    label_id: str
+    label_en: str
+    sentiment_class: Literal["BULLISH", "NEUTRAL", "BEARISH"] = Field(default="NEUTRAL")
+    summary_id: str
+    summary_en: str
+    articles: List[CategorizedNewsItem] = Field(default_factory=list)
+
+
+class GroupPriorityDecision(BaseModel):
+    chosen_group: AssetGroupType
+    assets_upside_opportunity_score: int
+    fiat_safety_carry_score: int
+    macro_alignment: str = Field(default="SELECTIVE")
+    technical_alignment: str = Field(default="NEUTRAL")
+    group_rationale_id: str
+    group_rationale_en: str
+
+
+class SubclassPrioritySelection(BaseModel):
+    chosen_asset_class: AssetClassType
+    chosen_display_name_id: str
+    chosen_display_name_en: str
+    chosen_horizon: HorizonWindowType = Field(default="LONG_TERM")
+    chosen_action: DecisionAction
+    chosen_score: int
+    upside_opportunity_score: int
+    macro_score: int
+    technical_score: int
+    target_route: str
+    subclass_rationale_id: str
+    subclass_rationale_en: str
+
+
+class FiatAssetAlternative(BaseModel):
+    asset_class: AssetClassType
+    display_name_id: str
+    display_name_en: str
+    benchmark_ticker: str
+    best_horizon: HorizonWindowType = Field(default="LONG_TERM")
+    action: DecisionAction
+    score: int
+    target_route: str
+    rationale_id: str
+    rationale_en: str
+
+
+class PrimaryFocusDecision(BaseModel):
+    priority_1_group_decision: GroupPriorityDecision
+    priority_2_subclass_selection: SubclassPrioritySelection
+    asset_alternative_when_fiat_wins: Optional[FiatAssetAlternative] = None
+    fiat_liquidity_action: Dict[str, Any] = Field(default_factory=dict)
+
+
+class MacroAssetAdvisorResponse(BaseModel):
+    schema_version: int = Field(default=6)
+    status: str = Field(default="ok")
+    primary_focus_decision: PrimaryFocusDecision
+    macro_regime: str
+    macro_regime_label_id: str
+    macro_regime_label_en: str
+    macro_news_synthesis_id: str
+    macro_news_synthesis_en: str
+    current_vs_forecast: List[MacroForecastMetric] = Field(default_factory=list)
+    fx_saving_verdict: FxSavingVerdict
+    short_term_decision: HorizonDecision
+    long_term_decision: HorizonDecision
+    sub_agent_reports: List[AssetClassSubAgentReport] = Field(default_factory=list)
+    categorized_news_digests: List[NewsCategoryDigest] = Field(default_factory=list)
+    engine_used: str = Field(default="hermes-thinking-caveman")
+    generated_at: str = Field(default_factory=lambda: datetime.utcnow().isoformat() + "Z")
