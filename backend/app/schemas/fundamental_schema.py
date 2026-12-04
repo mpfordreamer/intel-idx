@@ -290,8 +290,8 @@ class BitcoinFundamentalData(BaseModel):
     halving_phase_label: str = Field(
         description="Intuitive investor-friendly phase label (e.g. 'Fase Lonjakan Bull Run (Kenaikan Pesat)')"
     )
-    etf_net_inflow_7d_usd_million: float = Field(description="Rolling 7-day institutional ETF net inflow in USD Millions")
-    mvrv_z_score: float = Field(description="Market Value to Realized Value ratio Z-Score")
+    etf_net_inflow_7d_usd_million: float | None = Field(default=None, description="Rolling 7-day institutional ETF net inflow in USD Millions")
+    mvrv_z_score: float | None = Field(default=None, description="Market Value to Realized Value ratio Z-Score")
     global_m2_liquidity_trend: Literal["LIKUIDITAS_BERTUMBUH", "LIKUIDITAS_STABIL", "LIKUIDITAS_MENGETAT"] = Field(
         description="Global M2 money supply trend"
     )

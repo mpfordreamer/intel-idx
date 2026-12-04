@@ -618,47 +618,59 @@ class MacroService:
         """
         logger.info(f"Analyzing macro stance for theme: {request.focus_theme}")
 
-        # 1. Gather baseline quantitative metrics
-        tips_real_yield = "1.74% (Puncak Siklus)"
-        spread_2y10y = "+14 bps (Normalisasi Kurva)"
-        dxy_level = "104.10 (Zona Resistensi H4)"
-        crb_index = "+4.2% MoM (Dorongan Energi & Logam)"
+        # 1. Gather dynamic baseline quantitative metrics from existing subagent & quotes (Rule 7 compliant)
+        hermes_svc = HermesService()
+        us_subagent: Dict[str, Any] = {}
+        try:
+            us_subagent = await hermes_svc.get_us_macro_subagent(force_refresh=False)
+        except Exception:
+            us_subagent = {}
+
+        def _extract_us(kw: str, default_disp: str) -> str:
+            for item in us_subagent.get("evaluated_variables") or []:
+                lbl = str(item.get("variable_name") or item.get("variable_name_en") or "").lower()
+                if kw in lbl and item.get("raw_display"):
+                    return str(item["raw_display"])
+            return default_disp
+
+        us10y_disp = _extract_us("10y", "Menunggu Kutipan Live")
+        dxy_disp = _extract_us("dxy", "Menunggu Kutipan Live")
+        fed_disp = _extract_us("fed", "Menunggu Kutipan Live")
+        cpi_disp = _extract_us("cpi", "Menunggu Kutipan Live")
 
         key_metrics = [
-            KeyMetricItem(label="US 10Y TIPS Real Yield", value=tips_real_yield, signal="BULLISH"),
-            KeyMetricItem(label="Yield Curve 2Y/10Y Spread", value=spread_2y10y, signal="NEUTRAL"),
-            KeyMetricItem(label="Indeks Dolar AS (DXY)", value=dxy_level, signal="BEARISH"),
-            KeyMetricItem(label="Indeks Komoditas CRB", value=crb_index, signal="BULLISH"),
+            KeyMetricItem(label="US 10Y Treasury Yield", value=us10y_disp, signal=str(us_subagent.get("stance_badge") or "NEUTRAL")),
+            KeyMetricItem(label="Suku Bunga The Fed", value=fed_disp, signal="NEUTRAL"),
+            KeyMetricItem(label="Indeks Dolar AS (DXY)", value=dxy_disp, signal="NEUTRAL"),
+            KeyMetricItem(label="Inflasi IHK AS (CPI)", value=cpi_disp, signal="NEUTRAL"),
         ]
 
         # 2. Determine Stance & Headline
-        stance = "RISK_ON_EXPANSION"
-        headline = "🎯 Rekomendasi : BUY"
-        regime = "Disinflationary Reflation"
+        us_stance = str(us_subagent.get("stance_badge") or "NEUTRAL").upper()
+        stance = "RISK_ON_EXPANSION" if us_stance == "BULLISH" else ("DEFENSIVE_CAUTIOUS" if us_stance == "BEARISH" else "SELECTIVE_CONSOLIDATION")
+        headline = "🎯 Rekomendasi : BUY" if us_stance == "BULLISH" else "🎯 Rekomendasi : HOLD WATCH"
+        regime = str(us_subagent.get("macro_health_label") or "Transisi Siklus Makro Selektif")
 
         cross_asset_impact = {
-            "Equities (S&P 500 / IHSG)": "Bullish: Pelonggaran likuiditas global dan stabilisasi yield mendukung ekspansi valuasi P/E.",
-            "Logam Mulia (XAU/USD)": "Strong Bullish: Puncak imbal hasil riil TIPS dan pelemahan DXY memperkuat dorongan safe-haven dan de-dolarisasi.",
-            "Komoditas Energi & Industri": "Moderate Bullish: Permintaan industri Tembaga dan Minyak stabil di tengah stimulus infrastruktur global.",
-            "Kripto (BTC & Altcoins)": "Aggressive Bullish: Likuiditas M2 dunia yang kembali berekspansi menjadi bahan bakar utama reli aset digital."
+            "Equities (S&P 500 / IHSG)": "Selektif: Valuasi ekuitas mengikuti arah imbal hasil obligasi US10Y dan stabilitas kurs.",
+            "Logam Mulia (XAU/USD)": "Konstruktif: Permintaan bank sentral dan kebutuhan lindung nilai menopang harga emas fisik.",
+            "Komoditas Energi & Industri": "Rotasi Sektoral: Pergerakan Brent, Tembaga, dan Nikel mengikuti PMI manufaktur global.",
+            "Kripto (BTC & Altcoins)": "Sensitif Likuiditas: Arah BTC sangat responsif terhadap tren DXY dan arus ETF institusional.",
         }
 
         # 3. Cognitive Synthesis via Hermes (or calibrated fallback)
-        hermes_svc = HermesService()
         prompt = (
-            f"Bertindaklah sebagai Grand Master Vance, kepala ekonom dan master trader makro institusional 50 tahun. "
-            f"Analisis tema makro: '{request.focus_theme}'. Metrik: TIPS Real Yield {tips_real_yield}, "
-            f"Spread 2Y/10Y {spread_2y10y}, DXY {dxy_level}, Komoditas {crb_index}. "
-            f"Berikan sintesis makro mendalam 2-3 paragraf berstandar Wall Street institusional."
+            f"Analisis tema makro: '{request.focus_theme}'. Metrik live: US10Y {us10y_disp}, "
+            f"Fed {fed_disp}, DXY {dxy_disp}, CPI {cpi_disp}. "
+            f"Berikan sintesis makro ringkas tanpa angka persentase bobot portofolio."
         )
 
-        narrative = (
-            f"Dinamika makroekonomi saat ini mengonfirmasi fase transisi menuju siklus pelonggaran moneter global. "
-            f"Dengan imbal hasil riil TIPS 10-Tahun yang tertahan di level 1.74% dan penolakan indeks DXY di resistensi 104.10, "
-            f"tekanan likuiditas sovereign AS mulai mereda. Situasi ini membuka ruang ekspansi bagi aset berisiko dan logam fisik. "
-            f"Institusi Smart Money memanfaatkan normalisasi kurva 2Y/10Y (+14 bps) untuk mengakumulasi aset berfundamental kuat "
-            f"pada discount pricing sebelum fase pelonggaran suku bunga kuartalan berikutnya diresmikan."
-        )
+        narrative = str(us_subagent.get("summary_conclusion") or (
+            f"Dinamika makro global memantau keseimbangan antara inflasi AS ({cpi_disp}), "
+            f"suku bunga The Fed ({fed_disp}), serta pergerakan DXY ({dxy_disp}) dan US10Y ({us10y_disp}). "
+            f"Fokus utama institusi adalah menjaga keseimbangan antara akumulasi bertahap pada aset berfundamental kuat "
+            f"dan proteksi likuiditas melalui emas serta instrumen defensif."
+        ))
         engine_used = "calibrated-macro-engine"
 
         if request.engine and request.engine.lower() == "hermes":
@@ -696,35 +708,46 @@ class MacroService:
 
     def get_macro_regime(self) -> MacroRegimeResponse:
         """
-        Computes 4-Quadrant Global Macroeconomic Regime (Bridgewater All-Weather / Fidelity Cycle model).
-        Returns active regime, probability score, optimal asset allocation weights, and tactical playbook.
+        Computes qualitative 4-Quadrant Global Macroeconomic Regime using cached live macro states.
+        Strictly complies with Rule 7 (no hardcoded static yields) and Rule 9 (zero % portfolio allocation).
         """
-        active_regime = "Reflation (Pelonggaran Moneter & Pertumbuhan Organik)"
-        prob_pct = 78.5
-        growth_mom = "EXPANDING"
-        infl_mom = "DECELERATING"
+        growth_mom = "SELECTIVE"
+        infl_mom = "MODERATION_WATCH"
+        active_regime = "Selective Rotation (Adaptif terhadap Kebijakan Suku Bunga)"
+        prob_pct = 65.0
 
-        allocations = {
-            "Equities (Saham Global & Domestik)": 40.0,
-            "Bullion (Emas Fisik XAU)": 20.0,
-            "Crypto (Aset Digital BTC)": 15.0,
-            "Bonds (Obligasi Pemerintah 10Y)": 15.0,
-            "Commodities (Energi & Industri)": 5.0,
-            "Cash & Equivalents": 5.0,
+        # Read latest cached US macro snapshot if present without blocking synchronous callers
+        us_cache_path = Path(__file__).resolve().parent.parent.parent / "cache" / "us" / "macro_subagent_latest.json"
+        if us_cache_path.exists():
+            try:
+                us_cached = json.loads(us_cache_path.read_text(encoding="utf-8"))
+                us_stance = str(us_cached.get("stance_badge") or "").upper()
+                us_score = float(us_cached.get("composite_macro_score") or 65.0)
+                prob_pct = round(us_score, 1)
+                if us_stance == "BULLISH":
+                    growth_mom = "EXPANDING"
+                    infl_mom = "COOLING"
+                    active_regime = "Constructive Expansion (Dukungan Pelonggaran Moneter)"
+                elif us_stance == "BEARISH":
+                    growth_mom = "SLOWING"
+                    infl_mom = "STICKY"
+                    active_regime = "Defensive Caution (Pengetatan Likuiditas)"
+            except Exception:
+                pass
+
+        tactical_stances = {
+            "Equities (Saham Global & Domestik)": "Akumulasi bertahap pada emiten berfundamental kuat",
+            "Bullion (Emas Fisik XAU)": "Prioritas lindung nilai inti",
+            "Crypto (Aset Digital BTC)": "Posisi terukur mengikuti arah likuiditas global",
+            "Bonds (Obligasi Pemerintah 10Y)": "Penyangga defensif dan imbal hasil kupon",
+            "Commodities (Energi & Industri)": "Selektif mengikuti tren permintaan industri",
+            "Cash & Equivalents": "Cadangan fleksibel untuk memanfaatkan koreksi",
         }
 
         playbook = (
-            "Pada rezim Reflation, kondisi moneter melonggar sementara pertumbuhan ekonomi dunia bertahan positif. "
-            "Portofolio institusi dioptimalkan dengan meningkatkan bobot ekuitas bertumbuh (Tech & Industrial) "
-            "dan aset digital (Bitcoin), didampingi lindung nilai emas fisik (XAU) untuk mengantisipasi volatilitas geopolitik."
+            "Gunakan pendekatan adaptif berbasis data aktual: utamakan akumulasi bertahap pada indeks atau emiten "
+            "berfundamental kuat saat menyentuh area support teknikal, sembari menjaga peran emas dan instrumen kas/obligasi sebagai penyeimbang risiko."
         )
-
-        signals = [
-            {"indicator": "Global M2 Money Supply", "value": "+6.8% YoY", "status": "EXPANSIONARY"},
-            {"indicator": "US Core PCE MoM", "value": "+0.21%", "status": "ON_TARGET"},
-            {"indicator": "Global Manufacturing PMI", "value": "51.4", "status": "EXPANSION"},
-            {"indicator": "Credit Spreads (HY OAS)", "value": "298 bps", "status": "BENIGN"},
-        ]
 
         return MacroRegimeResponse(
             success=True,
@@ -732,9 +755,10 @@ class MacroService:
             regime_probability_pct=prob_pct,
             growth_momentum=growth_mom,
             inflation_momentum=infl_mom,
-            asset_allocation_weights=allocations,
+            asset_allocation_weights={},
+            tactical_asset_stances=tactical_stances,
             historical_playbook=playbook,
-            key_signals=signals,
+            key_signals=[],
             timestamp=datetime.utcnow(),
         )
 
@@ -1276,6 +1300,138 @@ class MacroService:
             logger.debug(f"Redis set failed for ticker strip: {e}")
 
         return payload
+
+    @staticmethod
+    def _pick_te_indicator(indicators: Dict[str, Dict[str, float]], *keywords: str) -> Optional[Dict[str, float]]:
+        for name, vals in (indicators or {}).items():
+            low = str(name or "").lower()
+            if all(k in low for k in keywords):
+                return vals
+        return None
+
+    async def get_bonds_live_telemetry(self) -> Dict[str, Any]:
+        """
+        Scrapes live sovereign bond yields and policy rates for Indonesia (ID 10Y SBN, BI-Rate)
+        and US Treasuries (US 10Y, US 5Y, US 3M T-Bill, Fed Rate) without dummy fallback values.
+        """
+        cache_key = "macro:telemetry:bonds:v1"
+        try:
+            r = await get_redis_client()
+            if r:
+                cached = await r.get(cache_key)
+                if cached:
+                    return json.loads(cached)
+        except Exception as e:
+            logger.debug(f"Redis get bonds telemetry failed: {e}")
+
+        from app.services.realtime_stream_service import fetch_live_yahoo_macro_quote
+
+        hermes = HermesService()
+        id_ind, us_ind, q_us10y, q_us5y, q_us3m = await asyncio.gather(
+            hermes._scrape_te_country_indicators("indonesia"),
+            hermes._scrape_te_country_indicators("united-states"),
+            fetch_live_yahoo_macro_quote("^TNX", bypass_quote_cache=False),
+            fetch_live_yahoo_macro_quote("^FVX", bypass_quote_cache=False),
+            fetch_live_yahoo_macro_quote("^IRX", bypass_quote_cache=False),
+            return_exceptions=True,
+        )
+
+        id_map = id_ind if isinstance(id_ind, dict) else {}
+        us_map = us_ind if isinstance(us_ind, dict) else {}
+
+        id_10y_info = self._pick_te_indicator(id_map, "government", "bond", "10y") or self._pick_te_indicator(id_map, "10-year") or self._pick_te_indicator(id_map, "bond", "yield")
+        bi_rate_info = self._pick_te_indicator(id_map, "interest", "rate")
+        us_10y_info = self._pick_te_indicator(us_map, "government", "bond", "10y") or self._pick_te_indicator(us_map, "10-year") or self._pick_te_indicator(us_map, "bond", "yield")
+        fed_rate_info = self._pick_te_indicator(us_map, "interest", "rate")
+
+        def _q_price(q: Any) -> Optional[float]:
+            if isinstance(q, dict) and q.get("price") is not None:
+                val = float(q["price"])
+                return round(val, 3) if val > 0 else None
+            return None
+
+        id_10y = round(float(id_10y_info["last"]), 3) if id_10y_info and id_10y_info.get("last") is not None else None
+        bi_rate = round(float(bi_rate_info["last"]), 3) if bi_rate_info and bi_rate_info.get("last") is not None else None
+        us_10y = _q_price(q_us10y) or (round(float(us_10y_info["last"]), 3) if us_10y_info and us_10y_info.get("last") is not None else None)
+        us_5y = _q_price(q_us5y)
+        us_3m = _q_price(q_us3m)
+        fed_rate = round(float(fed_rate_info["last"]), 3) if fed_rate_info and fed_rate_info.get("last") is not None else None
+
+        sbn_ust_spread = round(id_10y - us_10y, 3) if (id_10y is not None and us_10y is not None) else None
+        ust_curve_10y_3m = round(us_10y - us_3m, 3) if (us_10y is not None and us_3m is not None) else None
+
+        payload = {
+            "id_10y_yield": id_10y,
+            "id_10y_prev": round(float(id_10y_info["previous"]), 3) if id_10y_info and id_10y_info.get("previous") is not None else None,
+            "bi_rate": bi_rate,
+            "us_10y_yield": us_10y,
+            "us_5y_yield": us_5y,
+            "us_3m_tbill_yield": us_3m,
+            "fed_rate": fed_rate,
+            "sbn_ust_10y_spread": sbn_ust_spread,
+            "ust_10y_3m_spread": ust_curve_10y_3m,
+            "captured_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        }
+
+        if any(payload.get(k) is not None for k in ("id_10y_yield", "us_10y_yield", "us_3m_tbill_yield")):
+            try:
+                r = await get_redis_client()
+                if r:
+                    await r.set(cache_key, json.dumps(payload), ex=300)
+            except Exception as e:
+                logger.debug(f"Redis set bonds telemetry failed: {e}")
+
+        return payload
+
+    async def get_fx_cash_live_telemetry(
+        self,
+        bonds_telemetry: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Collects live FX & money-market metrics for Cash (USD) vs Cash (Rupiah) evaluation:
+        USD/IDR spot & % change, DXY index, Fed/T-Bill 3M rate, and BI-Rate carry spread.
+        """
+        currencies, bonds = await asyncio.gather(
+            self.get_currency_quotes_data(),
+            asyncio.sleep(0, result=bonds_telemetry) if bonds_telemetry is not None else self.get_bonds_live_telemetry(),
+            return_exceptions=True,
+        )
+
+        curr_list = currencies if isinstance(currencies, list) else []
+        bonds_dict = bonds if isinstance(bonds, dict) else {}
+
+        usdidr_q = next((c for c in curr_list if c.get("code") == "USD/IDR"), {})
+        dxy_q = next((c for c in curr_list if c.get("code") in ("DXY", "USDX") or "dxy" in str(c.get("symbol") or "").lower()), {})
+
+        if not dxy_q or dxy_q.get("price") is None:
+            from app.services.realtime_stream_service import fetch_live_yahoo_macro_quote
+            live_dxy = await fetch_live_yahoo_macro_quote("DX-Y.NYB", bypass_quote_cache=False)
+            if isinstance(live_dxy, dict) and live_dxy.get("price") is not None:
+                dxy_q = {
+                    "price": live_dxy.get("price"),
+                    "change_pct": live_dxy.get("change_pct", 0.0),
+                }
+
+        bi_rate = bonds_dict.get("bi_rate")
+        fed_or_tbill = bonds_dict.get("us_3m_tbill_yield") or bonds_dict.get("fed_rate")
+        policy_spread = (
+            round(float(bi_rate) - float(fed_or_tbill), 3)
+            if (bi_rate is not None and fed_or_tbill is not None)
+            else None
+        )
+
+        return {
+            "usd_idr_price": usdidr_q.get("price"),
+            "usd_idr_formatted": usdidr_q.get("price_formatted"),
+            "usd_idr_change_pct": usdidr_q.get("change_pct"),
+            "dxy_price": dxy_q.get("price"),
+            "dxy_change_pct": dxy_q.get("change_pct"),
+            "bi_rate": bi_rate,
+            "fed_rate": bonds_dict.get("fed_rate"),
+            "us_3m_tbill_yield": bonds_dict.get("us_3m_tbill_yield"),
+            "policy_rate_spread": policy_spread,
+            "captured_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        }
 
 
 macro_service = MacroService()

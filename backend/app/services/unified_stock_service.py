@@ -157,114 +157,113 @@ class UnifiedStockService:
         # -------------------------------------------------------------
         if market_lower in ("btc", "all") and (not query or "btc" in query.lower() or "bitcoin" in query.lower()):
             btc_data = pg_quotes.get("BTC") or {}
-            items.append({
-                "ticker": "BTC",
-                "company_name": btc_data.get("company_name", "Bitcoin BTC"),
-                "market": "BTC",
-                "sector": "Digital Asset / Macro Liquidity",
-                "sub_industry": "Layer 1 Store of Value",
-                "price": btc_data.get("price", 68420.0),
-                "change_24h_pct": btc_data.get("change_24h_pct", 2.45),
-                "currency": "USD",
-                "pe_ratio": None,
-                "forward_pe": None,
-                "peg_ratio": None,
-                "pbv_ratio": None,
-                "roe_pct": None,
-                "der_ratio": 0.0,
-                "net_margin_pct": None,
-                "dividend_yield_pct": 0.0,
-                "market_cap": btc_data.get("market_cap", "1.35T USD"),
-                "moat": "ABSOLUTE_DECENTRALIZED",
-                "recommendation": "STRONG BUY AKUMULASI",
-                "congress_trades_count": 0,
-                "conglomerate": None,
-                "high_52w": btc_data.get("high_52w", 73750.0),
-                "low_52w": btc_data.get("low_52w", 34500.0),
-                "sparkline_points": btc_data.get("sparkline_points", []),
-                "custom_metrics": btc_data.get("custom_metrics") or [
-                    {"label": "Halving", "value": "Fase 4 Bullish"},
-                    {"label": "Dominansi", "value": "58.4%"},
-                    {"label": "ETF 7D", "value": "+$1.2B"},
-                    {"label": "MVRV Ratio", "value": "2.15x"},
-                    {"label": "Order Block", "value": "Bullish"},
-                    {"label": "Inflasi Pasokan", "value": "0.85%"},
-                ],
-            })
+            btc_live: Dict[str, Any] = {}
+            try:
+                from app.services.crypto_service import CryptoIntelligenceService
+                btc_live = await CryptoIntelligenceService().get_bitcoin_intelligence()
+            except Exception:
+                btc_live = {}
+            btc_px = btc_data.get("price") or btc_live.get("price_usd")
+            btc_chg = btc_data.get("change_24h_pct") if btc_data.get("change_24h_pct") is not None else btc_live.get("change_24h_pct")
+            if btc_px:
+                sub_btc = btc_live.get("sub_agent_summary") or {}
+                halving_btc = btc_live.get("halving_cycle") or {}
+                items.append({
+                    "ticker": "BTC",
+                    "company_name": btc_data.get("company_name", "Bitcoin BTC"),
+                    "market": "BTC",
+                    "sector": "Digital Asset / Macro Liquidity",
+                    "sub_industry": "Layer 1 Store of Value",
+                    "price": float(btc_px),
+                    "change_24h_pct": float(btc_chg or 0.0),
+                    "currency": "USD",
+                    "pe_ratio": None,
+                    "forward_pe": None,
+                    "peg_ratio": None,
+                    "pbv_ratio": None,
+                    "roe_pct": None,
+                    "der_ratio": 0.0,
+                    "net_margin_pct": None,
+                    "dividend_yield_pct": 0.0,
+                    "market_cap": btc_data.get("market_cap", "-"),
+                    "moat": "ABSOLUTE_DECENTRALIZED",
+                    "recommendation": btc_live.get("recommendation") or btc_data.get("recommendation") or "HOLD WATCH",
+                    "congress_trades_count": 0,
+                    "conglomerate": None,
+                    "high_52w": btc_data.get("high_52w"),
+                    "low_52w": btc_data.get("low_52w"),
+                    "sparkline_points": btc_data.get("sparkline_points", []),
+                    "custom_metrics": btc_data.get("custom_metrics") or [
+                        {"label": "Skor Sub AI", "value": f"{sub_btc.get('best_horizon_score', '-')}/100"},
+                        {"label": "Halving", "value": str(halving_btc.get("phase_label") or "-")},
+                        {"label": "Short-Term", "value": f"{sub_btc.get('short_term_score', '-')}/100"},
+                        {"label": "Long-Term", "value": f"{sub_btc.get('long_term_score', '-')}/100"},
+                    ],
+                })
 
         if market_lower in ("xau", "all") and (not query or "xau" in query.lower() or "gold" in query.lower() or "emas" in query.lower()):
             xau_data = pg_quotes.get("XAU") or {}
-            items.append({
-                "ticker": "XAU",
-                "company_name": xau_data.get("company_name", "Spot Gold XAU"),
-                "market": "XAU",
-                "sector": "Precious Metals / Safe Haven",
-                "sub_industry": "Central Bank Reserve",
-                "price": xau_data.get("price", 2735.50),
-                "change_24h_pct": xau_data.get("change_24h_pct", -0.15),
-                "currency": "USD",
-                "pe_ratio": None,
-                "forward_pe": None,
-                "peg_ratio": None,
-                "pbv_ratio": None,
-                "roe_pct": None,
-                "der_ratio": 0.0,
-                "net_margin_pct": None,
-                "dividend_yield_pct": 0.0,
-                "market_cap": xau_data.get("market_cap", "17.2T USD"),
-                "moat": "CENTRAL_BANK_TIER1",
-                "recommendation": "BUY",
-                "congress_trades_count": 0,
-                "conglomerate": None,
-                "high_52w": xau_data.get("high_52w", 2790.0),
-                "low_52w": xau_data.get("low_52w", 1980.0),
-                "sparkline_points": xau_data.get("sparkline_points", []),
-                "custom_metrics": xau_data.get("custom_metrics") or [
-                    {"label": "TIPS 10Y", "value": "1.85%"},
-                    {"label": "DXY Index", "value": "104.2"},
-                    {"label": "Bank Sentral", "value": "+1,040T"},
-                    {"label": "AISC Floor", "value": "$1,450/oz"},
-                    {"label": "Emas/Perak", "value": "84.2x"},
-                    {"label": "Safe Haven", "value": "Akumulasi"},
-                ],
-            })
+            xau_px = xau_data.get("price")
+            if xau_px:
+                items.append({
+                    "ticker": "XAU",
+                    "company_name": xau_data.get("company_name", "Spot Gold XAU"),
+                    "market": "XAU",
+                    "sector": "Precious Metals / Safe Haven",
+                    "sub_industry": "Central Bank Reserve",
+                    "price": float(xau_px),
+                    "change_24h_pct": float(xau_data.get("change_24h_pct") or 0.0),
+                    "currency": "USD",
+                    "pe_ratio": None,
+                    "forward_pe": None,
+                    "peg_ratio": None,
+                    "pbv_ratio": None,
+                    "roe_pct": None,
+                    "der_ratio": 0.0,
+                    "net_margin_pct": None,
+                    "dividend_yield_pct": 0.0,
+                    "market_cap": xau_data.get("market_cap", "-"),
+                    "moat": "CENTRAL_BANK_TIER1",
+                    "recommendation": xau_data.get("recommendation") or "HOLD WATCH",
+                    "congress_trades_count": 0,
+                    "conglomerate": None,
+                    "high_52w": xau_data.get("high_52w"),
+                    "low_52w": xau_data.get("low_52w"),
+                    "sparkline_points": xau_data.get("sparkline_points", []),
+                    "custom_metrics": xau_data.get("custom_metrics") or [],
+                })
 
         if market_lower in ("cpo", "commodity", "all") and (not query or "cpo" in query.lower() or "sawit" in query.lower() or "palm" in query.lower()):
             cpo_data = pg_quotes.get("CPO") or {}
-            items.append({
-                "ticker": "CPO",
-                "company_name": cpo_data.get("company_name", "Crude Palm Oil (CPO)"),
-                "market": "COMMODITY",
-                "sector": "Agrikultur & Kelapa Sawit",
-                "sub_industry": "Edible Oils & Biofuel Feedstock",
-                "price": cpo_data.get("price", 1047.50),
-                "change_24h_pct": cpo_data.get("change_24h_pct", -0.68),
-                "currency": "USD",
-                "pe_ratio": None,
-                "forward_pe": None,
-                "peg_ratio": None,
-                "pbv_ratio": None,
-                "roe_pct": None,
-                "der_ratio": 0.0,
-                "net_margin_pct": None,
-                "dividend_yield_pct": 0.0,
-                "market_cap": cpo_data.get("market_cap", "Global Physical Benchmark (USD)"),
-                "moat": "RENEWABLE_BIOFUEL_DEMAND",
-                "recommendation": "BUY",
-                "congress_trades_count": 0,
-                "conglomerate": None,
-                "high_52w": cpo_data.get("high_52w", 1150.0),
-                "low_52w": cpo_data.get("low_52w", 850.0),
-                "sparkline_points": cpo_data.get("sparkline_points", [1032, 1035, 1038, 1042, 1045, 1048, 1052, 1050, 1049, 1047.5]),
-                "custom_metrics": cpo_data.get("custom_metrics") or [
-                    {"label": "Bursa", "value": "CIF Rotterdam / BMD"},
-                    {"label": "Mandatori", "value": "B40 Mandate"},
-                    {"label": "Diskon vs Soy", "value": "-$120/t"},
-                    {"label": "Ekspor MPOB", "value": "+4.2%"},
-                    {"label": "Stok Akhir", "value": "1.75M Ton"},
-                    {"label": "Katalis", "value": "Biodiesel Feedstock"},
-                ],
-            })
+            cpo_px = cpo_data.get("price")
+            if cpo_px:
+                items.append({
+                    "ticker": "CPO",
+                    "company_name": cpo_data.get("company_name", "Crude Palm Oil (CPO)"),
+                    "market": "COMMODITY",
+                    "sector": "Agrikultur & Kelapa Sawit",
+                    "sub_industry": "Edible Oils & Biofuel Feedstock",
+                    "price": float(cpo_px),
+                    "change_24h_pct": float(cpo_data.get("change_24h_pct") or 0.0),
+                    "currency": "USD",
+                    "pe_ratio": None,
+                    "forward_pe": None,
+                    "peg_ratio": None,
+                    "pbv_ratio": None,
+                    "roe_pct": None,
+                    "der_ratio": 0.0,
+                    "net_margin_pct": None,
+                    "dividend_yield_pct": 0.0,
+                    "market_cap": cpo_data.get("market_cap", "-"),
+                    "moat": "RENEWABLE_BIOFUEL_DEMAND",
+                    "recommendation": cpo_data.get("recommendation") or "HOLD WATCH",
+                    "congress_trades_count": 0,
+                    "conglomerate": None,
+                    "high_52w": cpo_data.get("high_52w"),
+                    "low_52w": cpo_data.get("low_52w"),
+                    "sparkline_points": cpo_data.get("sparkline_points", []),
+                    "custom_metrics": cpo_data.get("custom_metrics") or [],
+                })
 
         # -------------------------------------------------------------
         # 2. US STOCKS (S&P 500 & CONGRESS TRADES)

@@ -2,7 +2,8 @@
   import { t, language } from '../../lib/i18n';
   import type { StockCardItem } from '../../models/stockGrid.types';
   import StockCard from './StockCard.svelte';
-  import { WarningCircle, CircleNotch, Buildings } from 'phosphor-svelte';
+  import { WarningCircle, CircleNotch } from 'phosphor-svelte';
+  import { layoutPrefs } from '../../lib/stores/layoutPreferences';
 
   export let stocks: StockCardItem[] = [];
   export let isLoading: boolean = false;
@@ -17,7 +18,6 @@
   export let onPageChange: (newPage: number) => void = () => {};
   void onPageChange;
   export let onOpenDetails: (stock: StockCardItem) => void = () => {};
-  export let onOpenTopDown: () => void = () => {};
 </script>
 
 <div class="w-full relative">
@@ -66,21 +66,20 @@
         {/if}
       </div>
 
-      <!-- Top-Down Macro Analysis Trigger Button -->
-      <button
-        type="button"
-        on:click={onOpenTopDown}
-        class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-850 text-slate-200 border border-white/10 hover:border-white/20 transition-all flex items-center gap-1.5 shadow-sm active:scale-95 min-h-[44px] sm:min-h-[34px]"
-        title={$language === 'en' ? 'View 3-tier fundamental analysis (RI Macro, IDX Sectors & Issuers)' : 'Lihat analisis fundamental 3 tingkat (Makroekonomi RI, Sektor BEI & Emiten)'}
-      >
-        <Buildings size={14} class="text-blue-400" aria-hidden="true" />
-        <span>{$language === 'en' ? 'Top-Down Analysis' : 'Analisis Top-Down'}</span>
-      </button>
+      <span class="text-[11px] font-mono text-slate-400">
+        Top-Down · Makro · Sektor · Emiten
+      </span>
     </div>
 
     <!-- Grid Container with smooth opacity transition -->
     <div
-      class={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 mb-8 transition-opacity duration-200 ${
+      class={`grid ${
+        $layoutPrefs.assetColumns === 1
+          ? 'grid-cols-1'
+          : $layoutPrefs.assetColumns === 2
+            ? 'grid-cols-1 sm:grid-cols-2'
+            : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4'
+      } ${$layoutPrefs.compact ? 'gap-2.5' : 'gap-4'} mb-8 transition-opacity duration-200 ${
         isLoading ? "opacity-60 pointer-events-none" : "opacity-100"
       }`}
     >

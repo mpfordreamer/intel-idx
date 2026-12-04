@@ -642,7 +642,7 @@ class XAUService:
             )
             return [
                 _desk(1, "Dean Vance", "50-Year Veteran Macro Lead", regime_stance, vance_conv, regime_pips, vance_thesis),
-                _desk(2, "Macro Rates Desk", "US Yields & Dollar Specialist", regime_stance, max(62, vance_conv - 2), regime_pips, f"US 10Y real yields and DXY dictate gold holding cost post-{catalyst_name}. Watch whether yields hold beyond last quarter's range."),
+                _desk(2, "Macro Rates Desk", "US Yields & Dollar Specialist", regime_stance, max(0, vance_conv - 2), regime_pips, f"US 10Y real yields and DXY dictate gold holding cost post-{catalyst_name}. Watch whether yields hold beyond last quarter's range."),
                 _desk(3, "Geopolitical Desk", "Regional Risk & Conflict Analyst", "BULLISH" if not is_tightening else "NEUTRAL", 76, "Scenario +0.5% to +1.2%" if not is_tightening else "±0.4% Neutral", "Geopolitical risk premia and trade fragmentation sustain physical safe-haven demand even amid Dollar swings."),
                 _desk(4, "Risk Management Desk", "Market Trap & Liquidity Specialist", "NEUTRAL" if alignment_type != "HARMONIC_ALIGNED" else regime_stance, 85, "ATR Risk Guard", f"Execution discipline prohibits minute-0 entries on {catalyst_name}. Keep sizing conservative and honor invalidation ({invalidation_condition})."),
                 _desk(5, "Central Bank Reserves", "Sovereign Bullion Flow Analyst", "BULLISH" if not is_tightening else "NEUTRAL", 82, "Structural Bid", "Multi-year central bank reserve diversification continues absorbing sharp dips into major support zones."),
@@ -710,7 +710,7 @@ class XAUService:
 
         desks = [
             _desk(1, "Dean Vance", "Kepala Analis Makro 50 Tahun", regime_stance, vance_conv, regime_pips, vance_thesis),
-            _desk(2, "Analis Suku Bunga Makro", "Spesialis Imbal Hasil & Dolar AS", regime_stance, max(62, vance_conv - 2), regime_pips, f"Arah US 10Y dan DXY menjadi penentu utama biaya peluang memegang XAU/USD pasca {catalyst_name}. Perhatikan apakah yield bertahan melampaui rilis 1Q lalu."),
+            _desk(2, "Analis Suku Bunga Makro", "Spesialis Imbal Hasil & Dolar AS", regime_stance, max(0, vance_conv - 2), regime_pips, f"Arah US 10Y dan DXY menjadi penentu utama biaya peluang memegang XAU/USD pasca {catalyst_name}. Perhatikan apakah yield bertahan melampaui rilis 1Q lalu."),
             _desk(3, "Analis Geopolitik Global", "Analis Risiko Kawasan & Perang", "BULLISH" if not is_tightening else "NEUTRAL", 76, "Skenario +0.5% s/d +1.2%" if not is_tightening else "±0.4% Netral", "Premi risiko geopolitik dan fragmentasi perdagangan menjaga minat aset lindung nilai fisik meski volatilitas Dolar meningkat."),
             _desk(4, "Analis Manajemen Risiko", "Analis Jebakan Pasar & Likuiditas", "NEUTRAL" if alignment_type != "HARMONIC_ALIGNED" else regime_stance, 85, "Batas Risiko ATR", f"Disiplin eksekusi melarang entry pada menit ke-0 rilis {catalyst_name}. Tetapkan ukuran posisi konservatif dan patuhi batas pembatalan ({invalidation_condition})."),
             _desk(5, "Analis Cadangan Bank Sentral", "Analis Devisa Emas Bank Sentral", "BULLISH" if not is_tightening else "NEUTRAL", 82, "Penopang Struktural", "Mandat diversifikasi cadangan devisa bank sentral berjalan pada horison multi-tahun dan cenderung menyerap pelemahan tajam menuju zona support."),

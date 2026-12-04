@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import { t, language } from '../../lib/i18n';
   import { MagnifyingGlass, X, Sparkle } from 'phosphor-svelte';
   import { stockGridService } from '../../services/stockGridService';
@@ -27,6 +27,10 @@
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
+  });
+
+  onDestroy(() => {
+    if (debounceTimer) clearTimeout(debounceTimer);
   });
 
   $: {

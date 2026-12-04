@@ -29,43 +29,114 @@ class CryptoIntelligenceService:
 
     async def get_bitcoin_intelligence(self) -> Dict[str, Any]:
         """
-        All-in-one Bitcoin intelligence combining halving cycle, institutional ETF flows,
-        SMC technical levels, and dual schema output (clean JSON + social_text).
+        All-in-one Bitcoin intelligence combining live cycle, SMC technical levels,
+        live 3-tier Sub AI scoring (Macro, Momentum/Cycle, Technicals), and social_text.
         """
-        try:
-            from app.services.fundamental_service import FundamentalAIService
-            fund_svc = FundamentalAIService()
-            macro = await fund_svc.get_global_macro_fundamental()
-            btc_data = macro.bitcoin_btcusd
-            tech_data = btc_data.technical_pattern
-        except Exception as e:
-            logger.warning(f"Live fundamental engine fetch error, using fallback calculator: {e}")
-            from app.services.fundamental_calculator import FundamentalCalculator
-            days, phase_code, phase_label = FundamentalCalculator.evaluate_bitcoin_halving_cycle()
-            btc_data = None
-            tech_data = None
+        from app.services.fundamental_service import FundamentalAIService
+        from app.services.fundamental_calculator import FundamentalCalculator
+        from app.services.market_data_service import MarketDataService
+        from app.services.macro_service import MacroService
+        from app.services.technical_indicator_service import TechnicalIndicatorService
+        from app.services.macro_advisor_service import (
+            MacroAdvisorService,
+            _clamp_score,
+            _score_to_health_and_action,
+        )
 
+        fund_svc = FundamentalAIService()
+        macro_svc = MacroService()
+        hermes_svc = HermesService()
+
+        btc_res, bars_res, fx_res, us_macro_res = await asyncio.gather(
+            fund_svc.get_btc_fundamental(),
+            MarketDataService.get_daily_candles_for_indicators("BTC"),
+            macro_svc.get_fx_cash_live_telemetry(),
+            hermes_svc.get_us_macro_subagent(),
+            return_exceptions=True,
+        )
+
+        btc_data = None if isinstance(btc_res, Exception) else btc_res
+        btc_bars = bars_res if isinstance(bars_res, list) else []
+        fx_tel = fx_res if isinstance(fx_res, dict) else {}
+        us_macro = us_macro_res if isinstance(us_macro_res, dict) else {}
+
+        tech_data = btc_data.technical_pattern if btc_data else None
+        days_since_halving, phase_code, phase_label = FundamentalCalculator.evaluate_bitcoin_halving_cycle()
+
+        spot_price: Optional[float] = float(btc_data.spot_price_usd) if btc_data and btc_data.spot_price_usd else None
+        change_24h: float = float(btc_data.change_24h_pct) if btc_data else 0.0
         if btc_data:
-            spot_price = btc_data.spot_price_usd
-            change_24h = btc_data.change_24h_pct
             days_since_halving = btc_data.days_since_halving
             phase_label = btc_data.halving_phase_label
             etf_inflow = btc_data.etf_net_inflow_7d_usd_million
-            rec = btc_data.recommendation
-            thesis = btc_data.thesis
         else:
-            spot_price = 68420.0
-            change_24h = 2.45
-            days_since_halving = 924
-            phase_label = "Bull Run Expansion Phase"
-            etf_inflow = 780.0
-            rec = "STRONG BUY AKUMULASI"
-            thesis = "Akumulasi agresif ETF institusional Wall Street dan penyerapan pasokan pasca-halving."
+            etf_inflow = None
+
+        if not spot_price and len(btc_bars) >= 2:
+            spot_price = float(btc_bars[-1]["close"])
+            prev_c = float(btc_bars[-2]["close"])
+            change_24h = round(((spot_price - prev_c) / prev_c) * 100.0, 2) if prev_c else 0.0
+
+        if not spot_price:
+            live_chart = await MarketDataService.get_chart_data("BTC", "1D")
+            pts = live_chart.get("points") if isinstance(live_chart, dict) else None
+            if pts and len(pts) >= 2 and float(pts[-1]) > 0:
+                spot_price = float(pts[-1])
+                change_24h = round(((float(pts[-1]) - float(pts[0])) / float(pts[0])) * 100.0, 2)
+
+        if not spot_price:
+            return {
+                "status": "degraded",
+                "asset": "Bitcoin (BTC/USD)",
+                "price_usd": None,
+                "change_24h_pct": None,
+                "recommendation": "HOLD WATCH",
+                "halving_cycle": {
+                    "cycle_number": 4,
+                    "days_since_halving": days_since_halving,
+                    "phase_label": phase_label,
+                    "days_until_next_halving": max(0, 1460 - days_since_halving),
+                },
+                "thesis": "Menunggu kuotasi live Bitcoin (BTC/USD) terverifikasi.",
+                "last_updated": datetime.now(timezone.utc).isoformat(),
+            }
+
+        # 3-Tier Live Sub AI Scoring (reusing MacroAdvisorService thresholds: <=50 Hold Cash, 51-61 Accumulate, >=62 Buy/Invest)
+        us_base = float(us_macro.get("composite_macro_score") or 55.0)
+        dxy_chg = float(fx_tel.get("dxy_change_pct") or 0.0)
+        t1_macro = _clamp_score(us_base - dxy_chg * 14.0)
+        phase_bonus = 4.0 if "BULL" in str(phase_code).upper() or "ACCUM" in str(phase_code).upper() else 0.0
+        t2_cycle = _clamp_score(52.0 + change_24h * 6.0 + phase_bonus)
+
+        tech_eval = TechnicalIndicatorService.analyze_candles(btc_bars, macro_bias="NEUTRAL")
+        t3_tech = _clamp_score(tech_eval.get("technical_score") or 50)
+        tech_summary = MacroAdvisorService._to_tech_summary(tech_eval)
+
+        st_score = _clamp_score(round(0.15 * t1_macro + 0.30 * t2_cycle + 0.55 * t3_tech))
+        lt_score = _clamp_score(round(0.50 * t1_macro + 0.35 * t2_cycle + 0.15 * t3_tech))
+        upside_score = MacroAdvisorService._compute_upside_opportunity("ASSETS", t1_macro, t2_cycle, t3_tech, tech_summary)
+
+        if st_score >= lt_score:
+            best_h = "SHORT_TERM"
+            best_score = st_score
+        else:
+            best_h = "LONG_TERM"
+            best_score = lt_score
+
+        best_health, best_action = _score_to_health_and_action(best_score)
+        rec = (
+            "STRONG BUY AKUMULASI" if best_score >= 78
+            else ("BUY" if best_score >= 62
+                  else ("ACCUMULATE" if best_score > 50 else "HOLD WATCH"))
+        )
+        stance_badge = "BULLISH" if best_score >= 62 else ("SIDEWAYS" if best_score > 50 else "BEARISH")
 
         days_until_next = max(0, 1460 - days_since_halving)
 
-        # Flow status classification
-        if etf_inflow > 500:
+        # Flow status classification (null-safe)
+        if etf_inflow is None:
+            flow_status = "Menunggu feed aliran ETF live"
+        elif etf_inflow > 500:
             flow_status = "Aggressive Institutional Inflow"
         elif etf_inflow > 0:
             flow_status = "Moderate Inflow"
@@ -75,28 +146,36 @@ class CryptoIntelligenceService:
             flow_status = "Net Outflow"
 
         # SMC Technical levels
-        if tech_data:
-            pivot = tech_data.pivot_point
-            s_floors = tech_data.support_levels[:2]
-            r_ceilings = tech_data.resistance_levels[:2]
-            order_block = tech_data.smc_key_levels
-            invalidation = tech_data.tactical_invalidation_level
-        else:
-            pivot = round(spot_price * 0.99, 1)
-            s_floors = [round(spot_price * 0.97, 1), round(spot_price * 0.95, 1)]
-            r_ceilings = [round(spot_price * 1.02, 1), round(spot_price * 1.05, 1)]
-            order_block = f"Bullish Order Block at ${s_floors[0]:,.0f} - ${pivot:,.0f}"
-            invalidation = round(spot_price * 0.94, 1)
+        if not tech_data:
+            tech_data = FundamentalCalculator.calculate_btc_technical_sr(spot_price=spot_price)
 
-        # Format social text (clean headline: STRONG BUY AKUMULASI, no underscore in text)
+        pivot = tech_data.pivot_point
+        s_floors = tech_data.support_levels[:2]
+        r_ceilings = tech_data.resistance_levels[:2]
+        order_block = tech_data.smc_key_levels
+        invalidation = tech_data.tactical_invalidation_level
+
+        thesis = (
+            f"Bitcoin (${spot_price:,.2f}, {change_24h:+.2f}%) mencatat skor Sub AI {best_score}/100 "
+            f"(Makro {t1_macro}, Siklus {t2_cycle}, Teknikal {t3_tech} dengan RSI {tech_summary.rsi_14:.1f}). "
+            f"Siklus berada pada {phase_label} (hari ke-{days_since_halving} pasca-halving). "
+            f"Struktur harga {tech_summary.smc_bias} dengan pivot di ${pivot:,.0f}."
+        )
+        etf_line = (
+            f"• Aliran Dana ETF 7D: ${etf_inflow:,.1f} Juta ({flow_status})\n"
+            if etf_inflow is not None
+            else ""
+        )
+
+        # Format social text
         social_text = (
             f"🟠 *BITCOIN CYCLE RADAR: BTC/USD*\n"
             f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"🎯 Rekomendasi : {rec}\n"
-            f"• Harga Spot: ${spot_price:,.1f} ({change_24h:+0.2f}%)\n"
+            f"🎯 Rekomendasi : {rec} (Skor {best_score}/100)\n"
+            f"• Harga Spot: ${spot_price:,.2f} ({change_24h:+0.2f}%)\n"
             f"• Siklus Halving: Hari ke-{days_since_halving} ({phase_label})\n"
             f"• Sisa Waktu Halving Berikutnya: ~{days_until_next} hari\n"
-            f"• Aliran Dana ETF 7D: ${etf_inflow:,.1f} Juta — {flow_status}\n\n"
+            f"{etf_line}\n"
             f"📈 *Level Kunci SMC & Order Flow:*\n"
             f"• Pivot Point: ${pivot:,.1f}\n"
             f"• Support Kunci: ${s_floors[0]:,.1f} | ${s_floors[1]:,.1f}\n"
@@ -115,6 +194,26 @@ class CryptoIntelligenceService:
             "price_usd": spot_price,
             "change_24h_pct": change_24h,
             "recommendation": rec,
+            "sub_agent_summary": {
+                "asset_class": "BTC_CRYPTO",
+                "display_name_id": "Bitcoin (BTC)",
+                "display_name_en": "Bitcoin (BTC)",
+                "tier_1_score": t1_macro,
+                "tier_2_score": t2_cycle,
+                "tier_3_score": t3_tech,
+                "upside_opportunity_score": upside_score,
+                "short_term_score": st_score,
+                "long_term_score": lt_score,
+                "best_horizon": best_h,
+                "best_horizon_score": best_score,
+                "best_horizon_decision": best_action,
+                "quant_score": best_score,
+                "hermes_ai_score": None,
+                "hermes_weight_pct": 0,
+                "health_label": best_health,
+                "stance_badge": stance_badge,
+                "technical_summary": tech_summary.model_dump(),
+            },
             "halving_cycle": {
                 "cycle_number": 4,
                 "days_since_halving": days_since_halving,
@@ -166,65 +265,56 @@ class CryptoIntelligenceService:
 
     async def analyze_crypto_token(self, request: CryptoAnalyzeRequest) -> CryptoAnalyzeResponse:
         """
-        Institutional multi-token analysis combining WhaleAlpha smart money flows,
-        Wall Street ETF accumulation, derivatives funding rates, SMC technicals,
-        and cognitive reasoning via Hermes Agent Gateway (:8642).
+        Institutional multi-token analysis combining live MarketDataService candles,
+        TechnicalIndicatorService SMC/RSI analytics, and Hermes Agent reasoning.
         """
+        from app.services.market_data_service import MarketDataService
+        from app.services.technical_indicator_service import TechnicalIndicatorService
+        from app.services.fundamental_calculator import FundamentalCalculator
+
         sym = request.symbol.strip().upper()
-        logger.info(f"Conducting deep-dive crypto analysis for: {sym}")
+        logger.info(f"Conducting live deep-dive crypto analysis for: {sym}")
 
-        # Baseline asset parameters
-        if sym == "BTC":
-            spot_price = 68420.0
-            change_24h = 2.45
-            whale_score = 88
-            whale_label = "Heavy Institutional Accumulation"
-            funding_rate = "+0.0125%"
-            oi_trend = "Expanding (+6.4% 24h)"
-            pivot = 67800.0
-            s_levels = [66500.0, 65200.0]
-            r_levels = [69500.0, 71200.0]
-            order_block = "$66,500 - $67,200 (Discount H4 FVG)"
-            invalidation = 64800.0
-        elif sym == "ETH":
-            spot_price = 3480.0
-            change_24h = 3.12
-            whale_score = 82
-            whale_label = "Moderate Smart Money Inflow"
-            funding_rate = "+0.0095%"
-            oi_trend = "Expanding (+4.8% 24h)"
-            pivot = 3420.0
-            s_levels = [3350.0, 3280.0]
-            r_levels = [3580.0, 3700.0]
-            order_block = "$3,350 - $3,400 (Bullish Rejection Block)"
-            invalidation = 3220.0
-        elif sym == "SOL":
-            spot_price = 182.5
-            change_24h = 5.40
-            whale_score = 91
-            whale_label = "Aggressive Whale Accumulation"
-            funding_rate = "+0.0180%"
-            oi_trend = "Strongly Expanding (+11.2% 24h)"
-            pivot = 178.0
-            s_levels = [172.0, 165.0]
-            r_levels = [192.0, 205.0]
-            order_block = "$172.0 - $176.0 (H4 Liquidity Sweep Void)"
-            invalidation = 160.0
-        else:
-            spot_price = 10.0
-            change_24h = 1.50
-            whale_score = 75
-            whale_label = "Selective Smart Money Inflow"
-            funding_rate = "+0.0100%"
-            oi_trend = "Neutral Range"
-            pivot = 9.8
-            s_levels = [9.4, 9.0]
-            r_levels = [10.5, 11.2]
-            order_block = "$9.4 - $9.7 (Base Consolidation)"
-            invalidation = 8.8
+        chart_1m = await MarketDataService.get_chart_data(sym, "1M")
+        candles = chart_1m.get("candles") if isinstance(chart_1m, dict) else []
+        points = chart_1m.get("points") if isinstance(chart_1m, dict) else []
 
-        headline_rec = "🎯 Rekomendasi : STRONG BUY AKUMULASI" if whale_score >= 80 else "🎯 Rekomendasi : BUY"
-        derivatives_sentiment = "Bullish / Long-Biased Healthy Premium"
+        if not points:
+            raise ValueError(f"Live market quotes for {sym} are currently unavailable.")
+
+        spot_price = float(chart_1m.get("current_price") or points[-1])
+        prev_close = float(points[-2]) if len(points) >= 2 else spot_price
+        change_24h = round(((spot_price - prev_close) / prev_close) * 100.0, 2) if prev_close else 0.0
+
+        tech_eval = TechnicalIndicatorService.analyze_candles(candles, macro_bias="NEUTRAL")
+        whale_score = int(tech_eval.get("technical_score") or 50)
+        whale_label = (
+            "Strong Technical & Flow Alignment" if whale_score >= 62
+            else ("Moderate Consolidation" if whale_score > 50 else "Defensive / Weak Structure")
+        )
+        smc_meta = tech_eval.get("smc") or {}
+        calc_sr = FundamentalCalculator.calculate_btc_technical_sr(spot_price=spot_price)
+        sup_1 = float(smc_meta.get("nearest_fresh_support") or calc_sr.support_levels[0])
+        res_1 = float(smc_meta.get("nearest_fresh_resistance") or calc_sr.resistance_levels[0])
+        pivot = round((sup_1 + res_1 + spot_price) / 3.0, 4 if spot_price < 10 else 2)
+        s_levels = [round(sup_1, 4 if spot_price < 10 else 2), round(sup_1 * 0.96, 4 if spot_price < 10 else 2)]
+        r_levels = [round(res_1, 4 if spot_price < 10 else 2), round(res_1 * 1.05, 4 if spot_price < 10 else 2)]
+        order_block = str(smc_meta.get("last_bos_bias") or calc_sr.smc_key_levels)
+        invalidation = round(sup_1 * 0.97, 4 if spot_price < 10 else 2)
+
+        funding_rate = "Live Spot Basis"
+        pil = tech_eval.get("pillars") or {}
+        bb_meta = tech_eval.get("bb_sma") or {}
+        oi_trend = (
+            f"RSI {float(tech_eval.get('rsi_14') or 50.0):.1f} "
+            f"(Spread {float(tech_eval.get('rsi_signal_spread') or 0.0):+.1f}) | "
+            f"BB %B {float(bb_meta.get('bb_percent_b') or 0.5):.2f}"
+        )
+        headline_rec = (
+            "🎯 Rekomendasi : BUY" if whale_score >= 62
+            else ("🎯 Rekomendasi : ACCUMULATE" if whale_score > 50 else "🎯 Rekomendasi : HOLD WATCH")
+        )
+        derivatives_sentiment = str(smc_meta.get("last_bos_bias") or "NEUTRAL")
 
         smc_levels = {
             "pivot_point": pivot,
@@ -234,23 +324,20 @@ class CryptoIntelligenceService:
             "tactical_invalidation": invalidation,
         }
 
-        # Cognitive Hermes Reasoning Engine
         hermes_svc = HermesService()
         prompt = (
-            f"Bertindaklah sebagai Grand Master Vance bersama Kepala Tim WhaleAlpha. "
-            f"Analisis token kripto {sym} pada harga spot ${spot_price:,.2f} ({change_24h:+0.2f}%). "
-            f"Metrik On-Chain: Skor Whale {whale_score}/100 ({whale_label}). "
-            f"Derivatif: Funding Rate {funding_rate}, Open Interest {oi_trend}. "
-            f"SMC: Pivot ${pivot:,.2f}, Support ${s_levels[0]:,.2f}, Order Block {order_block}. "
-            f"Berikan putusan institusional 2 paragraf padat dengan playbook eksekusi Smart Money."
+            f"Analisis token kripto {sym} pada harga live ${spot_price:,.2f} ({change_24h:+0.2f}%). "
+            f"Skor Teknikal 4-Pilar: {whale_score}/100 ({whale_label}) "
+            f"[Momentum {pil.get('momentum_score', 50)}, Trend/SMA50 {pil.get('trend_score', 50)}, "
+            f"BB(20,2.0) {pil.get('bb_score', 50)}, SMC {pil.get('smc_score', 50)}], {oi_trend}. "
+            f"SMC: Pivot ${pivot:,.2f}, Support ${s_levels[0]:,.2f}, Resistance ${r_levels[0]:,.2f}, Bias {order_block}. "
+            f"Berikan kesimpulan 2 paragraf padat dengan playbook eksekusi."
         )
 
         hermes_verdict = (
-            f"Pelacakan tape reading on-chain mengonfirmasi fase ekspansi agresif pada {sym}. "
-            f"Klaster dompet WhaleAlpha institusional mengakumulasi posisi spot secara konsisten di zona discount FVG, "
-            f"sementara funding rate derivatif ({funding_rate}) menunjukkan pertumbuhan posisi long yang sehat tanpa indikasi overheat leverage. "
-            f"Struktur pasar H4 bertahan di atas Bullish Order Block ({order_block}). Taktik terbaik: pasang bid limit bertahap di zona mitigasi "
-            f"order block dengan invalidasi ketat di bawah ${invalidation:,.2f} untuk menyapu likuiditas buy-side di ${r_levels[0]:,.2f}."
+            f"Evaluasi teknikal live pada {sym} (${spot_price:,.2f}, {change_24h:+.2f}%) mencatat skor {whale_score}/100 ({oi_trend}). "
+            f"Struktur SMC menunjukkan {order_block} dengan support di ${s_levels[0]:,.2f}, resistance di ${r_levels[0]:,.2f}, "
+            f"serta batas pembatalan di bawah ${invalidation:,.2f}."
         )
         engine_used = "calibrated-crypto-engine"
 

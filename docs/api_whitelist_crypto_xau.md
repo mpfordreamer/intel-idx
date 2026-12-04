@@ -70,7 +70,7 @@ Untuk menjaga segmentasi komunitas, mencegah *cross-domain noise*, serta memungk
 | **Crypto & Whales** | `BROADCAST_CHAT_ID_CRYPTO` | *Dedicated Crypto Group* (`120363xxxxxx@g.us`) | `TELEGRAM_CHAT_ID_CRYPTO` | `DISCORD_WEBHOOK_URL_CRYPTO` |
 | **Emas Fisik (XAU)** | `BROADCAST_CHAT_ID_XAU` | *Dedicated Gold Group* (`120363xxxxxx@g.us`) | `TELEGRAM_CHAT_ID_GOLD` | `DISCORD_WEBHOOK_URL_GOLD` |
 | **Komoditas Global** | `BROADCAST_CHAT_ID_COMMODITY` | *Dedicated Commodity Group* (`120363xxxxxx@g.us`) | `TELEGRAM_CHAT_ID_MACRO` | `DISCORD_WEBHOOK_URL_MACRO` |
-| **Ternak Saham News** | `BROADCAST_CHAT_ID_TERNAK_NEWS` | `120363410893963015@g.us` | `TELEGRAM_CHAT_ID_MACRO` | `DISCORD_WEBHOOK_URL_MACRO` |
+| **Announcements** | `BROADCAST_CHAT_ID_ANNOUNCEMENTS` | `120363404584826450@g.us` | `TELEGRAM_CHAT_ID_MACRO` | `DISCORD_WEBHOOK_URL_MACRO` |
 | **IDX (Saham Indo)** | `BROADCAST_CHAT_ID` | `120363413148121187@g.us` | `TELEGRAM_CHAT_ID_IDX` | `DISCORD_WEBHOOK_URL_IDX` |
 | **US (Wall Street)** | `BROADCAST_CHAT_ID_SP500` | `120363433329604841@g.us` | `TELEGRAM_CHAT_ID_US` | `DISCORD_WEBHOOK_URL_SP500` |
 

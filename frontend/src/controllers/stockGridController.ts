@@ -13,7 +13,7 @@ import type {
   MarketType,
 } from '../models/stockGrid.types';
 
-export const currentMarket = writable<MarketType>('idx');
+export const currentMarket = writable<MarketType>('home');
 export const searchQuery = writable<string>('');
 export const currentPage = writable<number>(1);
 
@@ -122,6 +122,9 @@ export async function fetchStocks(): Promise<void> {
   }
 }
 
+const PREFETCH_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const PREFETCH_MIN_REVALIDATE_MS = 60 * 1000;
+
 /**
  * Warms dynamic endpoints for the active and adjacent markets in background
  * so switching tabs or visiting child sections renders immediately from L1 SWR cache.
@@ -129,33 +132,54 @@ export async function fetchStocks(): Promise<void> {
 export function prefetchMarketEndpoints(activeMarket: MarketType): void {
   if (typeof window === "undefined") return;
 
-  const endpoints =
-    activeMarket === "idx"
+  const homeCoreEndpoints = [
+    "/api/v1/macro/advisor",
+    "/api/v1/news/feed?market=macro&limit=25",
+    "/api/v1/news/feed?market=xau&limit=15",
+  ];
+
+  const tabEndpoints =
+    activeMarket === "home"
+      ? [
+          ...homeCoreEndpoints,
+          "/api/v1/idx/macro-subagent",
+          "/api/v1/us/macro-subagent",
+          "/api/v1/idx/news?limit=20",
+          "/api/v1/us/news",
+          "/api/v1/crypto/btc/news",
+        ]
+      : activeMarket === "idx"
       ? [
           "/api/v1/idx/macro-subagent",
           "/api/v1/idx/commodity-proxies",
           "/api/v1/idx/news?limit=20",
           "/api/v1/us/macro-subagent",
+          ...homeCoreEndpoints,
         ]
       : activeMarket === "us"
       ? [
           "/api/v1/us/macro-subagent",
           "/api/v1/us/news",
           "/api/v1/idx/macro-subagent",
+          ...homeCoreEndpoints,
         ]
       : activeMarket === "macro"
       ? [
-          "/api/v1/news/feed?market=macro&limit=25",
           "/api/v1/news/ai-decision",
           "/api/v1/macro/commodities/charts?timeframe=1D",
+          ...homeCoreEndpoints,
         ]
       : [
-          "/api/v1/news/feed?market=macro&limit=20",
           "/api/v1/idx/macro-subagent",
+          ...homeCoreEndpoints,
         ];
 
-  for (const ep of endpoints) {
-    apiFetchSWR(ep).catch(() => {});
+  const uniqueEndpoints = Array.from(new Set(tabEndpoints));
+  for (const ep of uniqueEndpoints) {
+    apiFetchSWR(ep, {
+      maxAgeMs: PREFETCH_MAX_AGE_MS,
+      minRevalidateIntervalMs: PREFETCH_MIN_REVALIDATE_MS,
+    }).catch(() => {});
   }
 }
 

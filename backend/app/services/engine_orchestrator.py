@@ -390,25 +390,29 @@ class EngineOrchestrator:
             overview = await fund_svc.get_global_macro_fundamental()
             btc_data = overview.bitcoin_btcusd
             gold_data = overview.gold_xauusd
-            spot_btc = btc_data.spot_price_usd if btc_data else 71500.0
-            tips_yield = gold_data.us_10y_tips_real_yield_pct if gold_data else 1.62
-            halving_days = btc_data.days_since_halving if btc_data else 195
-            phase_label = btc_data.halving_phase_label if btc_data else "Fase Akumulasi & Re-akselerasi Siklus ke-4"
-            etf_inflow = btc_data.etf_net_inflow_7d_usd_million if btc_data else 850.0
-            tech = btc_data.technical_pattern
-            smc_str = f"Pivot ${tech.pivot_point:,.0f} | S1 ${tech.support_levels[0]:,.0f} | R1 ${tech.resistance_levels[0]:,.0f} | SMC: {tech.smc_key_levels}" if tech else "Pivot $70,000 | S1 $68,500 | R1 $74,000"
-            rec = btc_data.recommendation if btc_data else "BUY"
-            btc_thesis_base = btc_data.thesis if btc_data else "Bitcoin didukung arus masuk ETF spot institusi dan siklus pasokan halving."
+            spot_btc = btc_data.spot_price_usd if btc_data else None
+            tips_yield = gold_data.us_10y_tips_real_yield_pct if gold_data else None
+            halving_days = btc_data.days_since_halving if btc_data else None
+            phase_label = btc_data.halving_phase_label if btc_data else "Siklus ke-4"
+            etf_inflow = btc_data.etf_net_inflow_7d_usd_million if btc_data else None
+            tech = btc_data.technical_pattern if btc_data else None
+            smc_str = (
+                f"Pivot ${tech.pivot_point:,.0f} | S1 ${tech.support_levels[0]:,.0f} | R1 ${tech.resistance_levels[0]:,.0f} | SMC: {tech.smc_key_levels}"
+                if tech and tech.support_levels and tech.resistance_levels
+                else "Menunggu struktur SMC live"
+            )
+            rec = btc_data.recommendation if btc_data else "HOLD WATCH"
+            btc_thesis_base = btc_data.thesis if btc_data else "Data fundamental Bitcoin sedang disinkronkan dari sumber live."
         except Exception as be:
-            logger.warning(f"Failed to fetch live macro data for BTC, using defaults: {be}")
-            spot_btc = 71500.0
-            tips_yield = 1.62
-            halving_days = 195
-            phase_label = "Fase Akumulasi & Re-akselerasi Siklus ke-4"
-            etf_inflow = 850.0
-            smc_str = "Pivot $70,000 | S1 $68,500 | R1 $74,000"
-            rec = "BUY"
-            btc_thesis_base = "Bitcoin didukung arus masuk ETF spot institusi dan siklus pasokan halving."
+            logger.warning(f"Failed to fetch live macro data for BTC: {be}")
+            spot_btc = None
+            tips_yield = None
+            halving_days = None
+            phase_label = "Siklus ke-4"
+            etf_inflow = None
+            smc_str = "Menunggu struktur SMC live"
+            rec = "HOLD WATCH"
+            btc_thesis_base = "Data fundamental Bitcoin belum tersedia dari sumber live."
 
         # ---------------------------------------------------------------------
         # STRATEGI 1: HERMES AGENT (:8642) — COGNITIVE MACRO DOSSIER
@@ -426,23 +430,24 @@ class EngineOrchestrator:
         # ---------------------------------------------------------------------
         # STRATEGI 2: LANGGRAPH / LLMFACTORY — FAST DETERMINISTIC (NO TABLES)
         # ---------------------------------------------------------------------
+        spot_disp = f"${spot_btc:,.2f} USD" if spot_btc is not None else "Menunggu kuotasi live"
+        tips_disp = f"{tips_yield:.2f}%" if tips_yield is not None else "-"
+        halving_disp = f"{halving_days} hari" if halving_days is not None else "-"
+        etf_disp = f"${etf_inflow:,.1f} Juta" if etf_inflow is not None else "Menunggu data aliran ETF live"
         thesis = (
             f"*RINGKASAN MAKRO BITCOIN (BTC/USD) — ENGINE LANGGRAPH*\n"
-            f"Harga Spot: ${spot_btc:,.2f} USD | US 10Y TIPS Real Yield: {tips_yield:.2f}%\n"
+            f"Harga Spot: {spot_disp} | US 10Y TIPS Real Yield: {tips_disp}\n"
             f"------------------------------------------------\n\n"
             f"1. Status Siklus Pasokan (Halving ke-4)\n"
-            f"- Hari Pasca-Halving: {halving_days} hari\n"
-            f"- Fase Siklus: {phase_label}\n"
-            f"- Emisi Harian: ~450 BTC baru/hari terserap pasar institusi\n\n"
-            f"2. Arus Masuk ETF Spot Institusional Wall Street\n"
-            f"- Arus Masuk Bersih 7-Hari: +US$ {etf_inflow:,.1f} Juta (IBIT, FBTC, dsb.)\n"
-            f"- Sentimen Institusi: Akumulasi dominan oleh kustodian teregulasi\n\n"
+            f"- Hari Pasca-Halving: {halving_disp}\n"
+            f"- Fase Siklus: {phase_label}\n\n"
+            f"2. Arus Masuk ETF Spot Institusional\n"
+            f"- Arus Masuk Bersih 7-Hari: {etf_disp}\n\n"
             f"3. Struktur Likuiditas Smart Money Concepts (SMC)\n"
             f"- Level Kunci SMC: {smc_str}\n"
             f"- Rekomendasi Konsensus: 🎯 {rec}\n\n"
             f"4. Tesis Makro Analisis\n"
-            f"{btc_thesis_base}\n\n"
-            f"> *Tips:* Gunakan parameter ?engine=hermes untuk analisis ekonometrik mendalam korelasi M2 global dan The Fed."
+            f"{btc_thesis_base}"
         )
 
         duration = round(time.perf_counter() - start_time, 2)

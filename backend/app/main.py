@@ -4,11 +4,13 @@ from pathlib import Path
 import re
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from app.config import get_settings
 from app.routers import (
     health_router,
+    api_keys_router,
     webhook_router,
     monitor_router,
     chat_router,
@@ -22,6 +24,7 @@ from app.routers import (
     broadcast_router,
     news_router,
 )
+from app.routers.api_keys import extract_api_token, render_swagger_docs_with_keygen
 from app.routers.websocket_router import router as websocket_router
 from app.utils.db_session import engine
 from app.utils.http_client import init_http_client, close_http_client
@@ -117,6 +120,25 @@ async def lifespan(app: FastAPI):
                     if not comm_proxy_file.exists():
                         tasks.append(hermes.get_commodity_equity_proxies(force_refresh=False))
 
+                    from app.services.macro_advisor_service import MacroAdvisorService
+                    from app.utils.async_file_cache import read_json_async
+
+                    advisor_file = root_cache / "macro" / "macro_advisor_latest.json"
+                    needs_advisor_warmup = True
+                    if advisor_file.exists():
+                        try:
+                            existing_adv = await read_json_async(advisor_file)
+                            needs_advisor_warmup = not MacroAdvisorService._is_valid_cached(existing_adv)
+                        except Exception:
+                            needs_advisor_warmup = True
+                    if needs_advisor_warmup:
+                        tasks.append(
+                            MacroAdvisorService().get_advisor_recommendation(
+                                force_refresh=False,
+                                wait_for_llm=False,
+                            )
+                        )
+
                     if tasks:
                         logger.info(f"Pre-warming {len(tasks)} missing macro intelligence cache files on startup...")
                         await asyncio.gather(*tasks, return_exceptions=True)
@@ -174,6 +196,7 @@ async def lifespan(app: FastAPI):
 
 
 OPENAPI_TAGS = [
+    {"name": "Developer API Keys", "description": "Self-service public API key creation, token verification, and revocation."},
     {"name": "Health", "description": "Service liveness, PostgreSQL connectivity, Redis queues, and runtime metrics."},
     {"name": "IDX Intelligence", "description": "Indonesia Stock Exchange (BEI) macro analysis, commodity proxies, conglomerates, and equity forensics."},
     {"name": "US Intelligence", "description": "Wall Street (S&P 500 & NASDAQ) macro indicators, sector rotations, congressional trades, and equity forensics."},
@@ -268,8 +291,37 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
         ),
         version="2.0.0",
         openapi_tags=OPENAPI_TAGS,
+        docs_url=None,
         lifespan=lifespan,
     )
+
+    def _custom_openapi():
+        if application.openapi_schema:
+            return application.openapi_schema
+        schema = get_openapi(
+            title=application.title,
+            version=application.version,
+            description=application.description,
+            routes=application.routes,
+            tags=OPENAPI_TAGS,
+        )
+        components = schema.setdefault("components", {})
+        security_schemes = components.setdefault("securitySchemes", {})
+        security_schemes["BearerAuth"] = {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "API Key (idx_live_...)",
+        }
+        security_schemes["ApiKeyHeaderAuth"] = {
+            "type": "apiKey",
+            "in": "header",
+            "name": "X-Api-Key",
+        }
+        schema["security"] = [{"BearerAuth": []}, {"ApiKeyHeaderAuth": []}]
+        application.openapi_schema = schema
+        return application.openapi_schema
+
+    application.openapi = _custom_openapi  # type: ignore[method-assign]
 
     # Base list of allowed local development & production origins
     allowed_origins = [
@@ -307,9 +359,36 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
 
         path = request.url.path
         method = request.method
+        api_key_headers: dict[str, str] = {}
+
+        if path.startswith("/api/v1/") and not path.startswith("/api/v1/developer/"):
+            supplied_token = extract_api_token(
+                authorization=request.headers.get("authorization"),
+                x_api_key=request.headers.get("x-api-key"),
+            )
+            if supplied_token or settings.REQUIRE_PUBLIC_API_KEY:
+                from app.services.api_key_service import ApiKeyService
+                auth_result = await ApiKeyService().verify_and_track(supplied_token or "")
+                if not auth_result.get("valid"):
+                    return JSONResponse(
+                        status_code=401,
+                        content={"status": "error", "detail": auth_result.get("detail", "Unauthorized API key")},
+                    )
+                if not auth_result.get("allowed"):
+                    return JSONResponse(
+                        status_code=429,
+                        headers={"Retry-After": "60", "X-RateLimit-Remaining": "0"},
+                        content={"status": "error", "detail": auth_result.get("detail", "Rate limit exceeded")},
+                    )
+                api_key_headers = {
+                    "X-RateLimit-Limit": str(auth_result.get("limit", 60)),
+                    "X-RateLimit-Remaining": str(auth_result.get("remaining", 0)),
+                }
 
         try:
             response = await call_next(request)
+            for hdr_k, hdr_v in api_key_headers.items():
+                response.headers[hdr_k] = hdr_v
         except Exception as exc:
             duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
             logger.error(
@@ -366,6 +445,7 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
 
     # Register Canonical Routers (Single Responsibility Principle)
     application.include_router(health_router)
+    application.include_router(api_keys_router)
     application.include_router(monitor_router)
     application.include_router(webhook_router)
     application.include_router(chat_router)
@@ -381,6 +461,10 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
     application.include_router(websocket_router)
 
     resolved_frontend_dir = _resolve_frontend_dir(frontend_dir)
+
+    @application.get("/docs", include_in_schema=False)
+    async def custom_swagger_ui():
+        return render_swagger_docs_with_keygen()
 
     @application.get("/", summary="IDX-Intel AI Home & API Root", include_in_schema=False)
     async def root_index():
