@@ -122,7 +122,7 @@
 </script>
 
 <article
-  class="bg-[#0A0E17] hover:bg-[#0E1422] rounded-2xl p-4 md:p-5 flex flex-col justify-between transition-all duration-200 group relative shadow-md {isSelected ? 'ring-1 ring-[#E1242E] bg-[#0E1422]' : ''}"
+  class="bg-[#0A0E17] hover:bg-[#0E1422] rounded p-4 md:p-5 flex flex-col justify-between transition-all duration-200 group relative shadow-md {isSelected ? 'ring-1 ring-[#E1242E] bg-[#0E1422]' : ''}"
 >
   <!-- Top Header: Ticker, Badges & 24h Change -->
   <div>
@@ -172,7 +172,7 @@
     <!-- Congress Trades Pill -->
 
     {#if stock.congress_trades_count > 0}
-      <div class="mb-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-purple-500/15 border border-purple-500/30 text-[10px] text-purple-300 font-medium">
+      <div class="mb-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-[10px] text-purple-300 font-medium">
         <Scales size={12} />
         <span>{stock.congress_trades_count} {$language === 'en' ? 'US Congress Trades' : 'Transaksi Kongres AS'}</span>
       </div>
@@ -184,7 +184,7 @@
         {#if tradingStyleConfig}
           <div
             title={tradingStyleConfig.tooltip}
-            class={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-bold tracking-wider ${tradingStyleConfig.cls}`}
+            class={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-bold tracking-wider ${tradingStyleConfig.cls}`}
           >
             <ChartLineUp size={12} class="shrink-0" />
             <span>{tradingStyleConfig.label}</span>
@@ -192,7 +192,7 @@
         {/if}
 
         {#if stock.is_jumbo_dividend}
-          <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-yellow-500/15 border border-yellow-500/30 text-[10px] text-yellow-300 font-bold">
+          <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-yellow-500/15 border border-yellow-500/30 text-[10px] text-yellow-300 font-bold">
             <Coin size={12} class="shrink-0" />
             <span>{$language === 'en' ? 'Jumbo Dividend' : 'Jumbo Dividen'}</span>
           </div>
@@ -224,7 +224,7 @@
   <div class="pt-2 border-t border-white/5 mt-auto">
     <div class="mb-2.5">
       <div
-        class={`text-xs font-bold px-2.5 py-1.5 rounded-lg border flex items-center justify-center gap-1.5 ${recBadgeClass}`}
+        class={`text-xs font-bold px-2.5 py-1.5 rounded border flex items-center justify-center gap-1.5 ${recBadgeClass}`}
       >
         <span class="truncate">🎯 {$language === 'en' ? 'Recommendation:' : 'Rekomendasi :'} {cleanRec}</span>
       </div>
@@ -233,7 +233,7 @@
     <button
       type="button"
       on:click|stopPropagation={() => onOpenDetails(stock)}
-      class="w-full py-2 px-3 rounded-xl bg-slate-800/90 hover:bg-[#E1242E] text-slate-200 hover:text-white text-xs font-semibold transition-all text-center cursor-pointer shadow-sm flex items-center justify-center gap-1.5 group"
+      class="w-full py-2 px-3 rounded bg-slate-800/90 hover:bg-[#E1242E] text-slate-200 hover:text-white text-xs font-semibold transition-all text-center cursor-pointer shadow-sm flex items-center justify-center gap-1.5 group"
     >
       <ChartLineUp size={13} class="text-[#E1242E] group-hover:text-white transition-colors" />
       <span>{$t("stocks.card.details")}</span>

@@ -17,7 +17,7 @@
   export let summaryTitle: string | null = null;
   export let maxWidthClass: string = "max-w-[440px]";
   export let metricLabels: [string, string] | null = null;
-  export let cardClass: string = "rounded-2xl bg-[#0A0E17] border border-white/5 p-5 sm:p-6 shadow-xl";
+  export let cardClass: string = "rounded bg-[#0A0E17] border border-white/5 p-5 sm:p-6 shadow-xl";
 
   $: normalizedBias = (bias || "").toUpperCase();
   $: normalizedVerdict = (verdictLabel || "").toUpperCase();
@@ -269,7 +269,7 @@
     </div>
 
     {#if gaugeMode === "fiat" || gaugeMode === "hold_invest"}
-      <div class="w-full rounded-xl bg-white/[0.04] border border-white/5 px-4 py-3 grid grid-cols-2 gap-2 text-center">
+      <div class="w-full rounded bg-white/[0.04] border border-white/5 px-4 py-3 grid grid-cols-2 gap-2 text-center">
         <div>
           <div class="text-xs text-slate-400 font-medium">
             {metricLabels ? metricLabels[0] : ($language === 'en' ? 'Invest / Deploy' : 'Alihkan ke Aset')}
@@ -284,7 +284,7 @@
         </div>
       </div>
     {:else}
-      <div class="w-full rounded-xl bg-white/[0.04] border border-white/5 px-4 py-3 grid grid-cols-3 gap-2 text-center">
+      <div class="w-full rounded bg-white/[0.04] border border-white/5 px-4 py-3 grid grid-cols-3 gap-2 text-center">
         <div>
           <div class="text-xs text-slate-400 font-medium">
             {gaugeMode === "assets"

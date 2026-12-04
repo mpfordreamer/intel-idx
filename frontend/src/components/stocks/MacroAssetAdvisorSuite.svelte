@@ -1204,7 +1204,7 @@
     role="presentation"
   >
     <div
-      class="bg-[#060911] border border-white/15 rounded-xl w-full max-w-2xl max-h-[88vh] overflow-y-auto p-4 sm:p-5 space-y-3 shadow-2xl"
+      class="bg-[#060911] border border-white/15 rounded w-full max-w-2xl max-h-[88vh] overflow-y-auto p-4 sm:p-5 space-y-3 shadow-2xl"
       role="dialog"
       aria-modal="true"
       aria-label={repName}

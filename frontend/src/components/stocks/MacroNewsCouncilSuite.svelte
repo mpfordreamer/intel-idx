@@ -170,16 +170,16 @@
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-5">
       <!-- Left Column: Hero Lead Story (lg:col-span-8) -->
       {#if hotNews}
-        <div class="lg:col-span-8 bg-[#0A0E17] rounded-2xl p-6 transition-all group shadow-xl flex flex-col justify-between">
+        <div class="lg:col-span-8 bg-[#0A0E17] rounded p-6 transition-all group shadow-xl flex flex-col justify-between">
           <div>
             <!-- Kicker & Source Metadata -->
             <div class="flex items-center justify-between gap-2 mb-3.5 flex-wrap text-[11px] font-mono">
               <div class="flex items-center gap-2">
-                <span class="px-2.5 py-0.5 rounded-md bg-[#E1242E]/15 text-[#E1242E] border border-[#E1242E]/30 font-bold uppercase tracking-wider flex items-center gap-1">
+                <span class="px-2.5 py-0.5 rounded bg-[#E1242E]/15 text-[#E1242E] border border-[#E1242E]/30 font-bold uppercase tracking-wider flex items-center gap-1">
                   <span class="w-1.5 h-1.5 rounded-full bg-[#E1242E] animate-pulse"></span>
                   TOP ASIA • MACRO WIRE
                 </span>
-                <span class="px-2.5 py-0.5 rounded-md bg-purple-500/15 text-purple-300 font-bold uppercase tracking-wider">
+                <span class="px-2.5 py-0.5 rounded bg-purple-500/15 text-purple-300 font-bold uppercase tracking-wider">
                   {hotNews.source || "Global Macro"}
                 </span>
               </div>
@@ -210,7 +210,7 @@
           {#if summaryPoints.length > 0}
             <div class="pt-4 border-t border-white/5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
               {#each summaryPoints.slice(0, 3) as point, pIdx}
-                <div class="p-3 rounded-xl bg-slate-950/70 text-slate-300 flex items-start gap-2.5">
+                <div class="p-3 rounded bg-slate-950/70 text-slate-300 flex items-start gap-2.5">
                   <span class="w-4 h-4 rounded bg-[#E1242E]/20 text-[#E1242E] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
                     {pIdx + 1}
                   </span>
@@ -223,7 +223,7 @@
       {/if}
 
       <!-- Right Column: The Latest / Market Wire Rail (lg:col-span-4) with Rich Non-Monotonous Variation -->
-      <div class="lg:col-span-4 bg-[#0A0E17] rounded-2xl p-5 shadow-xl flex flex-col justify-between">
+      <div class="lg:col-span-4 bg-[#0A0E17] rounded p-5 shadow-xl flex flex-col justify-between">
         <div>
           <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/5">
             <span class="text-xs font-mono font-bold tracking-wider text-slate-400 uppercase">
@@ -298,7 +298,7 @@
       <button
         type="button"
         on:click={() => (showAllNews = !showAllNews)}
-        class="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-slate-900/60 hover:bg-slate-800 text-xs font-semibold text-slate-300 hover:text-white transition-all cursor-pointer border border-white/5"
+        class="w-full flex items-center justify-center gap-1.5 py-2.5 rounded bg-slate-900/60 hover:bg-slate-800 text-xs font-semibold text-slate-300 hover:text-white transition-all cursor-pointer border border-white/5"
       >
         {#if showAllNews}
           <CaretUp size={14} class="text-purple-400" />
@@ -314,7 +314,7 @@
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 mt-4">
           {#each expandedNews as item}
             {@const meta = getCategoryMeta(item.category, item.source)}
-            <div class="rounded-xl p-4 transition-all group flex flex-col justify-between shadow-sm border border-white/5 bg-[#0A0E17] hover:bg-[#0E1422]">
+            <div class="rounded p-4 transition-all group flex flex-col justify-between shadow-sm border border-white/5 bg-[#0A0E17] hover:bg-[#0E1422]">
               <div>
                 <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400 font-mono mb-2 flex-wrap">
                   <span class={`font-bold px-2 py-0.5 rounded text-[9px] uppercase tracking-wider ${meta.pill}`}>

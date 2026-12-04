@@ -162,10 +162,10 @@
 </script>
 
 <div class="w-full space-y-6 mb-8 font-inter">
-  <section class="relative overflow-hidden bg-[#0A0E17] border border-white/5 rounded-2xl p-5 sm:p-6 shadow-xl">
+  <section class="relative overflow-hidden bg-[#0A0E17] border border-white/5 rounded p-5 sm:p-6 shadow-xl">
     <div class="relative z-10 flex items-center justify-between gap-3 flex-wrap border-b border-white/5 pb-4 mb-4">
       <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
+        <div class="w-9 h-9 rounded bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
           <Gauge size={18} />
         </div>
         <div>
@@ -178,7 +178,7 @@
       <div class="flex items-center gap-2">
         {#if macroData}
           <span
-            class={`px-3 py-1 rounded-md text-xs font-mono font-bold tracking-wider border flex items-center gap-1.5 ${
+            class={`px-3 py-1 rounded text-xs font-mono font-bold tracking-wider border flex items-center gap-1.5 ${
               macroData.stance_badge === "BULLISH"
                 ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
                 : macroData.stance_badge === "SIDEWAYS"
@@ -200,7 +200,7 @@
         <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
           {#each macroData.evaluated_variables as v}
             <div
-              class="bg-[#060911] border border-white/5 rounded-lg p-2.5 flex flex-col justify-between shadow-sm"
+              class="bg-[#060911] border border-white/5 rounded p-2.5 flex flex-col justify-between shadow-sm"
               title={$language === "en" ? v.assessment_en || v.assessment : v.assessment}
             >
               <div class="text-[10px] text-slate-400 line-clamp-1 font-medium">
@@ -236,12 +236,12 @@
         {$language === "en" ? "Loading live 7-variable Indonesian macro synthesis..." : "Memuat sintesis 7 variabel makroekonomi Indonesia..."}
       </div>
     {:else}
-      <div class="py-8 px-4 rounded-xl bg-[#060911] border border-rose-500/20 text-center space-y-3">
+      <div class="py-8 px-4 rounded bg-[#060911] border border-rose-500/20 text-center space-y-3">
         <p class="text-xs text-rose-300 font-medium">{errorMsg || ($language === "en" ? "No IDX macro snapshot available yet." : "Data makro IDX belum tersedia.")}</p>
         <button
           type="button"
           on:click={() => loadData(true)}
-          class="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white border border-white/10"
+          class="px-4 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white border border-white/10"
         >
           {$language === "en" ? "Retry Fetch" : "Muat Ulang Data"}
         </button>
@@ -249,7 +249,7 @@
     {/if}
   </section>
 
-  <section class="bg-[#0A0E17] border border-white/5 rounded-2xl p-5 sm:p-6 shadow-2xl backdrop-blur-md">
+  <section class="bg-[#0A0E17] border border-white/5 rounded p-5 sm:p-6 shadow-2xl backdrop-blur-md">
     <div class="flex items-start justify-between gap-4 flex-wrap border-b border-white/5 pb-4 mb-5">
       <div>
         <h3 class="section-title-dashboard flex items-center gap-2">
@@ -259,11 +259,11 @@
       </div>
 
       <!-- Classification Filter Buttons: Bullish / Bearish / All -->
-      <div class="flex items-center gap-1.5 bg-[#060911] p-1 rounded-xl border border-white/5 flex-wrap">
+      <div class="flex items-center gap-1.5 bg-[#060911] p-1 rounded border border-white/5 flex-wrap">
         <button
           type="button"
           on:click={() => (momentumFilter = "bullish")}
-          class={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer min-h-[36px] flex items-center gap-1.5 ${
+          class={`px-3 py-1.5 rounded text-xs font-mono font-bold transition-all cursor-pointer min-h-[36px] flex items-center gap-1.5 ${
             momentumFilter === "bullish"
               ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm"
               : "text-slate-400 hover:text-slate-200 border border-transparent"
@@ -277,7 +277,7 @@
         <button
           type="button"
           on:click={() => (momentumFilter = "bearish")}
-          class={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer min-h-[36px] flex items-center gap-1.5 ${
+          class={`px-3 py-1.5 rounded text-xs font-mono font-bold transition-all cursor-pointer min-h-[36px] flex items-center gap-1.5 ${
             momentumFilter === "bearish"
               ? "bg-rose-500/20 text-rose-300 border border-rose-500/40 shadow-sm"
               : "text-slate-400 hover:text-slate-200 border border-transparent"
@@ -291,7 +291,7 @@
         <button
           type="button"
           on:click={() => (momentumFilter = "all")}
-          class={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer min-h-[36px] flex items-center gap-1.5 ${
+          class={`px-3 py-1.5 rounded text-xs font-mono font-bold transition-all cursor-pointer min-h-[36px] flex items-center gap-1.5 ${
             momentumFilter === "all"
               ? "bg-slate-700/80 text-white border border-white/15 shadow-sm"
               : "text-slate-400 hover:text-slate-200 border border-transparent"
@@ -304,7 +304,7 @@
     </div>
 
     {#if filteredCommodities.length === 0}
-      <div class="p-6 text-center text-sm text-slate-400 bg-[#060911] border border-white/5 rounded-xl">
+      <div class="p-6 text-center text-sm text-slate-400 bg-[#060911] border border-white/5 rounded">
         {momentumFilter === "bullish"
           ? $t("stocks.no_bullish_commodities")
           : $t("stocks.no_bearish_commodities")}
@@ -313,7 +313,7 @@
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
         {#each filteredCommodities as comm}
           {@const isBull = comm.is_rallying || comm.change_pct >= 0}
-          <div class="bg-[#060911] border border-white/5 rounded-xl p-4 flex flex-col justify-between hover:border-white/10 transition-all shadow-sm group">
+          <div class="bg-[#060911] border border-white/5 rounded p-4 flex flex-col justify-between hover:border-white/10 transition-all shadow-sm group">
             <div>
               <div class="flex items-center justify-between gap-2 mb-2">
                 <span
@@ -382,7 +382,7 @@
                   <button
                     type="button"
                     on:click={() => handleStockClick(stock.ticker, stock.company_name)}
-                    class="px-2.5 py-1 rounded-md text-xs font-mono font-bold bg-slate-800/90 hover:bg-[#E1242E] text-slate-200 hover:text-white border border-white/10 hover:border-[#E1242E] transition-all cursor-pointer shadow-sm active:scale-95 min-h-[38px] sm:min-h-[32px] flex items-center gap-1"
+                    class="px-2.5 py-1 rounded text-xs font-mono font-bold bg-slate-800/90 hover:bg-[#E1242E] text-slate-200 hover:text-white border border-white/10 hover:border-[#E1242E] transition-all cursor-pointer shadow-sm active:scale-95 min-h-[38px] sm:min-h-[32px] flex items-center gap-1"
                     title={`${stock.ticker} - ${stock.company_name}: ${
                       $language === "en" ? stock.relevance_reason_en || stock.relevance_reason : stock.relevance_reason
                     }`}

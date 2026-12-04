@@ -34,14 +34,14 @@
     </div>
 
     <!-- Community Invitation Card -->
-    <div class="glass-card w-full p-6 sm:p-10 md:p-12 border-[#22c55e]/30 text-center shadow-2xl relative overflow-hidden">
+    <div class="glass-card !rounded w-full p-6 sm:p-10 md:p-12 border-[#22c55e]/30 text-center shadow-2xl relative overflow-hidden">
       <!-- Icon Header -->
-      <div class="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto mb-4">
+      <div class="w-16 h-16 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto mb-4">
         <WhatsappLogo size={36} weight="fill" />
       </div>
 
       <!-- Badge -->
-      <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-xs font-semibold text-emerald-400 mb-3">
+      <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-emerald-500/10 border border-emerald-500/30 text-xs font-semibold text-emerald-400 mb-3">
         <Users size={13} />
         <span>WhatsApp Community</span>
       </div>
@@ -52,13 +52,13 @@
       </h1>
 
       <!-- Official WhatsApp Community QR Container -->
-      <div class="w-60 h-60 sm:w-64 sm:h-64 bg-white rounded-2xl mx-auto p-3.5 flex flex-col items-center justify-center shadow-xl relative border border-emerald-500/40">
+      <div class="w-60 h-60 sm:w-64 sm:h-64 bg-white rounded mx-auto p-3.5 flex flex-col items-center justify-center shadow-xl relative border border-emerald-500/40">
         <img
           src={COMMUNITY_QR_IMAGE}
           alt="WhatsApp Community QR Code"
           width="256"
           height="256"
-          class="w-full h-full object-contain rounded-xl"
+          class="w-full h-full object-contain rounded"
           loading="eager"
         />
       </div>
@@ -74,7 +74,7 @@
           href={COMMUNITY_INVITE_URL}
           target="_blank"
           rel="noopener noreferrer"
-          class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3 rounded-xl font-outfit font-bold text-sm text-white bg-emerald-600 hover:bg-emerald-500 transition-colors cursor-pointer"
+          class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3 rounded font-outfit font-bold text-sm text-white bg-emerald-600 hover:bg-emerald-500 transition-colors cursor-pointer"
         >
           <WhatsappLogo size={20} weight="fill" />
           <span>{$language === 'en' ? 'Join Community' : 'Gabung Community'}</span>

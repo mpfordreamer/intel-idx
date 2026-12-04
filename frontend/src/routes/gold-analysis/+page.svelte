@@ -19,7 +19,7 @@
     <div class="mb-6 flex items-center justify-between gap-3">
       <a
         href="/market-system?market=all"
-        class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-300 hover:text-white transition-all no-underline shadow-sm"
+        class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-300 hover:text-white transition-all no-underline shadow-sm"
       >
         <CaretLeft size={14} class="text-amber-400" />
         <span>{$language === 'en' ? 'Back to Market Intelligence Grid' : 'Kembali ke Grid Analisis Pasar'}</span>

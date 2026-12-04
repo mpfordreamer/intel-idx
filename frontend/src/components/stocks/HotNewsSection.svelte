@@ -414,7 +414,7 @@
     <!-- Top Section: Ringkasan Eksekutif AI Card (Omitted on idx & us to avoid redundancy with IHSGMacroSuite / USMacroSuite) -->
     {#if currentMarket !== 'idx' && currentMarket !== 'us' && currentMarket !== 'btc'}
     <div
-      class="w-full bg-[#0A0E17] rounded-2xl p-5 md:p-6 shadow-xl"
+      class="w-full bg-[#0A0E17] rounded p-5 md:p-6 shadow-xl"
     >
       <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div class="flex items-center gap-2">
@@ -440,10 +440,10 @@
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
         {#each activeBriefingPoints as point, idx}
           <div
-            class="flex items-start gap-2.5 bg-[#060911] border border-white/5 hover:border-white/10 p-3 rounded-xl transition-colors"
+            class="flex items-start gap-2.5 bg-[#060911] border border-white/5 hover:border-white/10 p-3 rounded transition-colors"
           >
             <span
-              class="flex items-center justify-center w-5 h-5 rounded-md bg-blue-500/15 text-blue-400 border border-blue-500/30 font-bold text-[10px] shrink-0 mt-0.5"
+              class="flex items-center justify-center w-5 h-5 rounded bg-blue-500/15 text-blue-400 border border-blue-500/30 font-bold text-[10px] shrink-0 mt-0.5"
             >
               {idx + 1}
             </span>
@@ -454,7 +454,7 @@
 
       <!-- Tactical Market Recommendation Bar -->
       <div
-        class="mt-3 p-3 rounded-xl bg-[#060911] border border-white/5 flex items-start sm:items-center gap-2.5 text-xs text-slate-200"
+        class="mt-3 p-3 rounded bg-[#060911] border border-white/5 flex items-start sm:items-center gap-2.5 text-xs text-slate-200"
       >
         <span class="text-base shrink-0 leading-none">🎯</span>
         <div class="leading-relaxed font-sans">
@@ -492,7 +492,7 @@
           </span>
           <a
             href="/news"
-            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-500/15 hover:bg-purple-500/30 text-purple-300 hover:text-white border border-purple-500/30 text-[11px] font-semibold transition-all"
+            class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-purple-500/15 hover:bg-purple-500/30 text-purple-300 hover:text-white border border-purple-500/30 text-[11px] font-semibold transition-all"
           >
             <span>{$t("news.news_center")}</span>
             <ArrowUpRight size={12} />
@@ -504,19 +504,19 @@
         <div class="grid grid-cols-1 gap-3">
           {#each Array(3) as _}
             <div
-              class="bg-[#0A0E17] rounded-xl p-3.5 animate-pulse h-20"
+              class="bg-[#0A0E17] rounded p-3.5 animate-pulse h-20"
             ></div>
           {/each}
         </div>
       {:else if displayedNews.length === 0}
-        <div class="p-6 text-center bg-[#0A0E17] rounded-xl border border-white/5 text-xs text-slate-400 font-mono">
+        <div class="p-6 text-center bg-[#0A0E17] rounded border border-white/5 text-xs text-slate-400 font-mono">
           {$language === 'en' ? 'No market news yet.' : 'Belum ada berita pasar.'}
         </div>
       {:else}
         <div class="grid grid-cols-1 gap-2.5">
           {#each displayedNews as item}
             <div
-              class="bg-[#0A0E17] hover:bg-[#0E1422] rounded-xl p-3.5 transition-all duration-200 group flex items-start justify-between gap-3 shadow-sm border-b border-white/5 last:border-b-0"
+              class="bg-[#0A0E17] hover:bg-[#0E1422] rounded p-3.5 transition-all duration-200 group flex items-start justify-between gap-3 shadow-sm border-b border-white/5 last:border-b-0"
             >
               <div class="flex-1 min-w-0">
                 <div
@@ -592,7 +592,7 @@
                 <!-- Efek ke Saham Langsung (Stock Effect Quote) -->
                 {#if item.stock_effect}
                   <div
-                    class="mt-2 text-xs text-slate-300 leading-relaxed bg-slate-950/50 p-2.5 rounded-lg border border-slate-800/80"
+                    class="mt-2 text-xs text-slate-300 leading-relaxed bg-slate-950/50 p-2.5 rounded border border-slate-800/80"
                   >
                     <span class="text-emerald-400 font-medium">{$t("news.stock_effect")}</span
                     >
@@ -605,7 +605,7 @@
                   <div class="mt-2 flex items-center gap-2 flex-wrap">
                     {#if item.beneficiary_tickers && item.beneficiary_tickers.length > 0}
                       <span
-                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300"
+                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300"
                       >
                         <span>{$t("news.beneficiary")}</span>
                         <span class="font-mono"
@@ -618,7 +618,7 @@
                     {/if}
                     {#if item.affected_sectors && item.affected_sectors.length > 0}
                       <span
-                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-800/60 border border-slate-700/60 text-[10px] text-slate-400"
+                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800/60 border border-slate-700/60 text-[10px] text-slate-400"
                       >
                         <span>{$t("news.sector")} {item.affected_sectors.join(", ")}</span>
                       </span>
@@ -644,7 +644,7 @@
           <button
             type="button"
             on:click={() => (showAllNews = !showAllNews)}
-            class="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 hover:border-purple-500/40 text-xs font-medium text-slate-300 hover:text-white transition-all cursor-pointer shadow-sm"
+            class="flex items-center gap-2 px-4 py-2 rounded bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 hover:border-purple-500/40 text-xs font-medium text-slate-300 hover:text-white transition-all cursor-pointer shadow-sm"
           >
             {#if showAllNews}
               <CaretUp size={14} class="text-purple-400" />

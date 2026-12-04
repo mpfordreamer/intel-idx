@@ -31,11 +31,11 @@
   {#if bullishList.length > 0 || bearishList.length > 0}
   <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
     <!-- Column 1: Bullish Instruments (Diproyeksikan Naik) -->
-    <div class="rounded-2xl bg-[#070B12]/90 border border-emerald-500/20 p-4 sm:p-5 shadow-xl shadow-emerald-950/20 flex flex-col justify-between">
+    <div class="rounded bg-[#070B12]/90 border border-emerald-500/20 p-4 sm:p-5 shadow-xl shadow-emerald-950/20 flex flex-col justify-between">
       <div>
         <div class="flex items-center justify-between pb-3 mb-3 border-b border-emerald-500/20">
           <div class="flex items-center gap-2">
-            <div class="w-7 h-7 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+            <div class="w-7 h-7 rounded bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
               <TrendUp size={16} />
             </div>
             <div>
@@ -47,7 +47,7 @@
               </span>
             </div>
           </div>
-          <span class="px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-bold font-mono">
+          <span class="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-bold font-mono">
             {bullishList.length} {$language === 'en' ? 'Assets' : 'Aset'}
           </span>
         </div>
@@ -55,7 +55,7 @@
         {#if bullishList.length > 0}
           <div class="space-y-3">
             {#each bullishList as item}
-              <div class="rounded-xl bg-slate-900/70 border border-white/5 hover:border-emerald-500/40 p-3 transition-all">
+              <div class="rounded bg-slate-900/70 border border-white/5 hover:border-emerald-500/40 p-3 transition-all">
                 <div class="flex items-center justify-between gap-2 mb-1.5">
                   <div class="flex items-center gap-2">
                     <span class="font-outfit font-extrabold text-sm text-white">{item.ticker}</span>
@@ -91,11 +91,11 @@
     </div>
 
     <!-- Column 2: Bearish Instruments (Diproyeksikan Turun) -->
-    <div class="rounded-2xl bg-[#070B12]/90 border border-rose-500/20 p-4 sm:p-5 shadow-xl shadow-rose-950/20 flex flex-col justify-between">
+    <div class="rounded bg-[#070B12]/90 border border-rose-500/20 p-4 sm:p-5 shadow-xl shadow-rose-950/20 flex flex-col justify-between">
       <div>
         <div class="flex items-center justify-between pb-3 mb-3 border-b border-rose-500/20">
           <div class="flex items-center gap-2">
-            <div class="w-7 h-7 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
+            <div class="w-7 h-7 rounded bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
               <TrendDown size={16} />
             </div>
             <div>
@@ -107,7 +107,7 @@
               </span>
             </div>
           </div>
-          <span class="px-2 py-0.5 rounded-md bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-bold font-mono">
+          <span class="px-2 py-0.5 rounded bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-bold font-mono">
             {bearishList.length} {$language === 'en' ? 'Assets' : 'Aset'}
           </span>
         </div>
@@ -115,7 +115,7 @@
         {#if bearishList.length > 0}
           <div class="space-y-3">
             {#each bearishList as item}
-              <div class="rounded-xl bg-slate-900/70 border border-white/5 hover:border-rose-500/40 p-3 transition-all">
+              <div class="rounded bg-slate-900/70 border border-white/5 hover:border-rose-500/40 p-3 transition-all">
                 <div class="flex items-center justify-between gap-2 mb-1.5">
                   <div class="flex items-center gap-2">
                     <span class="font-outfit font-extrabold text-sm text-white">{item.ticker}</span>
@@ -154,7 +154,7 @@
 
   <!-- Neutral / Sideways Range (if present) -->
   {#if neutralList.length > 0}
-    <div class="mt-4 rounded-xl bg-slate-900/50 border border-white/5 p-3.5">
+    <div class="mt-4 rounded bg-slate-900/50 border border-white/5 p-3.5">
       <div class="flex items-center gap-2 mb-2">
         <Minus size={14} class="text-slate-400" />
         <span class="text-xs font-bold text-slate-300 uppercase tracking-wide">
@@ -163,7 +163,7 @@
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {#each neutralList as item}
-          <div class="p-2.5 rounded-lg bg-slate-950/60 border border-white/5 flex items-center justify-between text-xs">
+          <div class="p-2.5 rounded bg-slate-950/60 border border-white/5 flex items-center justify-between text-xs">
             <span class="font-bold text-white">{item.ticker} ({item.name})</span>
             <span class="text-slate-400 font-mono text-[11px]">{item.expected_move}</span>
           </div>

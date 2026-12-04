@@ -218,7 +218,7 @@
             }
           }}
           type="button"
-          class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-semibold text-slate-200 hover:text-white transition-all cursor-pointer min-h-[40px] sm:min-h-0"
+          class="inline-flex items-center gap-2 px-3 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs font-semibold text-slate-200 hover:text-white transition-all cursor-pointer min-h-[40px] sm:min-h-0"
           aria-label={$language === 'en' ? 'Back to previous page' : 'Kembali ke halaman sebelumnya'}
         >
           <CaretLeft size={16} class="text-[#E1242E]" />
@@ -242,7 +242,7 @@
           href="https://wa.me/6285128071646"
           target="_blank"
           rel="noopener noreferrer"
-          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all no-underline"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all no-underline"
           title={$language === 'en' ? 'Contact us via WhatsApp' : 'Hubungi kami melalui WhatsApp'}
         >
           <WhatsappLogo size={15} weight="fill" aria-hidden="true" />
@@ -252,7 +252,7 @@
         <button
           on:click={toggleLanguage}
           type="button"
-          class="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white transition-all cursor-pointer border border-white/10"
+          class="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded bg-slate-900 hover:bg-slate-800 text-white transition-all cursor-pointer border border-white/10"
           title={$language === 'en' ? 'Switch language' : 'Ganti bahasa'}
         >
           <span>{$language === 'id' ? 'ID' : 'EN'}</span>
@@ -272,7 +272,7 @@
             <button
               type="button"
               on:click={() => scrollTo('overview')}
-              class={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg font-medium transition-all text-left cursor-pointer ${
+              class={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded font-medium transition-all text-left cursor-pointer ${
                 activeSection === 'overview' ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
@@ -282,7 +282,7 @@
             <button
               type="button"
               on:click={() => scrollTo('authentication')}
-              class={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg font-medium transition-all text-left cursor-pointer ${
+              class={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded font-medium transition-all text-left cursor-pointer ${
                 activeSection === 'authentication' ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
@@ -292,7 +292,7 @@
             <button
               type="button"
               on:click={() => scrollTo('base-url')}
-              class={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg font-medium transition-all text-left cursor-pointer ${
+              class={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded font-medium transition-all text-left cursor-pointer ${
                 activeSection === 'base-url' ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
@@ -310,7 +310,7 @@
             <button
               type="button"
               on:click={() => scrollTo('endpoint-advisor')}
-              class={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg transition-all text-left cursor-pointer ${
+              class={`w-full flex items-center justify-between px-3 py-1.5 rounded transition-all text-left cursor-pointer ${
                 activeSection === 'endpoint-advisor' ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
@@ -320,7 +320,7 @@
             <button
               type="button"
               on:click={() => scrollTo('endpoint-charts')}
-              class={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg transition-all text-left cursor-pointer ${
+              class={`w-full flex items-center justify-between px-3 py-1.5 rounded transition-all text-left cursor-pointer ${
                 activeSection === 'endpoint-charts' ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
@@ -330,7 +330,7 @@
             <button
               type="button"
               on:click={() => scrollTo('endpoint-macro')}
-              class={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg transition-all text-left cursor-pointer ${
+              class={`w-full flex items-center justify-between px-3 py-1.5 rounded transition-all text-left cursor-pointer ${
                 activeSection === 'endpoint-macro' ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
@@ -340,7 +340,7 @@
             <button
               type="button"
               on:click={() => scrollTo('endpoint-assets')}
-              class={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg transition-all text-left cursor-pointer ${
+              class={`w-full flex items-center justify-between px-3 py-1.5 rounded transition-all text-left cursor-pointer ${
                 activeSection === 'endpoint-assets' ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
@@ -350,7 +350,7 @@
             <button
               type="button"
               on:click={() => scrollTo('endpoint-news')}
-              class={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg transition-all text-left cursor-pointer ${
+              class={`w-full flex items-center justify-between px-3 py-1.5 rounded transition-all text-left cursor-pointer ${
                 activeSection === 'endpoint-news' ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
@@ -368,7 +368,7 @@
             <button
               type="button"
               on:click={() => scrollTo('endpoint-chat')}
-              class={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg transition-all text-left cursor-pointer ${
+              class={`w-full flex items-center justify-between px-3 py-1.5 rounded transition-all text-left cursor-pointer ${
                 activeSection === 'endpoint-chat' ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
@@ -378,7 +378,7 @@
             <button
               type="button"
               on:click={() => scrollTo('websocket-stream')}
-              class={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg transition-all text-left cursor-pointer ${
+              class={`w-full flex items-center justify-between px-3 py-1.5 rounded transition-all text-left cursor-pointer ${
                 activeSection === 'websocket-stream' ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
@@ -396,7 +396,7 @@
             <button
               type="button"
               on:click={() => scrollTo('endpoint-catalog')}
-              class={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg font-medium transition-all text-left cursor-pointer ${
+              class={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded font-medium transition-all text-left cursor-pointer ${
                 activeSection === 'endpoint-catalog' ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
@@ -406,7 +406,7 @@
             <button
               type="button"
               on:click={() => scrollTo('status-codes')}
-              class={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg font-medium transition-all text-left cursor-pointer ${
+              class={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded font-medium transition-all text-left cursor-pointer ${
                 activeSection === 'status-codes' ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
@@ -436,15 +436,15 @@
         </p>
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-          <div class="p-4 rounded-xl bg-[#0A0E17] border border-white/5">
+          <div class="p-4 rounded bg-[#0A0E17] border border-white/5">
             <span class="text-[11px] font-mono text-slate-400">ACTIVE SERVER</span>
             <p class="text-xs sm:text-sm font-bold text-white font-mono mt-1 truncate">{activeOrigin}</p>
           </div>
-          <div class="p-4 rounded-xl bg-[#0A0E17] border border-white/5">
+          <div class="p-4 rounded bg-[#0A0E17] border border-white/5">
             <span class="text-[11px] font-mono text-slate-400">FREE QUOTA</span>
             <p class="text-sm font-bold text-emerald-400 font-mono mt-1">60 req / min per key</p>
           </div>
-          <div class="p-4 rounded-xl bg-[#0A0E17] border border-white/5">
+          <div class="p-4 rounded bg-[#0A0E17] border border-white/5">
             <span class="text-[11px] font-mono text-slate-400">AUTH HEADER</span>
             <p class="text-xs sm:text-sm font-bold text-white font-mono mt-1 truncate">Bearer / X-Api-Key</p>
           </div>
@@ -465,20 +465,20 @@
             : 'Buat token idx_live_... di bawah ini. Kirim via header Authorization: Bearer <KEY> atau X-Api-Key.'}
         </p>
 
-        <div class="p-4 sm:p-5 rounded-2xl bg-[#0A0E17] border border-white/10 space-y-4">
+        <div class="p-4 sm:p-5 rounded bg-[#0A0E17] border border-white/10 space-y-4">
           <div class="flex flex-col sm:flex-row gap-3">
             <input
               type="text"
               bind:value={keyNameInput}
               maxlength="80"
               placeholder={$language === 'en' ? 'Key label (e.g. Research Notebook)' : 'Nama integrasi (misal: Bot Analisis)'}
-              class="flex-1 bg-[#060911] border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500/60"
+              class="flex-1 bg-[#060911] border border-white/15 rounded px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500/60"
             />
             <button
               type="button"
               on:click={handleCreateApiKey}
               disabled={isCreatingKey}
-              class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#E1242E] hover:bg-[#c81f28] disabled:opacity-60 text-white text-xs font-bold transition-all cursor-pointer shrink-0"
+              class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-[#E1242E] hover:bg-[#c81f28] disabled:opacity-60 text-white text-xs font-bold transition-all cursor-pointer shrink-0"
             >
               <Key size={15} weight="bold" />
               <span>
@@ -490,13 +490,13 @@
           </div>
 
           {#if keyErrorMsg}
-            <div class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+            <div class="p-3 rounded bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
               {keyErrorMsg}
             </div>
           {/if}
 
           {#if newlyCreatedKey?.api_key}
-            <div class="p-4 rounded-xl bg-[#060911] border border-emerald-500/35 space-y-2.5">
+            <div class="p-4 rounded bg-[#060911] border border-emerald-500/35 space-y-2.5">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="text-xs font-semibold text-emerald-400">
                   {$language === 'en'
@@ -507,7 +507,7 @@
                   <button
                     type="button"
                     on:click={() => copyText(newlyCreatedKey?.api_key || '', 'new-key')}
-                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono text-white cursor-pointer"
+                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs font-mono text-white cursor-pointer"
                   >
                     {#if copiedSnippet === 'new-key'}
                       <Check size={12} class="text-emerald-400" />
@@ -521,7 +521,7 @@
                     type="button"
                     on:click={handleVerifyCurrentKey}
                     disabled={isVerifyingKey}
-                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white cursor-pointer"
+                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white cursor-pointer"
                   >
                     <CheckCircle size={12} weight="bold" />
                     <span>{isVerifyingKey ? 'Testing...' : 'Test Key'}</span>
@@ -554,7 +554,7 @@
               </div>
             {:else}
               <div class="overflow-x-auto">
-                <table class="w-full text-left text-[11px] border border-white/5 rounded-xl overflow-hidden bg-[#060911]">
+                <table class="w-full text-left text-[11px] border border-white/5 rounded overflow-hidden bg-[#060911]">
                   <thead class="bg-white/5 text-slate-400 font-mono">
                     <tr>
                       <th class="py-2 px-3">Label</th>
@@ -606,11 +606,11 @@
             <Globe size={20} class="text-sky-400" />
             <span>{$language === 'en' ? 'Server Base URLs' : 'Base URL Server'}</span>
           </h2>
-          <div class="inline-flex items-center gap-1 rounded-xl bg-[#0A0E17] border border-white/10 p-1 text-[11px] font-mono">
+          <div class="inline-flex items-center gap-1 rounded bg-[#0A0E17] border border-white/10 p-1 text-[11px] font-mono">
             <button
               type="button"
               on:click={() => (selectedEnv = 'public')}
-              class={`px-2.5 py-1 rounded-lg cursor-pointer ${
+              class={`px-2.5 py-1 rounded cursor-pointer ${
                 selectedEnv === 'public' ? 'bg-white/15 text-white font-bold' : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -619,7 +619,7 @@
             <button
               type="button"
               on:click={() => (selectedEnv = 'local')}
-              class={`px-2.5 py-1 rounded-lg cursor-pointer ${
+              class={`px-2.5 py-1 rounded cursor-pointer ${
                 selectedEnv === 'local' ? 'bg-white/15 text-white font-bold' : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -628,7 +628,7 @@
           </div>
         </div>
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs border border-white/5 rounded-xl overflow-hidden bg-[#0A0E17]">
+          <table class="w-full text-left text-xs border border-white/5 rounded overflow-hidden bg-[#0A0E17]">
             <thead class="bg-white/5 text-slate-400 font-mono text-[11px]">
               <tr>
                 <th class="py-2.5 px-4 font-semibold">Environment</th>
@@ -661,14 +661,14 @@
             ? 'Multi-asset AI recommendation engine comparing Equities (IDX & US), Gold/Silver, Bonds, and Cash (USD/IDR) across Short-Term & Long-Term horizons with current-vs-forecast macro metrics.'
             : 'Mesin rekomendasi multi-aset berbasis AI yang membandingkan Saham (IDX & AS), Emas/Perak, Obligasi, dan Kas (USD/IDR) lengkap dengan horizon Short/Long-Term dan berita 6 kategori.'}
         </p>
-        <div class="rounded-2xl bg-[#0A0E17] border border-white/10 overflow-hidden shadow-xl">
+        <div class="rounded bg-[#0A0E17] border border-white/10 overflow-hidden shadow-xl">
           <div class="flex items-center justify-between px-3 py-2 bg-slate-900/90 border-b border-white/5">
             <div class="flex items-center gap-1 font-mono text-[11px]">
               {#each (['curl', 'python', 'node', 'json'] as const) as tabKey}
                 <button
                   type="button"
                   on:click={() => (advisorTab = tabKey)}
-                  class={`px-2.5 py-1 rounded-md cursor-pointer ${
+                  class={`px-2.5 py-1 rounded cursor-pointer ${
                     advisorTab === tabKey ? 'bg-white/15 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -701,14 +701,14 @@
             ? 'Live PostgreSQL barometer quotes (IHSG, SPX, BTC, XAU), 12 commodities series (/api/v1/macro/commodities/charts), and multi-timeframe OHLCV candles (1D-5Y, 1m-1M intervals) for IHSG, SPX, XAU, BTC, US10Y, and USD/IDR.'
             : 'Kuotasi barometer live (IHSG, SPX, BTC, XAU), 12 komoditas global, serta candle OHLCV multi-timeframe (1D-5Y) untuk IHSG, SPX, XAU, BTC, US10Y, dan USD/IDR.'}
         </p>
-        <div class="rounded-2xl bg-[#0A0E17] border border-white/10 overflow-hidden shadow-xl">
+        <div class="rounded bg-[#0A0E17] border border-white/10 overflow-hidden shadow-xl">
           <div class="flex items-center justify-between px-3 py-2 bg-slate-900/90 border-b border-white/5">
             <div class="flex items-center gap-1 font-mono text-[11px]">
               {#each (['curl', 'python', 'node', 'json'] as const) as tabKey}
                 <button
                   type="button"
                   on:click={() => (chartsTab = tabKey)}
-                  class={`px-2.5 py-1 rounded-md cursor-pointer ${
+                  class={`px-2.5 py-1 rounded cursor-pointer ${
                     chartsTab === tabKey ? 'bg-white/15 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -741,14 +741,14 @@
             ? 'Country-level Top-Down Macro dossiers: 7 Indonesian macroeconomic variables, 3-tier IHSG analysis (/api/v1/idx/top-down-analysis), commodity proxy stocks (/api/v1/idx/commodity-proxies), and US S&P 500 macro posture.'
             : 'Analisis Top-Down Indonesia (7 variabel makro RI, kredit OJK, saham pilihan di /api/v1/idx/top-down-analysis), proksi komoditas BEI, dan postur makro Wall Street.'}
         </p>
-        <div class="rounded-2xl bg-[#0A0E17] border border-white/10 overflow-hidden shadow-xl">
+        <div class="rounded bg-[#0A0E17] border border-white/10 overflow-hidden shadow-xl">
           <div class="flex items-center justify-between px-3 py-2 bg-slate-900/90 border-b border-white/5">
             <div class="flex items-center gap-1 font-mono text-[11px]">
               {#each (['curl', 'python', 'node', 'json'] as const) as tabKey}
                 <button
                   type="button"
                   on:click={() => (macroTab = tabKey)}
-                  class={`px-2.5 py-1 rounded-md cursor-pointer ${
+                  class={`px-2.5 py-1 rounded cursor-pointer ${
                     macroTab === tabKey ? 'bg-white/15 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -781,14 +781,14 @@
             ? 'All-in-one Spot Gold intelligence (/api/v1/xau), Bitcoin halving and spot ETF cycle analytics (/api/v1/btc), and multi-asset equity screener (/api/v1/macro/stocks/browse?market=idx|us|btc|xau|congress).'
             : 'Intelijen Emas Spot dunia (/api/v1/xau), siklus halving & aliran ETF Bitcoin (/api/v1/btc), serta penyaringan saham multi-aset IDX, US S&P 500, dan US Congress Trades.'}
         </p>
-        <div class="rounded-2xl bg-[#0A0E17] border border-white/10 overflow-hidden shadow-xl">
+        <div class="rounded bg-[#0A0E17] border border-white/10 overflow-hidden shadow-xl">
           <div class="flex items-center justify-between px-3 py-2 bg-slate-900/90 border-b border-white/5">
             <div class="flex items-center gap-1 font-mono text-[11px]">
               {#each (['curl', 'python', 'node', 'json'] as const) as tabKey}
                 <button
                   type="button"
                   on:click={() => (assetsTab = tabKey)}
-                  class={`px-2.5 py-1 rounded-md cursor-pointer ${
+                  class={`px-2.5 py-1 rounded cursor-pointer ${
                     assetsTab === tabKey ? 'bg-white/15 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -821,14 +821,14 @@
             ? 'Real-time market news feeds by asset class, multi-year TradingView economic calendar events (/api/v1/news/calendar), and IDX corporate action classifications (BACKDOOR_LISTING, KONGLO_MOVE) from /api/v1/events.'
             : 'Feed berita real-time multi-pasar, kalender ekonomi TradingView (/api/v1/news/calendar), serta hasil deteksi aksi korporasi BEI (Backdoor Listing & Konglo Move) di /api/v1/events.'}
         </p>
-        <div class="rounded-2xl bg-[#0A0E17] border border-white/10 overflow-hidden shadow-xl">
+        <div class="rounded bg-[#0A0E17] border border-white/10 overflow-hidden shadow-xl">
           <div class="flex items-center justify-between px-3 py-2 bg-slate-900/90 border-b border-white/5">
             <div class="flex items-center gap-1 font-mono text-[11px]">
               {#each (['curl', 'python', 'node', 'json'] as const) as tabKey}
                 <button
                   type="button"
                   on:click={() => (newsTab = tabKey)}
-                  class={`px-2.5 py-1 rounded-md cursor-pointer ${
+                  class={`px-2.5 py-1 rounded cursor-pointer ${
                     newsTab === tabKey ? 'bg-white/15 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -861,14 +861,14 @@
             ? 'Interactive multi-persona AI financial advisor grounded in live market telemetry and RAG documents. Also discover available personas at GET /api/v1/ai/personas.'
             : 'Asisten AI mentor investasi dengan konteks data pasar live dan RAG. Daftar persona tersedia di GET /api/v1/ai/personas.'}
         </p>
-        <div class="rounded-2xl bg-[#0A0E17] border border-white/10 overflow-hidden shadow-xl">
+        <div class="rounded bg-[#0A0E17] border border-white/10 overflow-hidden shadow-xl">
           <div class="flex items-center justify-between px-3 py-2 bg-slate-900/90 border-b border-white/5">
             <div class="flex items-center gap-1 font-mono text-[11px]">
               {#each (['curl', 'python', 'node', 'json'] as const) as tabKey}
                 <button
                   type="button"
                   on:click={() => (chatTab = tabKey)}
-                  class={`px-2.5 py-1 rounded-md cursor-pointer ${
+                  class={`px-2.5 py-1 rounded cursor-pointer ${
                     chatTab === tabKey ? 'bg-white/15 text-white font-bold' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -909,7 +909,7 @@
           <span>{$language === 'en' ? 'Complete Backend Endpoint Reference' : 'Referensi Lengkap Endpoint Backend'}</span>
         </h2>
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs border border-white/5 rounded-xl overflow-hidden bg-[#0A0E17]">
+          <table class="w-full text-left text-xs border border-white/5 rounded overflow-hidden bg-[#0A0E17]">
             <thead class="bg-white/5 text-slate-400 font-mono text-[11px]">
               <tr>
                 <th class="py-2.5 px-3 font-semibold">Domain</th>
@@ -942,7 +942,7 @@
           <span>{$language === 'en' ? 'HTTP Status Codes & Rate Limits' : 'Kode Status HTTP & Batas Kuota'}</span>
         </h2>
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs border border-white/5 rounded-xl overflow-hidden bg-[#0A0E17]">
+          <table class="w-full text-left text-xs border border-white/5 rounded overflow-hidden bg-[#0A0E17]">
             <thead class="bg-white/5 text-slate-400 font-mono text-[11px]">
               <tr>
                 <th class="py-2.5 px-4 font-semibold">Code</th>
