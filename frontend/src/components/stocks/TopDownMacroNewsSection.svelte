@@ -4,7 +4,6 @@
   import { formatCleanLabel } from '../../lib/utils/format';
   import {
     GlobeHemisphereWest,
-    ArrowsClockwise,
     ArrowUpRight,
     CaretDown,
     CaretUp,
@@ -15,6 +14,7 @@
     ChartLine,
     Scales
   } from 'phosphor-svelte';
+  import { advisorRefreshTick } from '../../lib/stores/layoutPreferences';
   import { resolveApiUrl } from '../../services/apiClient';
 
   let isRefreshing = false;
@@ -34,20 +34,47 @@
     summary?: string;
   }
 
+  interface AnchorMetric {
+    value: string;
+    status: string;
+    delta: string;
+  }
+
   let allMacroNews: MacroNewsItem[] = [];
   let isNewsLoading = false;
-  let anchorMetrics = {
-    fedRate: 'Live Sync',
-    dxy: 'Live Sync',
-    us10y: 'Live Sync',
-    cpi: 'Live Sync',
+  let anchorMetrics: Record<'fedRate' | 'dxy' | 'us10y' | 'cpi', AnchorMetric> = {
+    fedRate: { value: 'Live Sync', status: '', delta: '' },
+    dxy: { value: 'Live Sync', status: '', delta: '' },
+    us10y: { value: 'Live Sync', status: '', delta: '' },
+    cpi: { value: 'Live Sync', status: '', delta: '' },
   };
 
-  function findUsAnchor(vars: any[], kw: string, fallback: string): string {
+  function mapAnchorStatus(health: string | undefined, isEn: boolean): string {
+    const h = String(health || '').toUpperCase();
+    if (h === 'SEHAT') return isEn ? 'Constructive' : 'Konstruktif';
+    if (h === 'WASPADA') return isEn ? 'Elevated' : 'Waspada';
+    if (h === 'MODERAT') return isEn ? 'Range-Bound' : 'Stabil';
+    return isEn ? 'Syncing' : 'Sinkron';
+  }
+
+  function findUsAnchor(vars: any[], kw: string, prev: AnchorMetric): AnchorMetric {
     const found = (vars || []).find((v: any) =>
-      String(v?.variable_name || v?.variable_name_en || '').toLowerCase().includes(kw)
+      String(
+        v?.indicator_name ||
+        v?.indicator_name_en ||
+        v?.variable_name ||
+        v?.variable_name_en ||
+        ''
+      )
+        .toLowerCase()
+        .includes(kw)
     );
-    return found?.raw_display || fallback;
+    if (!found?.raw_display) return prev;
+    return {
+      value: String(found.raw_display),
+      status: String(found.health_status || ''),
+      delta: String(found.delta_display || ''),
+    };
   }
 
   let dynamicSummaryPoints: { id: string[]; en: string[] } | null = null;
@@ -82,9 +109,9 @@
   $: gridNews = filteredNews.length > 0 ? filteredNews.slice(1) : activeNewsList.slice(1);
   $: visibleGridNews = showAllNews ? gridNews : gridNews.slice(0, 6);
 
-  async function loadData() {
+  async function loadData(forceRefresh: boolean = false) {
     isRefreshing = true;
-    if (typeof window !== 'undefined') {
+    if (!forceRefresh && typeof window !== 'undefined') {
       try {
         const cachedRaw = sessionStorage.getItem('macro_news_top_down');
         if (cachedRaw) {
@@ -100,13 +127,14 @@
 
     try {
       isNewsLoading = true;
+      const usUrl = forceRefresh ? '/api/v1/us/macro-subagent?force_refresh=true' : '/api/v1/us/macro-subagent';
       const [res, usRes] = await Promise.all([
         fetch(resolveApiUrl('/api/v1/news/feed?market=macro&limit=25')),
-        fetch(resolveApiUrl('/api/v1/us/macro-subagent')),
+        fetch(resolveApiUrl(usUrl)),
       ]);
       if (usRes.ok) {
         const usData = await usRes.json();
-        const vars = usData?.evaluated_variables || [];
+        const vars = usData?.evaluated_indicators || usData?.evaluated_variables || [];
         anchorMetrics = {
           fedRate: findUsAnchor(vars, 'fed', anchorMetrics.fedRate),
           dxy: findUsAnchor(vars, 'dxy', anchorMetrics.dxy),
@@ -151,9 +179,17 @@
     isRefreshing = false;
   }
 
+  let lastRefreshTick = 0;
+
   onMount(() => {
+    lastRefreshTick = $advisorRefreshTick;
     loadData();
   });
+
+  $: if (typeof window !== 'undefined' && $advisorRefreshTick > lastRefreshTick) {
+    lastRefreshTick = $advisorRefreshTick;
+    loadData(true);
+  }
 </script>
 
 <div class="space-y-8 mb-12">
@@ -176,16 +212,6 @@
         <div>{$language === 'en' ? 'LAST SYNC' : 'SINKRONISASI'}</div>
         <div class="text-slate-200 font-bold">{lastSyncTime}</div>
       </div>
-      <button
-        type="button"
-        on:click={loadData}
-        disabled={isRefreshing}
-        aria-label={$language === 'en' ? 'Refresh Wire' : 'Perbarui'}
-        title={$language === 'en' ? 'Refresh Wire' : 'Perbarui'}
-        class="w-8 h-8 rounded flex items-center justify-center bg-slate-900/90 hover:bg-slate-800 text-slate-200 hover:text-white border border-white/10 transition-all cursor-pointer disabled:opacity-50"
-      >
-        <ArrowsClockwise size={15} class={isRefreshing ? 'animate-spin text-cyan-400' : 'text-slate-300'} />
-      </button>
     </div>
   </div>
 
@@ -203,9 +229,9 @@
             <Bank size={14} class="text-purple-400" />
             <span>THE FED POLICY</span>
           </span>
-          <span class="text-cyan-400 font-semibold">{$language === 'en' ? 'Neutral' : 'Netral'}</span>
+          <span class="text-cyan-400 font-semibold">{anchorMetrics.fedRate.delta || mapAnchorStatus(anchorMetrics.fedRate.status, $language === 'en')}</span>
         </div>
-        <div class="text-lg font-bold text-white font-mono tabular-nums">{anchorMetrics.fedRate}</div>
+        <div class="text-lg font-bold text-white font-mono tabular-nums">{anchorMetrics.fedRate.value}</div>
       </div>
 
       <div class="bg-[#0A0E17] rounded p-4 border border-white/5 flex flex-col justify-between gap-2.5">
@@ -214,9 +240,9 @@
             <CurrencyDollar size={14} class="text-emerald-400" />
             <span>DXY INDEX</span>
           </span>
-          <span class="text-emerald-400 font-semibold">{$language === 'en' ? 'Range-Bound' : 'Stabil'}</span>
+          <span class="text-emerald-400 font-semibold">{anchorMetrics.dxy.delta || mapAnchorStatus(anchorMetrics.dxy.status, $language === 'en')}</span>
         </div>
-        <div class="text-lg font-bold text-white font-mono tabular-nums">{anchorMetrics.dxy}</div>
+        <div class="text-lg font-bold text-white font-mono tabular-nums">{anchorMetrics.dxy.value}</div>
       </div>
 
       <div class="bg-[#0A0E17] rounded p-4 border border-white/5 flex flex-col justify-between gap-2.5">
@@ -225,9 +251,9 @@
             <ChartLine size={14} class="text-blue-400" />
             <span>US 10Y YIELD</span>
           </span>
-          <span class="text-blue-400 font-semibold">{$language === 'en' ? 'Constructive' : 'Konstruktif'}</span>
+          <span class="text-blue-400 font-semibold">{anchorMetrics.us10y.delta || mapAnchorStatus(anchorMetrics.us10y.status, $language === 'en')}</span>
         </div>
-        <div class="text-lg font-bold text-white font-mono tabular-nums">{anchorMetrics.us10y}</div>
+        <div class="text-lg font-bold text-white font-mono tabular-nums">{anchorMetrics.us10y.value}</div>
       </div>
 
       <div class="bg-[#0A0E17] rounded p-4 border border-white/5 flex flex-col justify-between gap-2.5">
@@ -236,9 +262,9 @@
             <Scales size={14} class="text-amber-400" />
             <span>CPI INFLATION</span>
           </span>
-          <span class="text-amber-400 font-semibold">{$language === 'en' ? 'Softening' : 'Melandai'}</span>
+          <span class="text-amber-400 font-semibold">{anchorMetrics.cpi.delta || mapAnchorStatus(anchorMetrics.cpi.status, $language === 'en')}</span>
         </div>
-        <div class="text-lg font-bold text-white font-mono tabular-nums">{anchorMetrics.cpi}</div>
+        <div class="text-lg font-bold text-white font-mono tabular-nums">{anchorMetrics.cpi.value}</div>
       </div>
     </div>
   </div>

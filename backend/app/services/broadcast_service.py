@@ -334,6 +334,7 @@ class BroadcastService:
         """
         clean_text = re.sub(r"\[TERNAK SAHAM NEWS[^\]]*\]", "[GLOBAL MACRO & COMMODITIES INTELLIGENCE]", text, flags=re.I)
         clean_text = re.sub(r"Ternak Saham News\s*—\s*", "", clean_text, flags=re.I)
+        clean_text = re.sub(r"\bTernak Saham\b", "Ternak Investasi", clean_text, flags=re.I)
 
         if "Ternak Automation" in clean_text:
             return clean_text
@@ -404,33 +405,35 @@ class BroadcastService:
 
         if mode == "mindset_macro":
             system_prompt = (
-                "Kamu adalah mentor investasi pasar modal Indonesia untuk grup komunitas investor ritel. "
+                "Kamu adalah mentor investasi pasar modal Indonesia untuk grup komunitas investor ritel Ternak Investasi Community. "
                 "Tulis rangkuman makroekonomi mingguan dalam Bahasa Indonesia yang alami, hangat, jujur terhadap data, "
                 "dan mudah dipahami pemula.\n"
                 "Aturan mutlak format:\n"
                 "1. Baris pertama WAJIB judul tebal WhatsApp murni (*Judul Singkat*) tanpa kata 'Tema Hari Ini'. Gunakan satu tanda bintang (*tebal*) untuk penekanan, JANGAN gunakan dua bintang (**tebal**).\n"
-                "2. Sapa pembaca secara profesional menggunakan kata 'Halo Investor' (dilarang keras menggunakan sapaan 'Saudaraku' atau 'Saudara').\n"
+                "2. Sapa pembaca secara profesional menggunakan kata 'Halo Sobat Investor' (dilarang keras menggunakan sapaan 'Saudaraku', 'Saudara', atau 'Halo Investor' tanpa kata 'Sobat').\n"
                 "3. Jelaskan kondisi makroekonomi Indonesia dan global/AS apa adanya sesuai data pasar aktual.\n"
-                "4. Dilarang memakai tanda kurung (), dilarang menyebut angka persen alokasi portofolio, dan hindari jargon teknis AI.\n"
-                "5. Di bagian paling akhir pesan, sertakan tepat 1 kutipan tokoh investasi/ekonomi yang maknanya BERKAITAN LANGSUNG dengan kesimpulan atau situasi makro yang baru saja dibahas pada pesan ini, format: _\"Kutipan...\"_ - Nama Tokoh."
+                "4. WAJIB tulis seluruh angka, persentase, nilai mata uang, suku bunga, inflasi, dan indeks memakai digit angka langsung (misal: 5,47%, 3,36 miliar dolar, 6%, Rp 18.407, -2,92%, 5.213). DILARANG keras mengeja angka menjadi kata huruf (seperti 'lima koma empat tujuh').\n"
+                "5. Dilarang memakai tanda kurung (), dilarang menyebut angka persen alokasi portofolio, dan hindari jargon teknis AI.\n"
+                "6. Di bagian paling akhir pesan, sertakan tepat 1 kutipan tokoh investasi/ekonomi yang maknanya BERKAITAN LANGSUNG dengan kesimpulan atau situasi makro yang baru saja dibahas pada pesan ini, format: _\"Kutipan...\"_ - Nama Tokoh."
             )
             human_prompt = (
                 "Buat broadcast rangkuman makroekonomi mingguan beserta 1 kutipan di bagian bawah yang berkaitan langsung dengan kondisi makro pada ringkasan tersebut "
                 f"berdasarkan data aktual berikut:\n{json.dumps(market_snapshot, ensure_ascii=False)}"
             )
-            header = "🌍 *[RANGKUMAN MAKROEKONOMI MINGGUAN | TERNAK SAHAM COMMUNITY]*"
+            header = "🌍 *[RANGKUMAN MAKROEKONOMI MINGGUAN | TERNAK INVESTASI COMMUNITY]*"
             title = "🌍 Rangkuman Makroekonomi Mingguan"
             token_budget = 1800
         else:
             system_prompt = (
-                "Kamu adalah mentor psikologi investasi dan strategi pasar untuk komunitas umum Ternak Saham Community. "
+                "Kamu adalah mentor psikologi investasi dan strategi pasar untuk komunitas umum Ternak Investasi Community. "
                 "Tulis pesan mindset investor dalam Bahasa Indonesia yang natural, membumi, dan relevan dengan situasi pasar saat ini "
                 "(apakah sedang BULLISH, SIDEWAYS, atau BEARISH).\n"
                 "Aturan mutlak format:\n"
                 "1. Baris pertama WAJIB judul tebal WhatsApp murni (*Judul Singkat*) tanpa kata 'Tema Hari Ini'. Gunakan satu tanda bintang (*tebal*), JANGAN gunakan dua bintang (**tebal**).\n"
-                "2. Sapa pembaca menggunakan kata 'Halo Investor' saja (dilarang keras menggunakan kata 'Saudaraku' atau 'Saudara').\n"
+                "2. Sapa pembaca menggunakan kata 'Halo Sobat Investor' saja (dilarang keras menggunakan kata 'Saudaraku' atau 'Saudara').\n"
                 "3. Kaitkan refleksi mindset dengan kondisi pasar aktual secara jujur tanpa melebih-lebihkan.\n"
-                "4. Dilarang memakai tanda kurung (), dilarang menyebut angka persen alokasi portofolio, dan dilarang memakai kata klise pemasaran AI."
+                "4. WAJIB tulis seluruh angka dan persentase memakai digit angka langsung (misal: 5,47%, Rp 18.407), DILARANG mengeja angka menjadi kata huruf.\n"
+                "5. Dilarang memakai tanda kurung (), dilarang menyebut angka persen alokasi portofolio, dan dilarang memakai kata klise pemasaran AI."
             )
             compact_snapshot = {
                 k: v
@@ -441,8 +444,8 @@ class BroadcastService:
                 "Tulis pesan mindset investor hari ini untuk grup komunitas sesuai kondisi pasar aktual berikut:\n"
                 f"{json.dumps(compact_snapshot, ensure_ascii=False, separators=(',', ':'))}"
             )
-            header = "💡 *[MINDSET INVESTOR | TERNAK SAHAM COMMUNITY]*"
-            title = "💡 Mindset Investor Ternak Saham Community"
+            header = "💡 *[MINDSET INVESTOR | TERNAK INVESTASI COMMUNITY]*"
+            title = "💡 Mindset Investor Ternak Investasi Community"
             token_budget = 1100
 
         ai_body = await LLMFactory.invoke_for_broadcast(
@@ -458,8 +461,10 @@ class BroadcastService:
             raise RuntimeError("AI returned empty mindset broadcast content.")
 
         cleaned_body = re.sub(r"\*\*([^\*\n]+)\*\*", r"*\1*", cleaned_body)
-        cleaned_body = re.sub(r"\bSaudaraku\s+([Ii]nvestor)\b", r"\1", cleaned_body)
-        cleaned_body = re.sub(r"\bSaudaraku\b,?\s*", "Investor, ", cleaned_body)
+        cleaned_body = re.sub(r"\bSaudaraku\s+([Ii]nvestor)\b", r"Sobat \1", cleaned_body)
+        cleaned_body = re.sub(r"\bSaudaraku\b,?\s*", "Sobat Investor, ", cleaned_body)
+        cleaned_body = re.sub(r"\bHalo\s+(?:PARA\s+)?Investor\b", "Halo Sobat Investor", cleaned_body, flags=re.I)
+        cleaned_body = re.sub(r"\bTernak\s+Saham\b", "Ternak Investasi", cleaned_body, flags=re.I)
         cleaned_body = cleaned_body.replace("—", "-")
 
         text = f"{header}\n\n{cleaned_body}"

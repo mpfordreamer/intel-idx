@@ -198,6 +198,12 @@ class Settings(BaseSettings):
     # Finnhub Financial API Configuration
     FINNHUB_API_KEY: str | None = Field(default=None, description="Finnhub Financial API Key for US market data")
 
+    # Optional Broker Summary Providers & RL Calibration Control (Never commit real tokens)
+    STOCKBIT_BEARER_TOKEN: str | None = Field(default=None, description="Optional user-supplied Stockbit Terminal Bearer JWT")
+    GOAPI_KEY: str | None = Field(default=None, description="Optional GoAPI IDX broker summary API key")
+    PTB_API_KEY: str | None = Field(default=None, description="Optional PTB SDK IDX broker summary API key")
+    RL_CALIBRATION_ENABLED: bool = Field(default=True, description="Enable Bounded Discounted Hedge RL calibration")
+
     # [CONFIG] DEFAULT AI ANALYSIS ENGINE SELECTION
     # Options:
     #   - "hermes"    : Active AI router (Bifrost) for deep cognitive forensics & dossiers

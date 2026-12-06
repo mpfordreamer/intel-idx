@@ -6,9 +6,10 @@ Provides high-fidelity OHLCV and close points for interactive charts using:
 3. PostgreSQL SSOT baseline for calibrated resilience.
 """
 
+import math
 import time
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 import httpx
 
 from app.utils.db_session import async_session_factory
@@ -146,6 +147,46 @@ BROWSER_HEADERS = {
 }
 
 
+_FIAT_TICKERS = {
+    "USDIDR", "USD/IDR", "IDR=X", "USDIDR=X", "DXY", "DX-Y.NYB",
+    "CASH_USD", "CASH_IDR", "USD", "IDR", "EURUSD", "EUR/USD",
+    "GBPUSD", "USDJPY", "USD/JPY", "AUDUSD", "SGDIDR",
+}
+
+_FRANKFURTER_PAIR_MAP: Dict[str, Tuple[str, str]] = {
+    "USDIDR": ("USD", "IDR"),
+    "USD/IDR": ("USD", "IDR"),
+    "IDR=X": ("USD", "IDR"),
+    "USDIDR=X": ("USD", "IDR"),
+    "EURUSD": ("EUR", "USD"),
+    "EUR/USD": ("EUR", "USD"),
+    "EURUSD=X": ("EUR", "USD"),
+    "GBPUSD": ("GBP", "USD"),
+    "GBP/USD": ("GBP", "USD"),
+    "GBPUSD=X": ("GBP", "USD"),
+    "USDJPY": ("USD", "JPY"),
+    "USD/JPY": ("USD", "JPY"),
+    "JPY=X": ("USD", "JPY"),
+    "AUDUSD": ("AUD", "USD"),
+    "AUD/USD": ("AUD", "USD"),
+    "AUDUSD=X": ("AUD", "USD"),
+    "USDCNY": ("USD", "CNY"),
+    "USD/CNY": ("USD", "CNY"),
+    "CNY=X": ("USD", "CNY"),
+    "USDSGD": ("USD", "SGD"),
+    "USD/SGD": ("USD", "SGD"),
+    "SGD=X": ("USD", "SGD"),
+    "USDCHF": ("USD", "CHF"),
+    "USD/CHF": ("USD", "CHF"),
+    "CHF=X": ("USD", "CHF"),
+}
+
+
+def _is_fiat_ticker(ticker: str) -> bool:
+    sym = (ticker or "").upper().strip()
+    return sym in _FIAT_TICKERS or sym.endswith("=X") or sym.startswith("CASH_")
+
+
 class MarketDataService:
     """
     Service Layer delivering multi-timeframe candle series for interactive charting.
@@ -166,8 +207,171 @@ class MarketDataService:
             return raw
         return None
 
+    _CRYPTO_FNG_CACHE: Optional[Dict[str, Any]] = None
+    _CRYPTO_FNG_CACHE_TS: float = 0.0
+    _VIX_CACHE: Optional[float] = None
+    _VIX_CACHE_TS: float = 0.0
+
+    @classmethod
+    async def _fetch_cached_crypto_fng(cls) -> Optional[Dict[str, Any]]:
+        """Fetches live Alternative.me Crypto Fear & Greed Index with 15-minute cache."""
+        now = time.time()
+        if cls._CRYPTO_FNG_CACHE and (now - cls._CRYPTO_FNG_CACHE_TS) < 900:
+            return cls._CRYPTO_FNG_CACHE
+        try:
+            client = get_http_client()
+            resp = await client.get(
+                "https://api.alternative.me/fng/?limit=1",
+                headers={"Accept": "application/json"},
+                timeout=3.5,
+            )
+            if resp.status_code == 200:
+                rows = resp.json().get("data", [])
+                if rows:
+                    score = max(0, min(100, int(float(rows[0]["value"]))))
+                    cls._CRYPTO_FNG_CACHE = cls._score_to_fear_greed(score, source="alternative.me")
+                    cls._CRYPTO_FNG_CACHE_TS = now
+                    return cls._CRYPTO_FNG_CACHE
+        except Exception as e:
+            logger.debug(f"Alternative.me Fear & Greed fetch skipped: {e}")
+        return cls._CRYPTO_FNG_CACHE if (cls._CRYPTO_FNG_CACHE and (now - cls._CRYPTO_FNG_CACHE_TS) < 3600) else None
+
+    @classmethod
+    async def _fetch_cached_vix(cls) -> Optional[float]:
+        """Fetches live ^VIX volatility level once every 15 minutes for cross-asset sentiment anchoring."""
+        now = time.time()
+        if cls._VIX_CACHE is not None and (now - cls._VIX_CACHE_TS) < 900:
+            return cls._VIX_CACHE
+        try:
+            from app.services.realtime_stream_service import fetch_live_yahoo_macro_quote
+            q = await fetch_live_yahoo_macro_quote("^VIX", bypass_quote_cache=False)
+            if isinstance(q, dict) and q.get("price") is not None:
+                px = float(q["price"])
+                if 5.0 <= px <= 120.0:
+                    cls._VIX_CACHE = px
+                    cls._VIX_CACHE_TS = now
+                    return px
+        except Exception as e:
+            logger.debug(f"VIX fetch skipped: {e}")
+        return cls._VIX_CACHE if (cls._VIX_CACHE is not None and (now - cls._VIX_CACHE_TS) < 3600) else None
+
+    @staticmethod
+    def _score_to_fear_greed(score: int, source: str) -> Dict[str, Any]:
+        """Maps 0-100 score using institutional Fear & Greed noun terminology."""
+        clamped = max(0, min(100, int(round(score))))
+        if clamped <= 24:
+            zone, en, id_lbl = "extreme_fear", "Extreme Fear", "Sangat Takut"
+        elif clamped <= 44:
+            zone, en, id_lbl = "fear", "Fear", "Takut"
+        elif clamped <= 55:
+            zone, en, id_lbl = "neutral", "Neutral", "Netral"
+        elif clamped <= 74:
+            zone, en, id_lbl = "greed", "Greed", "Serakah"
+        else:
+            zone, en, id_lbl = "extreme_greed", "Extreme Greed", "Sangat Serakah"
+        return {
+            "score": clamped,
+            "zone": zone,
+            "label_en": en,
+            "label_id": id_lbl,
+            "source": source,
+        }
+
+    @classmethod
+    def compute_fear_greed_sync(
+        cls,
+        ticker: str,
+        closes: Sequence[float],
+        pct_change: Optional[float] = None,
+        vix_price: Optional[float] = None,
+        crypto_fng: Optional[Dict[str, Any]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Computes a real-data 0-100 Fear & Greed badge for investable assets only (never fiat/FX)."""
+        sym = (ticker or "").upper().strip()
+        if _is_fiat_ticker(sym):
+            return None
+        if sym in ("BTC", "BTC-USD", "BTCUSDT") and crypto_fng:
+            return crypto_fng
+
+        clean = [float(x) for x in (closes or []) if x is not None and math.isfinite(float(x)) and float(x) > 0]
+        if len(clean) < 5 or len(set(clean)) < 2:
+            return None
+
+        last_px = clean[-1]
+        # 1. Momentum vs EMA-20 (40%)
+        ema_len = min(20, len(clean))
+        alpha = 2.0 / (ema_len + 1.0)
+        ema = sum(clean[:ema_len]) / float(ema_len)
+        for px in clean[ema_len:]:
+            ema = (px * alpha) + (ema * (1.0 - alpha))
+        pct_vs_ema = ((last_px - ema) / ema) * 100.0 if ema > 0 else 0.0
+        ema_score = max(5.0, min(95.0, 50.0 + (pct_vs_ema * 4.5)))
+
+        # 2. Wilder RSI-14 (35%) or period win-ratio when fewer than 15 bars
+        if len(clean) >= 15:
+            deltas = [clean[i] - clean[i - 1] for i in range(1, len(clean))]
+            gains = [max(d, 0.0) for d in deltas]
+            losses = [max(-d, 0.0) for d in deltas]
+            avg_g = sum(gains[:14]) / 14.0
+            avg_l = sum(losses[:14]) / 14.0
+            for g, l in zip(gains[14:], losses[14:]):
+                avg_g = (avg_g * 13.0 + g) / 14.0
+                avg_l = (avg_l * 13.0 + l) / 14.0
+            rsi = 100.0 if avg_l == 0 and avg_g > 0 else (50.0 if avg_l == 0 else 100.0 - (100.0 / (1.0 + avg_g / avg_l)))
+            rsi_score = max(5.0, min(95.0, 50.0 + (rsi - 50.0) * 1.4))
+        else:
+            ups = sum(1 for i in range(1, len(clean)) if clean[i] > clean[i - 1])
+            rsi_score = max(10.0, min(90.0, (ups / max(1, len(clean) - 1)) * 100.0))
+
+        # 3. Position in Visible Price Range (15%)
+        lo, hi = min(clean), max(clean)
+        pos_score = ((last_px - lo) / (hi - lo)) * 100.0 if hi > lo else 50.0
+
+        # 4. Volatility / VIX Anchor (10%)
+        if vix_price is not None and sym not in ("US10Y", "^TNX", "USD/IDR", "USDIDR", "IDR=X"):
+            vol_score = max(10.0, min(90.0, 50.0 + (20.0 - vix_price) * 3.0))
+        elif pct_change is not None and math.isfinite(float(pct_change)):
+            vol_score = max(10.0, min(90.0, 50.0 + float(pct_change) * 12.0))
+        else:
+            vol_score = 50.0
+
+        composite = (0.40 * ema_score) + (0.35 * rsi_score) + (0.15 * pos_score) + (0.10 * vol_score)
+        src = "composite_vix_tech" if (vix_price is not None and sym not in ("US10Y", "^TNX", "USD/IDR", "USDIDR", "IDR=X")) else "composite_tech"
+        return cls._score_to_fear_greed(int(round(composite)), source=src)
+
+    @classmethod
+    async def compute_fear_greed_badge(
+        cls,
+        ticker: str,
+        closes: Sequence[float],
+        pct_change: Optional[float] = None,
+    ) -> Optional[Dict[str, Any]]:
+        sym = (ticker or "").upper().strip()
+        crypto_fng = await cls._fetch_cached_crypto_fng() if sym in ("BTC", "BTC-USD", "BTCUSDT") else None
+        vix_val = await cls._fetch_cached_vix() if sym not in ("BTC", "BTC-USD", "BTCUSDT", "US10Y", "^TNX", "USD/IDR", "USDIDR", "IDR=X") else None
+        return cls.compute_fear_greed_sync(sym, closes, pct_change=pct_change, vix_price=vix_val, crypto_fng=crypto_fng)
+
     @classmethod
     async def get_chart_data(
+        cls,
+        ticker: str,
+        timeframe: str = "1D",
+        interval: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        payload = await cls._get_raw_chart_data(ticker=ticker, timeframe=timeframe, interval=interval)
+        if isinstance(payload, dict):
+            if _is_fiat_ticker(ticker):
+                payload.pop("fear_greed", None)
+            elif not payload.get("fear_greed"):
+                pts = payload.get("points") or []
+                pct = ((float(pts[-1]) - float(pts[-2])) / float(pts[-2]) * 100.0) if len(pts) >= 2 and float(pts[-2]) > 0 else None
+                fg = await cls.compute_fear_greed_badge(ticker, pts, pct_change=pct)
+                if fg:
+                    payload["fear_greed"] = fg
+        return payload
+
+    @classmethod
+    async def _get_raw_chart_data(
         cls,
         ticker: str,
         timeframe: str = "1D",
@@ -354,6 +558,14 @@ class MarketDataService:
                 await YahooRateLimiterAndCache.set_cached(cache_key, stooq_res, ttl_seconds=ttl)
             return stooq_res
 
+        # 4.5 ECB Frankfurter Historical FX Failover (USD/IDR, EUR/USD, etc. across true timeframes)
+        frankfurter_res = await cls._fetch_frankfurter_fx_chart(sym, tf)
+        if frankfurter_res:
+            ttl = 60 if tf == "1D" else TTL_HISTORICAL_CHART
+            if len(set(frankfurter_res["points"])) > 1:
+                await YahooRateLimiterAndCache.set_cached(cache_key, frankfurter_res, ttl_seconds=ttl)
+            return frankfurter_res
+
         # 5. Final Fallback: PostgreSQL SSOT Sparkline History -> Flat Baseline
         db_price, db_sparkline = await cls._fetch_ssot_state_from_db(sym)
         if db_sparkline and len(db_sparkline) >= 5 and len(set(db_sparkline)) > 1:
@@ -468,14 +680,14 @@ class MarketDataService:
                 record_intraday_tick(sym, live_px)
 
             intraday_bars = get_intraday_series(sym)
-            # Use intraday tick series if we have meaningful intra-session movement; else pair Stooq daily bars + live bar
+            # Use intraday tick series if we have meaningful intra-session movement; else pair Stooq previous close + live bar
             if len(intraday_bars) >= 5 and len({b["close"] for b in intraday_bars}) > 1:
                 candles = intraday_bars
             elif candles and live_px and live_px > 0:
                 last_close = candles[-1]["close"]
                 if 0.4 <= (live_px / last_close) <= 2.5:
                     now_ts = int(time.time())
-                    candles = [*candles[-24:], {
+                    candles = [*candles[-2:], {
                         "time": now_ts,
                         "open": last_close,
                         "high": max(last_close, live_px),
@@ -484,7 +696,8 @@ class MarketDataService:
                         "volume": 0.0,
                     }]
 
-        if not candles or len(candles) < 3:
+        min_required = 2 if tf == "1D" else 3
+        if not candles or len(candles) < min_required:
             return None
 
         clean_points = [float(c["close"]) for c in candles]
@@ -506,6 +719,131 @@ class MarketDataService:
             "currency": "IDR" if sym in ("IHSG", "USDIDR", "USD/IDR") else "USD",
             "source": "stooq_tradingview_live",
         }
+
+    @classmethod
+    async def _fetch_frankfurter_fx_chart(cls, sym: str, tf: str) -> Optional[Dict[str, Any]]:
+        """
+        Fetches historical FX close series from ECB Frankfurter API so Fiat pairs
+        (e.g. USD/IDR) reflect real period-specific changes across 1D/1W/1M/YTD/1Y/3Y/5Y
+        whenever Yahoo Finance and Stooq are rate-limited.
+        """
+        pair = _FRANKFURTER_PAIR_MAP.get(sym.upper().strip())
+        if not pair:
+            return None
+        base_ccy, quote_ccy = pair
+        tf_norm = (tf or "1D").strip().upper()
+        today = datetime.now(timezone.utc).date()
+
+        if tf_norm == "1D":
+            start_dt = today - timedelta(days=7)
+            bucket_sec, max_bars = 0, 10
+        elif tf_norm == "1W":
+            start_dt = today - timedelta(days=10)
+            bucket_sec, max_bars = 0, 14
+        elif tf_norm == "1M":
+            start_dt = today - timedelta(days=32)
+            bucket_sec, max_bars = 0, 40
+        elif tf_norm == "YTD":
+            start_dt = today.replace(month=1, day=1)
+            bucket_sec, max_bars = 0, 120
+        elif tf_norm == "1Y":
+            start_dt = today - timedelta(days=366)
+            bucket_sec, max_bars = 604800, 100
+        elif tf_norm == "3Y":
+            start_dt = today - timedelta(days=1096)
+            bucket_sec, max_bars = 604800, 120
+        else:  # 5Y
+            start_dt = today - timedelta(days=1827)
+            bucket_sec, max_bars = 2592000, 100
+
+        url = f"https://api.frankfurter.app/{start_dt.isoformat()}..{today.isoformat()}"
+        try:
+            client = get_http_client()
+            resp = await client.get(
+                url,
+                params={"from": base_ccy, "to": quote_ccy},
+                headers={"User-Agent": BROWSER_HEADERS["User-Agent"], "Accept": "application/json"},
+                timeout=7.0,
+            )
+            if resp.status_code != 200:
+                return None
+            rates = (resp.json() or {}).get("rates") or {}
+            if not isinstance(rates, dict) or not rates:
+                return None
+
+            parsed: List[Dict[str, Any]] = []
+            prev_val: Optional[float] = None
+            for date_str in sorted(rates.keys()):
+                day_map = rates.get(date_str) or {}
+                raw_val = day_map.get(quote_ccy)
+                if raw_val is None:
+                    continue
+                val = round(float(raw_val), 2 if quote_ccy == "IDR" else 4)
+                if val <= 0:
+                    continue
+                ts = int(datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
+                open_v = prev_val if prev_val is not None else val
+                parsed.append({
+                    "time": ts,
+                    "open": open_v,
+                    "high": max(open_v, val),
+                    "low": min(open_v, val),
+                    "close": val,
+                    "volume": 0.0,
+                })
+                prev_val = val
+
+            if not parsed:
+                return None
+
+            if tf_norm == "1D":
+                parsed = parsed[-2:]
+                live_px, _ = await cls._fetch_ssot_state_from_db(sym)
+                if not live_px:
+                    try:
+                        from app.services.realtime_stream_service import fetch_live_yahoo_macro_quote
+                        live_q = await fetch_live_yahoo_macro_quote(SYMBOL_MAP.get(sym, sym), bypass_quote_cache=False)
+                        live_px = float(live_q["price"]) if live_q and live_q.get("price") else None
+                    except Exception:
+                        live_px = None
+                if live_px and live_px > 0 and 0.6 <= (live_px / parsed[-1]["close"]) <= 1.6:
+                    prev_close = parsed[-1]["close"]
+                    parsed.append({
+                        "time": int(time.time()),
+                        "open": prev_close,
+                        "high": max(prev_close, round(live_px, 2)),
+                        "low": min(prev_close, round(live_px, 2)),
+                        "close": round(live_px, 2 if quote_ccy == "IDR" else 4),
+                        "volume": 0.0,
+                    })
+                candles = parsed[-2:]
+            elif tf_norm == "1W":
+                cutoff_ts = int((datetime.now(timezone.utc) - timedelta(days=7)).timestamp())
+                weekly = [c for c in parsed if c["time"] >= cutoff_ts]
+                candles = weekly if len(weekly) >= 2 else parsed[-5:]
+            else:
+                candles = cls._bucket_and_cap_candles(parsed, bucket_seconds=bucket_sec, max_bars=max_bars)
+
+            if len(candles) < 2:
+                return None
+
+            clean_points = [float(c["close"]) for c in candles]
+            return {
+                "status": "success",
+                "ticker": sym,
+                "timeframe": tf_norm,
+                "points": clean_points,
+                "timestamps": [int(c["time"]) for c in candles],
+                "candles": candles,
+                "current_price": clean_points[-1],
+                "min_val": min(c["low"] for c in candles),
+                "max_val": max(c["high"] for c in candles),
+                "currency": "IDR" if sym in ("IHSG", "USDIDR", "USD/IDR") else "USD",
+                "source": "ecb_frankfurter_fx",
+            }
+        except Exception as e:
+            logger.debug(f"Frankfurter FX fetch failed for {sym} ({tf}): {e}")
+            return None
 
     @classmethod
     async def _fetch_binance_klines(
@@ -781,10 +1119,17 @@ class MarketDataService:
     @classmethod
     async def _fetch_ssot_state_from_db(cls, ticker: str) -> Tuple[Optional[float], List[float]]:
         """Read latest price and any valid recorded sparkline_points from PostgreSQL."""
+        candidates = [ticker]
+        if ticker.upper().strip() in ("USDIDR", "USD/IDR", "IDR=X"):
+            candidates = ["USD/IDR", "USDIDR", ticker]
         try:
             async with async_session_factory() as session:
                 repo = RealtimeQuoteRepository(session)
-                quote_obj = await repo.get_by_ticker(ticker)
+                quote_obj = None
+                for cand in candidates:
+                    quote_obj = await repo.get_by_ticker(cand)
+                    if quote_obj and quote_obj.price and quote_obj.price > 0:
+                        break
                 if quote_obj and quote_obj.price and quote_obj.price > 0:
                     px = float(quote_obj.price)
                     if not cls._is_within_price_bounds(ticker, px):
@@ -815,12 +1160,18 @@ class MarketDataService:
         cls, ticker: str, timeframe: str, sparkline: List[float], base_price: Optional[float] = None
     ) -> Dict[str, Any]:
         """Construct an OHLCV payload from previously scraped PostgreSQL sparkline points."""
-        step_seconds = 300 if timeframe == "1D" else 3600
+        tf_norm = (timeframe or "1D").strip().upper()
+        pts = list(sparkline)
+        cur_px = round(float(base_price), 2) if base_price else pts[-1]
+        if tf_norm == "1D" and len(pts) >= 2:
+            # Avoid misreporting multi-day/week sparkline return as a 1D percentage change
+            pts = [pts[-2], cur_px]
+        step_seconds = 300 if tf_norm == "1D" else 3600
         now_ts = int(time.time())
-        ts = [now_ts - (len(sparkline) - i) * step_seconds for i in range(len(sparkline))]
+        ts = [now_ts - (len(pts) - i) * step_seconds for i in range(len(pts))]
         candles = []
-        for idx, p in enumerate(sparkline):
-            prev_p = sparkline[idx - 1] if idx > 0 else p
+        for idx, p in enumerate(pts):
+            prev_p = pts[idx - 1] if idx > 0 else p
             o_val = prev_p
             c_val = p
             candles.append({
@@ -831,17 +1182,16 @@ class MarketDataService:
                 "close": c_val,
                 "volume": 0.0,
             })
-        cur_px = round(float(base_price), 2) if base_price else sparkline[-1]
         return {
             "status": "success",
             "ticker": ticker,
-            "timeframe": timeframe,
-            "points": sparkline,
+            "timeframe": tf_norm,
+            "points": pts,
             "timestamps": ts,
             "candles": candles,
             "current_price": cur_px,
-            "min_val": min(sparkline),
-            "max_val": max(sparkline),
+            "min_val": min(pts),
+            "max_val": max(pts),
             "currency": "IDR" if ticker in ("IHSG", "USDIDR", "USD/IDR") else "USD",
             "source": "postgresql_ssot_sparkline",
         }

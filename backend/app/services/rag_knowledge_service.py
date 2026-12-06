@@ -246,14 +246,22 @@ class RAGKnowledgeService:
                         return False
 
                     # Create payload indexes for fast filtered lookups
-                    for field in ["ticker", "category", "source"]:
+                    for field, schema in [("ticker", "keyword"), ("category", "keyword"), ("source", "keyword"), ("published_ts", "integer")]:
                         try:
                             client.put(
                                 f"{qdrant_url}/collections/{COLLECTION_NAME}/index",
-                                json={"field_name": field, "field_schema": "keyword"},
+                                json={"field_name": field, "field_schema": schema},
                             )
                         except Exception:
                             pass
+                else:
+                    try:
+                        client.put(
+                            f"{qdrant_url}/collections/{COLLECTION_NAME}/index",
+                            json={"field_name": "published_ts", "field_schema": "integer"},
+                        )
+                    except Exception:
+                        pass
                 return True
         except Exception as e:
             logger.warning(f"Error communicating with Qdrant collection API: {e}")
@@ -549,6 +557,111 @@ class RAGKnowledgeService:
             for _, ch in scored[:top_k]
         ]
 
+    _last_live_news_sync_ts: float = 0.0
+
+    @staticmethod
+    def _parse_epoch_ts(raw_dt: Any) -> int:
+        if isinstance(raw_dt, (int, float)) and raw_dt > 0:
+            return int(raw_dt)
+        if isinstance(raw_dt, datetime):
+            dt = raw_dt if raw_dt.tzinfo else raw_dt.replace(tzinfo=timezone.utc)
+            return int(dt.timestamp())
+        if isinstance(raw_dt, str) and raw_dt.strip():
+            try:
+                parsed = datetime.fromisoformat(raw_dt.strip().replace("Z", "+00:00"))
+                if not parsed.tzinfo:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                return int(parsed.timestamp())
+            except Exception:
+                pass
+        return int(datetime.now(timezone.utc).timestamp())
+
+    @classmethod
+    async def upsert_live_news_items(cls, items: List[Dict[str, Any]]) -> int:
+        """Upserts fresh deduplicated news into Qdrant under category='live_news'."""
+        qdrant_url = cls._find_active_qdrant_url()
+        if not qdrant_url or not items:
+            return 0
+        await asyncio.to_thread(cls._ensure_collection_exists, qdrant_url)
+        points: List[Dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        for item in items[:80]:
+            title = str(item.get("title") or "").strip()
+            if len(title) < 12:
+                continue
+            summary = str(item.get("summary") or item.get("content") or "").strip()
+            ticker = str(item.get("ticker") or "MACRO").upper().strip() or "MACRO"
+            source = str(item.get("source") or "Market News").strip()
+            pub_raw = item.get("published_at") or item.get("published") or ""
+            pub_ts = cls._parse_epoch_ts(item.get("published_ts") or pub_raw)
+            digest = hashlib.sha256(f"{ticker}:{title.lower()[:120]}".encode("utf-8")).hexdigest()[:16]
+            doc_id = f"news_{digest}"
+            if doc_id in seen_ids:
+                continue
+            seen_ids.add(doc_id)
+            body = f"[{source} | {ticker} | {str(pub_raw)[:19]}] {title}"
+            if summary and summary.lower() not in title.lower():
+                body = f"{body}\n{summary[:500]}"
+            points.append({
+                "id": cls._doc_id_to_uuid(doc_id),
+                "vector": cls._compute_deterministic_embedding(body),
+                "payload": {
+                    "doc_id": doc_id,
+                    "category": "live_news",
+                    "ticker": ticker,
+                    "source": source,
+                    "title": title[:220],
+                    "url": str(item.get("url") or "").strip(),
+                    "published_at": str(pub_raw)[:32],
+                    "published_ts": pub_ts,
+                    "content": body,
+                },
+            })
+        if not points:
+            return 0
+        try:
+            client = get_http_client()
+            resp = await client.put(
+                f"{qdrant_url}/collections/{COLLECTION_NAME}/points",
+                json={"points": points},
+                timeout=httpx.Timeout(6.0, connect=1.5),
+            )
+            return len(points) if resp.status_code in (200, 201) else 0
+        except Exception as e:
+            logger.debug(f"Live news Qdrant upsert skipped: {e}")
+            return 0
+
+    @classmethod
+    async def sync_recent_news_from_db(cls, min_interval_sec: int = 600) -> int:
+        """Periodically indexes recent CorporateEvent rows from PostgreSQL into Qdrant live_news."""
+        now_ts = datetime.now(timezone.utc).timestamp()
+        if (now_ts - cls._last_live_news_sync_ts) < min_interval_sec:
+            return 0
+        cls._last_live_news_sync_ts = now_ts
+        try:
+            from app.utils.db_session import async_session_factory
+            from app.repositories.event_repository import EventRepository
+
+            async with async_session_factory() as session:
+                repo = EventRepository(session)
+                events = await repo.get_recent_events(limit=60)
+            items = [
+                {
+                    "title": ev.title,
+                    "summary": (ev.impact_analysis or ev.raw_text or "")[:360],
+                    "source": EventRepository.resolve_source_name(ev.source_url),
+                    "ticker": ev.ticker,
+                    "url": ev.source_url or "",
+                    "published_at": ev.publication_date.isoformat() if ev.publication_date else "",
+                    "published_ts": cls._parse_epoch_ts(ev.publication_date),
+                }
+                for ev in events
+            ]
+            return await cls.upsert_live_news_items(items)
+        except Exception as e:
+            logger.debug(f"DB live news sync to Qdrant skipped: {e}")
+            return 0
+
     @classmethod
     async def query_relevant_knowledge(
         cls,
@@ -558,8 +671,8 @@ class RAGKnowledgeService:
         scope: Optional[str] = None,
     ) -> List[str]:
         """
-        Asynchronously retrieves the top_k most relevant knowledge documents
-        matching query_text, ticker, or scope ('landing' for platform guide RAG).
+        Asynchronously retrieves relevant static ground-truth dossiers plus fresh
+        7-day live news documents matching query_text, ticker, or scope.
         """
         is_landing = str(scope or "").strip().lower() == "landing"
 
@@ -606,49 +719,80 @@ class RAGKnowledgeService:
                 except Exception as e:
                     logger.debug(f"Ticker direct lookup {doc_id} failed: {e}")
 
-        # 2. Semantic Vector Search on query_text
+        # 2. Semantic Vector Search on query_text (plus recent 7D live news stream for market scope)
         cleaned_query = (query_text or "").strip()
-        if cleaned_query and len(results_docs) < top_k:
+        if cleaned_query:
             query_vec = cls._compute_deterministic_embedding(cleaned_query)
-            n_needed = top_k - len(results_docs)
-            search_payload: Dict[str, Any] = {
-                "vector": query_vec,
-                "limit": min(n_needed + 3, 8),
-                "with_payload": True,
-            }
-            if is_landing:
-                search_payload["filter"] = {
-                    "must": [{"key": "category", "match": {"value": "platform_guide"}}]
+
+            if not is_landing:
+                cutoff_ts = int(datetime.now(timezone.utc).timestamp()) - (7 * 86400)
+                live_must: List[Dict[str, Any]] = [
+                    {"key": "category", "match": {"value": "live_news"}},
+                    {"key": "published_ts", "range": {"gte": cutoff_ts}},
+                ]
+                if ticker:
+                    live_must.append({"key": "ticker", "match": {"value": ticker.upper().replace("$", "").strip()}})
+                try:
+                    live_resp = await client.post(
+                        f"{qdrant_url}/collections/{COLLECTION_NAME}/points/search",
+                        json={"vector": query_vec, "limit": 3, "with_payload": True, "filter": {"must": live_must}},
+                        timeout=qdrant_timeout,
+                    )
+                    if live_resp.status_code == 200:
+                        for hit in live_resp.json().get("result", []):
+                            payload = hit.get("payload", {})
+                            doc_id = payload.get("doc_id") or hit.get("id")
+                            content = payload.get("content", "")
+                            if not content or doc_id in seen_ids:
+                                continue
+                            seen_ids.add(doc_id)
+                            results_docs.append(f"[Live News RAG]:\n{content}")
+                except Exception as le:
+                    logger.debug(f"Qdrant live news search error: {le}")
+
+            if len(results_docs) < top_k:
+                n_needed = top_k - len(results_docs)
+                search_payload: Dict[str, Any] = {
+                    "vector": query_vec,
+                    "limit": min(n_needed + 3, 8),
+                    "with_payload": True,
                 }
-            try:
-                search_resp = await client.post(
-                    f"{qdrant_url}/collections/{COLLECTION_NAME}/points/search",
-                    json=search_payload,
-                    timeout=qdrant_timeout,
-                )
-                if search_resp.status_code == 200:
-                    hits = search_resp.json().get("result", [])
-                    for hit in hits:
-                        payload = hit.get("payload", {})
-                        doc_id = payload.get("doc_id") or hit.get("id")
-                        if doc_id in seen_ids:
-                            continue
-                        seen_ids.add(doc_id)
-                        content = payload.get("content", "")
-                        if not content:
-                            continue
-                        src = payload.get("source", "Knowledge Base")
-                        title = payload.get("title") or payload.get("ticker") or doc_id
-                        results_docs.append(f"[{src} - {title}]:\n{content}")
-                        if len(results_docs) >= top_k:
-                            break
-            except Exception as se:
-                logger.warning(f"Qdrant semantic search error: {se}")
+                if is_landing:
+                    search_payload["filter"] = {
+                        "must": [{"key": "category", "match": {"value": "platform_guide"}}]
+                    }
+                else:
+                    search_payload["filter"] = {
+                        "must_not": [{"key": "category", "match": {"value": "live_news"}}]
+                    }
+                try:
+                    search_resp = await client.post(
+                        f"{qdrant_url}/collections/{COLLECTION_NAME}/points/search",
+                        json=search_payload,
+                        timeout=qdrant_timeout,
+                    )
+                    if search_resp.status_code == 200:
+                        for hit in search_resp.json().get("result", []):
+                            payload = hit.get("payload", {})
+                            doc_id = payload.get("doc_id") or hit.get("id")
+                            if doc_id in seen_ids:
+                                continue
+                            seen_ids.add(doc_id)
+                            content = payload.get("content", "")
+                            if not content:
+                                continue
+                            src = payload.get("source", "Knowledge Base")
+                            title = payload.get("title") or payload.get("ticker") or doc_id
+                            results_docs.append(f"[{src} - {title}]:\n{content}")
+                            if len(results_docs) >= top_k:
+                                break
+                except Exception as se:
+                    logger.warning(f"Qdrant semantic search error: {se}")
 
         if is_landing and not results_docs:
             return cls._search_local_platform_docs(query_text, top_k)
 
-        return results_docs[:top_k]
+        return results_docs[: top_k + (2 if not is_landing else 0)]
 
     @classmethod
     def get_status(cls) -> Dict[str, Any]:

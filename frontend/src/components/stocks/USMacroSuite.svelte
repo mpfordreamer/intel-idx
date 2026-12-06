@@ -139,22 +139,22 @@
 
 <div class="w-full space-y-6 mb-8 font-inter">
   <section class="relative overflow-hidden bg-[#0A0E17] border border-white/5 rounded p-5 sm:p-6 shadow-xl">
-    <div class="relative z-10 flex items-center justify-between gap-3 flex-wrap border-b border-white/5 pb-4 mb-4">
-      <div class="flex items-center gap-3">
+    <div class="relative z-10 flex items-center justify-between gap-3 flex-wrap border-b border-white/5 pb-4 mb-4 min-w-0">
+      <div class="flex items-center gap-3 min-w-0">
         <div class="w-9 h-9 rounded bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shrink-0">
           <Gauge size={18} />
         </div>
-        <div>
-          <h2 class="section-title-dashboard flex items-center gap-2">
+        <div class="min-w-0">
+          <h2 class="section-title-dashboard flex items-center gap-2 truncate">
             {$t("stocks.us_ai_analysis")}
           </h2>
         </div>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 max-w-full">
         {#if macroData}
           <span
-            class={`px-3 py-1 rounded text-xs font-mono font-bold tracking-wider border flex items-center gap-1.5 ${
+            class={`px-3 py-1 rounded text-xs font-mono font-bold tracking-wider border inline-flex items-center gap-1.5 whitespace-nowrap max-w-full truncate ${
               macroData.stance_badge === "BULLISH"
                 ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
                 : macroData.stance_badge === "SIDEWAYS"
@@ -246,22 +246,22 @@
         {@const sName = $language === "en"
           ? sector.theme_name_en || sector.theme_name || sector.sector_name
           : sector.theme_name || sector.sector_name}
-        <div class="bg-[#060911] border border-white/5 rounded p-4 flex flex-col justify-between hover:border-white/10 transition-all shadow-sm group">
-          <div>
-            <div class="flex items-center justify-between gap-2 mb-2">
+        <div class="min-w-0 overflow-hidden bg-[#060911] border border-white/5 rounded p-4 flex flex-col justify-between hover:border-white/10 transition-all shadow-sm group">
+          <div class="min-w-0">
+            <div class="flex items-center justify-between gap-2 mb-2 min-w-0">
               <span class="text-xs sm:text-sm font-bold text-white font-outfit truncate" title={sName}>
                 {sName}
               </span>
             </div>
 
-            <div class="flex items-center justify-between gap-2 mt-1 mb-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 mt-1 mb-3 min-w-0">
               {#if sector.current_etf_proxy}
-                <span class="text-xs font-mono font-bold text-slate-300 px-2 py-0.5 rounded bg-slate-800/80 border border-white/5">
+                <span class="inline-flex items-center whitespace-nowrap max-w-full truncate text-xs font-mono font-bold text-slate-300 px-2 py-0.5 rounded bg-slate-800/80 border border-white/5">
                   {sector.current_etf_proxy}
                 </span>
               {:else if typeof sector.momentum_pct === "number"}
                 <span
-                  class={`px-2 py-0.5 rounded text-[10px] font-bold font-mono border ${
+                  class={`inline-flex items-center whitespace-nowrap max-w-full px-2 py-0.5 rounded text-[10px] font-bold font-mono border ${
                     sector.momentum_pct >= 0
                       ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
                       : "bg-rose-500/15 text-rose-300 border-rose-500/30"
@@ -271,8 +271,8 @@
                 </span>
               {/if}
 
-              <div class="flex items-center gap-1.5 shrink-0">
-                <span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-blue-500/15 text-blue-300 border border-blue-500/30">
+              <div class="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+                <span class="inline-flex items-center whitespace-nowrap max-w-full truncate px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-blue-500/15 text-blue-300 border border-blue-500/30">
                   {sector.catalyst_badge}
                 </span>
               </div>

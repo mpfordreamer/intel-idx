@@ -177,6 +177,14 @@ export interface AutocompleteResponse {
   suggestions: AutocompleteSuggestion[];
 }
 
+export interface FearGreedBadge {
+  score: number;
+  zone: 'extreme_fear' | 'fear' | 'neutral' | 'greed' | 'extreme_greed';
+  label_en: string;
+  label_id: string;
+  source?: string;
+}
+
 export interface CommodityChartItem {
   ticker: string;
   name: string;
@@ -195,6 +203,7 @@ export interface CommodityChartItem {
   points: number[];
   timestamps: number[];
   source?: string;
+  fear_greed?: FearGreedBadge | null;
 }
 
 export interface CommoditiesChartsResponse {
@@ -227,6 +236,90 @@ export interface TimeframeChartResponse {
   max_val: number;
   currency: string;
   source: string;
+  fear_greed?: FearGreedBadge | null;
+}
+
+export interface BrokerRowItem {
+  symbol: string;
+  broker_code: string;
+  broker_name: string;
+  broker_group: string;
+  board: string;
+  investor_type: string;
+  last_7d_nets: number[];
+  buy_val: number;
+  buy_lot: number;
+  buy_freq: number;
+  buy_avg: number;
+  sell_val: number;
+  sell_lot: number;
+  sell_freq: number;
+  sell_avg: number;
+  net_val: number;
+  net_lot: number;
+  last_price?: number | null;
+  price_diff_pct?: number | null;
+  quadrant?: "BOUGHT_LOW" | "UNDERWATER" | "SOLD_LOW" | "SOLD_HIGH" | null;
+  source: string;
+}
+
+export interface BandarDetectorSummary {
+  overall_status: string;
+  top_1_net: number;
+  top_1_status: string;
+  top_3_net: number;
+  top_3_status: string;
+  top_5_net: number;
+  top_5_status: string;
+  top_10_net: number;
+  top_10_status: string;
+  bcr_pct: number;
+  foreign_net_val: number;
+  domestic_net_val: number;
+  avg_buy_top3?: number | null;
+  avg_sell_top3?: number | null;
+  price_vs_avg_pct?: number | null;
+}
+
+export interface QuadrantCounts {
+  bought_low: number;
+  underwater: number;
+  sold_low: number;
+  sold_high: number;
+}
+
+export interface BrokerAnalysisResponse {
+  status: string;
+  availability_status: "LIVE_SCRAPED" | "DB_CACHED" | "USER_IMPORTED" | "AUTH_REQUIRED_OR_UNCONFIGURED";
+  message: string;
+  trade_date: string;
+  available_dates: string[];
+  broker_code?: string | null;
+  broker_name: string;
+  symbol?: string | null;
+  view_mode: "activity" | "transaction" | "stock";
+  filters: Record<string, any>;
+  top_buyers: BrokerRowItem[];
+  top_sellers: BrokerRowItem[];
+  quadrant_points: BrokerRowItem[];
+  quadrant_counts: QuadrantCounts;
+  bandar_detector?: BandarDetectorSummary | null;
+  ai_narrative: string;
+  saved_count: number;
+  source: string;
+  social_text: string;
+  formatted_social_text: string;
+}
+
+export interface SavedBrokerBookmarkItem {
+  id: number;
+  title: string;
+  trade_date: string;
+  broker_code?: string | null;
+  symbol?: string | null;
+  view_mode: string;
+  notes?: string;
+  created_at?: string | null;
 }
 
 

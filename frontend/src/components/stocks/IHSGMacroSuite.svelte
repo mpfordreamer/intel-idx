@@ -163,22 +163,22 @@
 
 <div class="w-full space-y-6 mb-8 font-inter">
   <section class="relative overflow-hidden bg-[#0A0E17] border border-white/5 rounded p-5 sm:p-6 shadow-xl">
-    <div class="relative z-10 flex items-center justify-between gap-3 flex-wrap border-b border-white/5 pb-4 mb-4">
-      <div class="flex items-center gap-3">
+    <div class="relative z-10 flex items-center justify-between gap-3 flex-wrap border-b border-white/5 pb-4 mb-4 min-w-0">
+      <div class="flex items-center gap-3 min-w-0">
         <div class="w-9 h-9 rounded bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
           <Gauge size={18} />
         </div>
-        <div>
-          <h2 class="section-title-dashboard flex items-center gap-2">
+        <div class="min-w-0">
+          <h2 class="section-title-dashboard flex items-center gap-2 truncate">
             {$t("stocks.ihsg_ai_analysis")}
           </h2>
         </div>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 max-w-full">
         {#if macroData}
           <span
-            class={`px-3 py-1 rounded text-xs font-mono font-bold tracking-wider border flex items-center gap-1.5 ${
+            class={`px-3 py-1 rounded text-xs font-mono font-bold tracking-wider border inline-flex items-center gap-1.5 whitespace-nowrap max-w-full truncate ${
               macroData.stance_badge === "BULLISH"
                 ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
                 : macroData.stance_badge === "SIDEWAYS"

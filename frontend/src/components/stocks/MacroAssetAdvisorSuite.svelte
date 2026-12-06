@@ -17,7 +17,6 @@
   import MarketChartHero from "./MarketChartHero.svelte";
   import type { MarketBarometerItem } from "../../models/stockGrid.types";
   import {
-    ArrowsClockwise,
     ArrowUpRight,
     Bank,
     ChartBar,
@@ -46,6 +45,7 @@
     IDX_EQUITIES: "/assets/logos/idx-logo.webp",
     US_EQUITIES: "/assets/logos/snp500-logo.webp",
     GOLD_SILVER: "/assets/logos/xau.webp",
+    BTC_CRYPTO: "/assets/logos/btc.webp",
     // COMMODITIES: '/assets/logos/cme-group.webp',
   };
 
@@ -54,6 +54,7 @@
     US_EQUITIES: "/market-system?market=us",
     GOLD_SILVER: "/market-system?market=xau",
     BONDS: "/market-system?market=macro",
+    BTC_CRYPTO: "/market-system?market=btc",
     // COMMODITIES: '/market-system?market=all',
     CASH_USD: "/market-system?market=macro",
     CASH_IDR: "/market-system?market=macro",
@@ -222,6 +223,7 @@
     US_EQUITIES: "SPX",
     GOLD_SILVER: "XAU",
     BONDS: "US10Y",
+    BTC_CRYPTO: "BTC",
     CASH_USD: "USD/IDR",
     CASH_IDR: "USD/IDR",
   };
@@ -344,17 +346,6 @@
       class="bg-[#0A0E17] border border-rose-500/30 rounded p-4 flex items-center justify-between gap-3 text-xs text-rose-300"
     >
       <span>{errorMsg}</span>
-      <button
-        type="button"
-        on:click={() => loadAdvisor(true)}
-        aria-label={$language === "en"
-          ? "Retry loading advisor"
-          : "Coba muat ulang"}
-        title={$language === "en" ? "Retry loading advisor" : "Coba muat ulang"}
-        class="w-8 h-8 rounded flex items-center justify-center bg-[#060911] hover:bg-slate-800 border border-white/10 text-slate-200 cursor-pointer shrink-0"
-      >
-        <ArrowsClockwise size={14} class={isRefreshing ? "animate-spin" : ""} />
-      </button>
     </div>
   {:else if isLoading && !advisorData}
     <div class="space-y-5">
@@ -437,7 +428,7 @@
         </MarketChartHero>
 
         <div
-          class={`bg-[#0B1220] border ${heroHighlightBorderClass(heroAction)} rounded ${$layoutPrefs.compact ? "p-3.5 sm:p-4" : "p-4 sm:p-5"}`}
+          class={`min-w-0 overflow-hidden bg-[#0B1220] border ${heroHighlightBorderClass(heroAction)} rounded ${$layoutPrefs.compact ? "p-3.5 sm:p-4" : "p-4 sm:p-5"}`}
         >
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             <div class="lg:col-span-5 space-y-3">
@@ -509,27 +500,27 @@
                 </div>
               </div>
 
-              <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <div class="flex flex-wrap items-center gap-1.5 text-[11px] max-w-full">
                 <span
-                  class="px-2 py-0.5 rounded bg-[#060911] border border-white/15 text-slate-200 font-bold uppercase"
+                  class="inline-flex items-center whitespace-nowrap max-w-full truncate px-2 py-0.5 rounded bg-[#060911] border border-white/15 text-slate-200 font-bold uppercase"
                 >
                   {heroGroup === "FIAT" ? "Fiat" : ($language === "en" ? "Assets" : "Aset")}
                 </span>
                 <span
-                  class="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-300 font-semibold"
+                  class="inline-flex items-center whitespace-nowrap max-w-full truncate px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-300 font-semibold"
                 >
                   {horizonLabel(heroHorizon)}
                 </span>
                 <span
-                  class={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded font-bold tracking-wide border ${actionBadgeClass(heroAction)}`}
+                  class={`inline-flex items-center gap-1.5 whitespace-nowrap max-w-full truncate px-2.5 py-0.5 rounded font-bold tracking-wide border ${actionBadgeClass(heroAction)}`}
                 >
                   <span
-                    class={`w-1.5 h-1.5 rounded-full ${actionDotClass(heroAction)}`}
+                    class={`w-1.5 h-1.5 rounded-full shrink-0 ${actionDotClass(heroAction)}`}
                   ></span>
                   {actionBadgeLabel(heroAction, $language)}
                 </span>
                 <span
-                  class={`px-2 py-0.5 rounded border font-semibold ${healthBadgeClass(heroScore)}`}
+                  class={`inline-flex items-center gap-1 whitespace-nowrap max-w-full truncate px-2 py-0.5 rounded border font-semibold ${healthBadgeClass(heroScore)}`}
                 >
                   <span class="font-mono tabular-nums">
                     {heroScore != null ? `${heroScore}/100` : "-"}
@@ -681,7 +672,7 @@
 
             <div class="mt-3.5 pt-3.5 border-t border-white/10">
               <div
-                class="bg-[#060911] border border-white/10 rounded p-3 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                class="min-w-0 overflow-hidden bg-[#060911] border border-white/10 rounded p-3 flex flex-col md:flex-row md:items-center justify-between gap-3"
               >
                 <div class="flex items-start gap-3 min-w-0">
                   <a
@@ -735,23 +726,23 @@
                 </div>
 
                 <div
-                  class="flex flex-wrap items-center gap-1.5 text-[10px] shrink-0"
+                  class="flex flex-wrap items-center gap-1.5 text-[10px] min-w-0 max-w-full"
                 >
                   <span
-                    class="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-300 font-semibold"
+                    class="inline-flex items-center whitespace-nowrap max-w-full truncate px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-300 font-semibold"
                   >
                     {horizonLabel(fiatAssetAlt.best_horizon)}
                   </span>
                   <span
-                    class={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-bold tracking-wide border ${actionBadgeClass(fiatAssetAlt.action)}`}
+                    class={`inline-flex items-center gap-1 whitespace-nowrap max-w-full truncate px-2 py-0.5 rounded font-bold tracking-wide border ${actionBadgeClass(fiatAssetAlt.action)}`}
                   >
                     <span
-                      class={`w-1.5 h-1.5 rounded-full ${actionDotClass(fiatAssetAlt.action)}`}
+                      class={`w-1.5 h-1.5 rounded-full shrink-0 ${actionDotClass(fiatAssetAlt.action)}`}
                     ></span>
                     {actionBadgeLabel(fiatAssetAlt.action, $language)}
                   </span>
                   <span
-                    class={`px-2 py-0.5 rounded border font-mono tabular-nums font-semibold ${healthBadgeClass(fiatAssetAlt.score)}`}
+                    class={`inline-flex items-center whitespace-nowrap max-w-full truncate px-2 py-0.5 rounded border font-mono tabular-nums font-semibold ${healthBadgeClass(fiatAssetAlt.score)}`}
                   >
                     {fiatAssetAlt.score}/100
                   </span>
@@ -815,10 +806,10 @@
                     "/market-system?market=macro"}
 
                   <div
-                    class={`bg-[#060911] border border-white/10 rounded flex flex-col justify-between gap-2.5 ${$layoutPrefs.compact ? "p-3" : "p-3.5"}`}
+                    class={`min-w-0 overflow-hidden bg-[#060911] border border-white/10 rounded flex flex-col justify-between gap-2.5 ${$layoutPrefs.compact ? "p-3" : "p-3.5"}`}
                   >
-                    <div class="space-y-2.5">
-                      <div class="flex items-start justify-between gap-2">
+                    <div class="space-y-2.5 min-w-0">
+                      <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2 min-w-0">
                         <div class="flex items-center gap-2.5 min-w-0">
                           <a
                             href={cardRoute}
@@ -885,24 +876,24 @@
                           </div>
                         </div>
 
-                        <div class="flex flex-col items-end gap-1 shrink-0">
-                          <div class="flex items-center gap-1">
+                        <div class="flex flex-col items-start sm:items-end gap-1 min-w-0 max-w-full sm:shrink-0">
+                          <div class="flex flex-wrap items-center gap-1 max-w-full">
                             <span
-                              class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/35"
+                              class="inline-flex items-center whitespace-nowrap max-w-full truncate px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/35"
                             >
                               {horizonLabel(winHorizon)}
                             </span>
                             <span
-                              class={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold tracking-wide border ${actionBadgeClass(winDecision)}`}
+                              class={`inline-flex items-center gap-1.5 whitespace-nowrap max-w-full truncate px-2 py-0.5 rounded text-[10px] font-bold tracking-wide border ${actionBadgeClass(winDecision)}`}
                             >
                               <span
-                                class={`w-1.5 h-1.5 rounded-full ${actionDotClass(winDecision)}`}
+                                class={`w-1.5 h-1.5 rounded-full shrink-0 ${actionDotClass(winDecision)}`}
                               ></span>
                               {actionBadgeLabel(winDecision, $language)}
                             </span>
                           </div>
                           <span
-                            class={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${healthBadgeClass(winScore)}`}
+                            class={`inline-flex items-center gap-1 whitespace-nowrap max-w-full truncate px-1.5 py-0.5 rounded text-[10px] font-semibold border ${healthBadgeClass(winScore)}`}
                           >
                             <span class="font-mono tabular-nums">
                               {winScore != null ? `${winScore}/100` : "-"}

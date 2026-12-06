@@ -7,6 +7,9 @@ from app.models.ihsg_model import EmitenProfile
 from app.models.fundamental_model import FundamentalSnapshot
 from app.models.snapshot_model import MarketIntelligenceSnapshot
 from app.models.realtime_quote_model import RealtimeMarketQuote
+from app.models.chat_message_model import ChatMessage
+from app.models.rl_model import RLCorrectiveLesson, RLPredictionOutcome
+from app.models.broker_summary_model import IDXBrokerSnapshot, IDXSavedBrokerAnalysis
 
 __all__ = [
     "Base",
@@ -19,4 +22,9 @@ __all__ = [
     "FundamentalSnapshot",
     "MarketIntelligenceSnapshot",
     "RealtimeMarketQuote",
+    "ChatMessage",
+    "RLPredictionOutcome",
+    "RLCorrectiveLesson",
+    "IDXBrokerSnapshot",
+    "IDXSavedBrokerAnalysis",
 ]

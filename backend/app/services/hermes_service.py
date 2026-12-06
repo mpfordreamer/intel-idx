@@ -184,6 +184,79 @@ class HermesService:
         return None
 
     @classmethod
+    async def get_cached_research_brief(cls) -> str:
+        """
+        Cache-only (<5ms, zero LLM call) snapshot of institutional macro advisor and IDX stock research.
+        """
+        sections: List[str] = []
+
+        # 1. Cached Macro Advisor Stance
+        advisor_path = _AI_RECOMMENDED_DISK_CACHE_PATH.parent / "macro_advisor_latest.json"
+        if advisor_path.exists() and advisor_path.is_file():
+            try:
+                adv = await read_json_async(advisor_path)
+                pfd = adv.get("primary_focus_decision", {}) if isinstance(adv, dict) else {}
+                g1 = pfd.get("priority_1_group_decision", {}) or {}
+                s2 = pfd.get("priority_2_subclass_selection", {}) or {}
+                alt = pfd.get("asset_alternative_when_fiat_wins", {}) or {}
+                if g1 or s2:
+                    sections.append(
+                        f"- Stance Makro Global: Fokus {g1.get('chosen_group', '-')}, "
+                        f"prioritas {s2.get('chosen_display_name_id', '-')} ({s2.get('chosen_action', '-')}), "
+                        f"alternatif aset {alt.get('display_name_id', '-')} ({alt.get('action', '-')}). "
+                        f"{str(g1.get('group_rationale_id') or '').strip()}"
+                    )
+            except Exception as e:
+                logger.debug(f"[get_cached_research_brief] Advisor cache skipped: {e}")
+
+        # 2. Cached AI Stock Research & News Headlines (In-Memory -> Redis -> Disk)
+        stocks_data = _AI_STOCKS_IN_MEMORY_CACHE if isinstance(_AI_STOCKS_IN_MEMORY_CACHE, dict) else None
+        if not stocks_data:
+            try:
+                from app.utils.redis import get_redis_client
+                r = await get_redis_client()
+                if r:
+                    raw_redis = await r.get(_AI_STOCKS_REDIS_KEY)
+                    if raw_redis:
+                        parsed = json.loads(raw_redis)
+                        if isinstance(parsed, dict) and parsed.get("stocks"):
+                            stocks_data = parsed
+            except Exception:
+                pass
+        if not stocks_data and _AI_RECOMMENDED_DISK_CACHE_PATH.exists():
+            try:
+                disk_loaded = await read_json_async(_AI_RECOMMENDED_DISK_CACHE_PATH)
+                if isinstance(disk_loaded, dict) and disk_loaded.get("stocks"):
+                    stocks_data = disk_loaded
+            except Exception as e:
+                logger.debug(f"[get_cached_research_brief] Stocks disk cache skipped: {e}")
+
+        if isinstance(stocks_data, dict):
+            regime = stocks_data.get("macro_regime")
+            comm = stocks_data.get("commodity_signal")
+            if regime or comm:
+                sections.append(f"- Rezim Makro & Komoditas: {regime or '-'} | Sinyal Komoditas: {comm or '-'}")
+            picks = cls.sort_ai_recommended_stocks(stocks_data.get("stocks") or [])[:4]
+            if picks:
+                pick_lines = []
+                for s in picks:
+                    if not isinstance(s, dict):
+                        continue
+                    tkr = s.get("ticker", "")
+                    sec = s.get("sector", "-")
+                    rec = s.get("recommendation", "-")
+                    cat = str(s.get("primary_catalyst") or "").strip()[:110]
+                    if tkr:
+                        pick_lines.append(f"${tkr} ({sec}, {rec}): {cat}")
+                if pick_lines:
+                    sections.append("- Riset Emiten BEI Pilihan:\n  " + "\n  ".join(pick_lines))
+            headlines = [str(h).strip() for h in (stocks_data.get("idx_news_headlines") or [])[:4] if str(h).strip()]
+            if headlines:
+                sections.append("- Headline Riset BEI Terkini:\n  " + "\n  ".join(headlines))
+
+        return "\n".join(sections).strip()
+
+    @classmethod
     def _write_disk_ai_stocks_cache(cls, data: Dict[str, Any]) -> None:
         """
         Atomically persists AI recommended stocks response to disk JSON.
@@ -465,6 +538,33 @@ Struktur Analisis (Teks Rapi Tanpa Tabel):
 
     # 3. BTC (BITCOIN) MACRO FORENSICS & CROSS-ASSET SYNTHESIS
 
+    _BTC_FUNDING_CACHE: Optional[float] = None
+    _BTC_FUNDING_CACHE_TS: float = 0.0
+
+    @classmethod
+    async def _fetch_btc_perp_funding(cls) -> Optional[float]:
+        """Fetches Binance BTCUSDT 8h perpetual funding rate (%) with 10m cache; fails closed."""
+        now = time.time()
+        if cls._BTC_FUNDING_CACHE is not None and (now - cls._BTC_FUNDING_CACHE_TS) < 600:
+            return cls._BTC_FUNDING_CACHE
+        try:
+            client = get_http_client()
+            resp = await client.get(
+                "https://fapi.binance.com/fapi/v1/premiumIndex",
+                params={"symbol": "BTCUSDT"},
+                timeout=3.5,
+            )
+            if resp.status_code == 200:
+                rate = resp.json().get("lastFundingRate")
+                if rate is not None:
+                    val = round(float(rate) * 100.0, 4)
+                    cls._BTC_FUNDING_CACHE = val
+                    cls._BTC_FUNDING_CACHE_TS = now
+                    return val
+        except Exception as e:
+            logger.debug(f"Binance perp funding fetch skipped: {e}")
+        return None
+
     async def analyze_btc_forensics(
         self,
         btc_price_usd: Optional[float] = None,
@@ -476,56 +576,60 @@ Struktur Analisis (Teks Rapi Tanpa Tabel):
     ) -> HermesBTCAnalysisResponse:
         """
         Deep cross-asset macro synthesis for Bitcoin (BTC/USD).
-        Synthesizes US Real Yields (10Y TIPS), Global Liquidity (M2 / Fed Net Liquidity),
-        the 4th Halving supply shock, Wall Street Spot ETF flows (IBIT/FBTC),
-        and Smart Money Concepts (SMC) order book liquidity.
-        Enforces strict Bahasa Indonesia invariant and clean WhatsApp format (NO TABLES).
+        Integrates Crypto Regime signals (Binance perp funding & Crypto Fear & Greed)
+        and Smart Money Concepts (SMC) liquidity structure without portfolio % allocations.
         """
         start_time = time.perf_counter()
+        from app.services.market_data_service import MarketDataService
+
+        funding_pct, crypto_fng = await asyncio.gather(
+            self._fetch_btc_perp_funding(),
+            MarketDataService._fetch_cached_crypto_fng(),
+            return_exceptions=True,
+        )
+        funding_val = funding_pct if isinstance(funding_pct, (int, float)) else None
+        fng_obj = crypto_fng if isinstance(crypto_fng, dict) else None
 
         system_prompt = """Anda adalah Chief Digital Asset & Macro Liquidity Strategist independen.
 Tugas Anda adalah menyusun analisis makro forensik mendalam mengenai Bitcoin (BTC/USD).
 
-ATURAN BAHASA MUTLAK (STRICT INVARIANT):
-Seluruh narasi, judul, analisis 5 pilar, proyeksi, dan rekomendasi WAJIB disajikan 100% dalam BAHASA INDONESIA formal tingkat tinggi (institutional tone).
-DILARANG KERAS menggunakan bahasa Inggris kecuali untuk istilah pasar kripto & makro baku (misalnya: 'US Real Yields', 'Order Block', 'Fair Value Gap', 'Spot ETF', 'Halving').
+ATURAN BAHASA & ANTI-SLOP MUTLAK:
+1. Seluruh narasi disajikan dalam BAHASA INDONESIA formal institusional, objektif, dan bebas em-dash ('\u2014').
+2. DILARANG memakai tabel markdown ('|') dan DILARANG mencantumkan angka persentase alokasi portofolio.
+3. Sajikan 5 pilar bernomor '1.'..'5.' dengan bullet strip '- ' serta wajib sertakan syarat pembatalan tesis (invalidation level):
 
-ATURAN FORMAT MUTLAK (WHATSAPP CLEAN FORMAT - NO TABLES):
-1. DILARANG KERAS MENGGUNAKAN TABEL MARKDOWN / KARAKTER PIPA ('|').
-2. Sajikan 5 pilar analisis dalam format teks mengalir, bersih, dan rapi ala pesan siaran WhatsApp profesional:
-   - Gunakan penomoran seksi '1.', '2.', '3.', '4.', '5.'
-   - Gunakan bullet points strip '- ' untuk rincian fakta dan implikasi.
-   - Gunakan format penekanan tebal '*teks*' atau '**teks**'.
-   - Pisahkan antar seksi dengan garis pembatas '---' atau baris kosong.
-
-Sistematika Analisis Makro Forensik BTC/USD (Format Teks Bersih WhatsApp Tanpa Tabel):
 *ANALISIS MAKRO FORENSIK: BITCOIN (BTC/USD)*
 ---
 1. Imbal Hasil Riil AS (US 10Y TIPS) & Likuiditas Global (M2 / The Fed)
-- Real Yield US 10Y TIPS: [Analisis arah yield riil dan biaya peluang memegang aset moneter non-kupon]
-- Likuiditas Global M2: [Ekspansi neraca bank sentral global sebagai pendorong utama valuasi Bitcoin]
+- Real Yield US 10Y TIPS: [Analisis arah yield riil dan dampaknya ke aset moneter non-kupon]
+- Likuiditas Global M2: [Ekspansi atau pengetatan likuiditas bank sentral global]
 
-2. Siklus Halving ke-4 & Dinamika Kelangkaan Pasokan (Supply Shock)
-- Fase Pasca-Halving: [Jumlah hari pasca-halving ke-4 dan perbandingannya dengan siklus historis]
-- Tekanan Penjualan Miner: [Tingkat serapan emisi harian 450 BTC baru oleh pasar institusi]
+2. Siklus Halving ke-4 & Dinamika Pasokan
+- Fase Pasca-Halving: [Konteks jumlah hari pasca-halving ke-4]
+- Penyerapan Pasokan: [Keseimbangan suplai miner vs permintaan jangka menengah]
 
-3. Aliran Dana Spot ETF Wall Street (IBIT, FBTC) & Adopsi Korporat
-- Aliran Dana Institusi (7-Day Net Flow): [Aktivitas akumulasi BlackRock, Fidelity, dsb.]
-- Institutional Custody: [Pergeseran kepemilikan dari ritel ke brankas kustodian teregulasi]
+3. Aliran ETF Wall Street, Leverage Funding & Sentimen Fear & Greed
+- Aliran Dana ETF & Custody: [Arus ETF atau catatan ketiadaan data bila belum tersedia]
+- Funding Rate & Sentimen: [Tafsirkan perp funding rate dan Fear & Greed secara proporsional; waspadai leverage terlalu ramai atau kapitulasi]
 
-4. Analisis Struktur Likuiditas Smart Money (SMC) & Level Kunci
-- Struktur Tren & Pivot Kunci: [Order block, Fair Value Gap (FVG), zona likuiditas buy-side / sell-side]
-- Area Support & Resistance: [Level kritis akumulasi dan batas risiko]
+4. Struktur Likuiditas Smart Money (SMC) & Level Kunci
+- Struktur Tren & Pivot: [Order block, FVG, serta area buy-side / sell-side liquidity]
+- Area Support & Resistance: [Level kunci validasi]
 
-5. Kesimpulan Taktis & Rekomendasi Alokasi Portofolio
-- Rekomendasi Alokasi: [Tesis investasi taktis bagi pengelola aset dan portofolio digital]"""
+5. Kesimpulan Taktis & Syarat Pembatalan (Invalidation)
+- Postur Taktis: [Panduan kualitatif taktis tanpa angka % alokasi portofolio]
+- Syarat Pembatalan: [Batas harga atau perubahan likuiditas yang membatalkan skenario utama]"""
 
+        funding_str = f"{funding_val:+.4f}% per 8H" if funding_val is not None else "Tidak tersedia"
+        fng_str = f"{fng_obj['score']}/100 ({fng_obj['label_en']})" if fng_obj else "Tidak tersedia"
         user_prompt = f"""Susun analisis makro forensik BTC/USD terkini.
-Data Pasar & On-Chain Terkini:
+Data Pasar & Derivatif Terkini:
 - Harga Bitcoin Spot: {f'${btc_price_usd:,.2f} USD' if btc_price_usd else 'Data live tidak tersedia'}
 - US 10Y TIPS Real Yield: {f'{tips_real_yield:.2f}%' if tips_real_yield is not None else 'Data live tidak tersedia'}
 - Siklus Halving: {f'{halving_days} hari pasca-halving ke-4' if halving_days else 'Siklus ke-4 (2024-2028)'}
 - Arus ETF Spot Wall Street (7H): {f'${etf_inflow_7d:,.1f} Juta USD' if etf_inflow_7d is not None else 'Data live tidak tersedia'}
+- Binance Perp Funding Rate (8H): {funding_str}
+- Crypto Fear & Greed Index: {fng_str}
 - Struktur SMC Kunci: {smc_levels or 'Menunggu kalkulasi teknikal live'}
 Konteks Tambahan: {context or 'Gunakan konteks makro dan teknikal live yang tersedia di atas.'}"""
 
@@ -2472,6 +2576,24 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
                         relative_volume=self._safe_opt_float(s_row.get("relative_volume_10d")),
                         change_24h=st_item.change_24h_pct,
                     )
+                    try:
+                        from app.services.rl_calibration_service import RLCalibrationService
+                        await RLCalibrationService.record_prediction_tickets(
+                            scope="DAILY_TRADE",
+                            asset_or_ticker=st_item.ticker,
+                            benchmark_symbol=st_item.ticker,
+                            macro_regime=macro_regime_label or "IDX_DAILY_TRADE",
+                            action="BUY",
+                            quant_score=70.0,
+                            hermes_score=72.0,
+                            blended_score=71.0,
+                            applied_weight=0.30,
+                            entry_price=st_item.price,
+                            catalyst_summary=st_item.primary_catalyst,
+                            horizons=("1D", "5D"),
+                        )
+                    except Exception:
+                        pass
         except Exception as log_rle:
             logger.warning(f"[RL Daily Trade] Error logging recommendations: {log_rle}")
 
@@ -3852,6 +3974,48 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
 
         return payload
 
+    @staticmethod
+    async def _fetch_fred_us_macro_backup() -> Dict[str, Dict[str, float]]:
+        """Fetches official public St. Louis Fed (FRED) CSV series when TradingEconomics is blocked."""
+        out: Dict[str, Dict[str, float]] = {}
+        client = get_http_client()
+
+        async def _pull_csv(series_id: str) -> List[float]:
+            try:
+                resp = await client.get(
+                    f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}",
+                    timeout=6.0,
+                )
+                if resp.status_code != 200:
+                    return []
+                vals: List[float] = []
+                for ln in resp.text.splitlines()[1:]:
+                    parts = ln.split(",")
+                    if len(parts) >= 2 and parts[1].strip() not in ("", "."):
+                        try:
+                            vals.append(float(parts[1].strip()))
+                        except ValueError:
+                            continue
+                return vals
+            except Exception:
+                return []
+
+        fed_vals, cpi_vals, gdp_vals = await asyncio.gather(
+            _pull_csv("FEDFUNDS"),
+            _pull_csv("CPIAUCSL"),
+            _pull_csv("A191RL1Q225SBEA"),
+            return_exceptions=True,
+        )
+        if isinstance(fed_vals, list) and len(fed_vals) >= 2:
+            out["interest rate"] = {"last": round(fed_vals[-1], 2), "previous": round(fed_vals[-2], 2)}
+        if isinstance(cpi_vals, list) and len(cpi_vals) >= 14:
+            yoy_curr = ((cpi_vals[-1] - cpi_vals[-13]) / cpi_vals[-13]) * 100.0
+            yoy_prev = ((cpi_vals[-2] - cpi_vals[-14]) / cpi_vals[-14]) * 100.0
+            out["inflation rate"] = {"last": round(yoy_curr, 2), "previous": round(yoy_prev, 2)}
+        if isinstance(gdp_vals, list) and len(gdp_vals) >= 2:
+            out["gdp annual growth rate"] = {"last": round(gdp_vals[-1], 2), "previous": round(gdp_vals[-2], 2)}
+        return out
+
     async def get_us_macro_subagent(self, force_refresh: bool = False) -> Dict[str, Any]:
         """
         Objective Historical-Comparison Subagent for US Macroeconomic & Wall Street (S&P 500) Analysis.
@@ -3889,32 +4053,39 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
 
             if _US_MACRO_DISK_CACHE_PATH.exists() and _US_MACRO_DISK_CACHE_PATH.is_file():
                 try:
-                    disk_data = await read_json_async(_US_MACRO_DISK_CACHE_PATH)
-                    if (
-                        isinstance(disk_data, dict)
-                        and disk_data.get("composite_macro_score") is not None
-                        and disk_data.get("narrative_version") == _MACRO_NARRATIVE_VERSION
-                    ):
-                        _US_MACRO_IN_MEMORY_CACHE = disk_data
-                        _US_MACRO_IN_MEMORY_TS = now
-                        return disk_data
+                    file_age = now - _US_MACRO_DISK_CACHE_PATH.stat().st_mtime
+                    if file_age < _US_MACRO_TTL_SECONDS:
+                        disk_data = await read_json_async(_US_MACRO_DISK_CACHE_PATH)
+                        if (
+                            isinstance(disk_data, dict)
+                            and disk_data.get("composite_macro_score") is not None
+                            and disk_data.get("narrative_version") == _MACRO_NARRATIVE_VERSION
+                        ):
+                            _US_MACRO_IN_MEMORY_CACHE = disk_data
+                            _US_MACRO_IN_MEMORY_TS = now
+                            return disk_data
                 except Exception as e:
                     logger.debug(f"[get_us_macro_subagent] Disk cache read error: {e}")
 
         from app.services.macro_service import MacroService
         macro_svc = MacroService()
 
-        te_us, spx_trend, tnx_trend, dxy_trend, currencies = await asyncio.gather(
+        te_us, spx_trend, tnx_trend, dxy_trend, currencies, fred_backup = await asyncio.gather(
             self._scrape_te_country_indicators("united-states"),
             self._fetch_yahoo_historical_trend("^GSPC"),
             self._fetch_yahoo_historical_trend("^TNX"),
             self._fetch_yahoo_historical_trend("DX-Y.NYB"),
             macro_svc.get_currency_quotes_data(),
+            self._fetch_fred_us_macro_backup(),
             return_exceptions=True,
         )
 
         if not isinstance(te_us, dict):
             te_us = {}
+        if isinstance(fred_backup, dict):
+            for fk, fv in fred_backup.items():
+                if fk not in te_us:
+                    te_us[fk] = fv
         if not isinstance(spx_trend, dict):
             spx_trend = {"success": False}
         if not isinstance(tnx_trend, dict):
@@ -4220,6 +4391,8 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
         payload = {
             "narrative_version": _MACRO_NARRATIVE_VERSION,
             "conclusion_source": us_conclusion_res["source"],
+            "is_live_data": bool(te_us or tnx_trend.get("success") or dxy_trend.get("success")),
+            "data_source": "trading_economics+fred+yahoo" if te_us else "yahoo_only",
             "composite_macro_score": composite_score,
             "macro_health_label": health_label,
             "macro_health_label_en": health_label_en,

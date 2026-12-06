@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import { t, language } from '../../lib/i18n';
-  import type { MarketBarometerItem, CandleDataPoint } from '../../models/stockGrid.types';
+  import type { MarketBarometerItem, CandleDataPoint, FearGreedBadge } from '../../models/stockGrid.types';
+  import { getFearGreedBadgeClass, formatFearGreedText } from '../../lib/utils/format';
+  import { advisorRefreshTick } from '../../lib/stores/layoutPreferences';
   import { stockGridService } from '../../services/stockGridService';
   import WorldCommoditiesChartGrid from './WorldCommoditiesChartGrid.svelte';
   import ChartIndicatorSubPanes from './ChartIndicatorSubPanes.svelte';
@@ -14,7 +16,7 @@
     buildOverlayBandFillPath,
     type MAType,
   } from '../../utils/technicalIndicators';
-  import { TrendUp, TrendDown, ChartLineUp, ChartBar, Clock, Calendar, CaretRight, ArrowClockwise, ArrowUpRight } from 'phosphor-svelte';
+  import { TrendUp, TrendDown, ChartLineUp, ChartBar, Clock, Calendar, CaretRight, ArrowUpRight } from 'phosphor-svelte';
 
   export let barometerItems: MarketBarometerItem[] = [];
   export let selectedTicker: string = 'IHSG';
@@ -59,12 +61,13 @@
   // Dual-mode chart presentation: Lilin [Candlestick] or Garis [Line & Area]
   let chartType: 'line' | 'candlestick' = 'candlestick';
 
-  // Integrated MindRisk SMC S&R, Wilder RSI(14), AlgoBuddy MA Reversals, & SMA + BB (20/50)
-  let showSMC: boolean = true;
-  let showSMA: boolean = true;
-  let showBB: boolean = true;
-  let showRSI: boolean = true;
-  let showMAReversal: boolean = true;
+  // Clean initial price view: keep all technical overlays disabled until user toggles them on
+  let showSMC: boolean = false;
+  let showSMA: boolean = false;
+  let showBB: boolean = false;
+  let showRSI: boolean = false;
+  let showMAReversal: boolean = false;
+  let chartFearGreed: FearGreedBadge | null = null;
   let maType: MAType = 'EMA';
   const maTypes: MAType[] = ['EMA', 'SMA', 'HMA', 'WMA', 'VWMA'];
 
@@ -99,6 +102,7 @@
         timeframePoints = res.points;
         timeframeTimestamps = res.timestamps || [];
         timeframeCandles = res.candles || [];
+        chartFearGreed = res.fear_greed ?? null;
         if (!silent) {
           hoverIndex = null;
           isPinned = false;
@@ -127,6 +131,19 @@
     resetHeroSyncTimer(selectedInterval);
   }
 
+  let chartMounted = false;
+  let lastRefreshTick = 0;
+
+  onMount(() => {
+    lastRefreshTick = $advisorRefreshTick;
+    chartMounted = true;
+  });
+
+  $: if (chartMounted && $advisorRefreshTick > lastRefreshTick) {
+    lastRefreshTick = $advisorRefreshTick;
+    forceRefreshChart();
+  }
+
   onDestroy(() => {
     if (heroSyncTimer) clearInterval(heroSyncTimer);
     if (refreshResetTimer) clearTimeout(refreshResetTimer);
@@ -141,6 +158,7 @@
         timeframePoints = res.points;
         timeframeTimestamps = res.timestamps || [];
         timeframeCandles = res.candles || [];
+        chartFearGreed = res.fear_greed ?? null;
         hoverIndex = null;
         isPinned = false;
       }
@@ -454,6 +472,22 @@
     };
   }
 
+  function isFiatChartTicker(ticker: string): boolean {
+    const sym = (ticker || '').toUpperCase().trim();
+    return (
+      sym === 'USD/IDR' ||
+      sym === 'USDIDR' ||
+      sym === 'DXY' ||
+      sym === 'DX-Y.NYB' ||
+      sym === 'USD' ||
+      sym === 'IDR' ||
+      sym.endsWith('=X') ||
+      sym.startsWith('CASH_')
+    );
+  }
+
+  $: isFiatChart = isFiatChartTicker(activeAsset.ticker);
+
   $: assetClassHighlight = getAssetClassHighlight(activeAsset.ticker, activeAsset.market);
 
   $: srcMeta = getSourceMeta(activeAsset.ticker, activeAsset.market);
@@ -462,7 +496,12 @@
   // Fetch timeframe + candle interval chart series whenever selection changes
   $: if (activeAsset.ticker && timeframe && selectedInterval) {
     const reqKey = `${activeAsset.ticker}_${timeframe}_${selectedInterval}`;
+    const expectedTf = timeframe.toUpperCase();
     activeReqKey = reqKey;
+    timeframePoints = null;
+    timeframeTimestamps = [];
+    timeframeCandles = [];
+    chartFearGreed = null;
     isTimeframeLoading = true;
     hoverIndex = null;
     isPinned = false;
@@ -470,10 +509,12 @@
     stockGridService
       .getMultiTimeframeChart(activeAsset.ticker, timeframe, false, selectedInterval)
       .then((res) => {
-        if (activeReqKey === reqKey && res?.points && res.points.length > 0) {
+        const resTf = String(res?.timeframe || expectedTf).toUpperCase();
+        if (activeReqKey === reqKey && resTf === expectedTf && res?.points && res.points.length > 0) {
           timeframePoints = res.points;
           timeframeTimestamps = res.timestamps || [];
           timeframeCandles = res.candles || [];
+          chartFearGreed = res.fear_greed ?? null;
           hoverIndex = null;
           isPinned = false;
         }
@@ -886,19 +927,19 @@
     
     <!-- Unified Top Bar: Asset Icon, Live Price & Dynamic Return (Left) + Timeframe Selector & Refresh (Right) -->
     <div class="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-white/5">
-      <div class="flex items-center gap-3 flex-wrap">
-        <span class="text-2xl sm:text-3xl select-none">
+      <div class="flex items-center gap-2.5 sm:gap-3 flex-wrap min-w-0 w-full sm:w-auto">
+        <span class="text-2xl sm:text-3xl select-none shrink-0">
           {activeAsset.ticker === 'IHSG' ? '🇮🇩' : activeAsset.ticker === 'SPX' ? '🇺🇸' : activeAsset.ticker === 'BTC' ? '₿' : activeAsset.ticker === 'US10Y' ? '🏦' : (activeAsset.ticker === 'USD/IDR' || activeAsset.ticker === 'USDIDR' ? '💵' : '🪙')}
         </span>
-        <span class={`text-xs font-mono font-bold px-2.5 py-1 rounded border shrink-0 ${assetClassHighlight.cls}`}>
+        <span class={`inline-flex items-center text-xs font-mono font-bold px-2.5 py-1 rounded border whitespace-nowrap shrink-0 max-w-full ${assetClassHighlight.cls}`}>
           {assetClassHighlight.label}
         </span>
-        <div class="flex items-baseline gap-2.5">
-          <span class="font-outfit font-extrabold text-2xl md:text-3xl text-white tracking-tight">
+        <div class="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+          <span class="font-outfit font-extrabold text-2xl md:text-3xl text-white tracking-tight whitespace-nowrap">
             {formatYPrice(activePrice, activeAsset.currency)}
           </span>
           <span
-            class={`text-sm font-semibold flex items-center gap-1 px-2.5 py-0.5 rounded ${
+            class={`text-xs sm:text-sm font-semibold inline-flex items-center gap-1 px-2.5 py-0.5 rounded whitespace-nowrap shrink-0 max-w-full ${
               isPositive
                 ? "text-emerald-400 bg-emerald-500/10 border border-emerald-500/20"
                 : "text-rose-400 bg-rose-500/10 border border-rose-500/20"
@@ -912,11 +953,19 @@
               {activeChange.toFixed(2)}%
             {/if}
           </span>
+          {#if chartFearGreed && !isFiatChart}
+            <span
+              title={$language === 'en' ? 'Market Sentiment' : 'Sentimen Pasar'}
+              class={`inline-flex items-center text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded border whitespace-nowrap shrink-0 max-w-full ${getFearGreedBadgeClass(chartFearGreed.zone)}`}
+            >
+              {formatFearGreedText(chartFearGreed)}
+            </span>
+          {/if}
         </div>
       </div>
 
       <!-- Timeframe Selector + Chart Type Switcher + Force Refresh Action -->
-      <div class="flex flex-wrap items-center justify-end gap-2 ml-auto">
+      <div class="w-full sm:w-auto flex flex-wrap items-center justify-start sm:justify-end gap-2 sm:ml-auto">
         <!-- Dual-Mode Switcher: Ikon Murni -->
         <div class="flex items-center bg-slate-950/80 p-1 rounded border border-white/5">
           <button
@@ -976,16 +1025,6 @@
             </button>
           {/each}
         </div>
-
-        <button
-          type="button"
-          title={$language === 'en' ? 'Refresh chart data' : 'Segarkan data grafik'}
-          aria-label={$language === 'en' ? 'Refresh chart data' : 'Segarkan data grafik'}
-          on:click={forceRefreshChart}
-          class="p-2 bg-slate-950/80 hover:bg-slate-800 text-slate-400 hover:text-white rounded border border-white/5 transition-all cursor-pointer flex items-center justify-center"
-        >
-          <ArrowClockwise size={15} weight="bold" class={isRefreshing ? "animate-spin text-red-400" : ""} />
-        </button>
       </div>
     </div>
 

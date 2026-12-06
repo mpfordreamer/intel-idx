@@ -341,6 +341,7 @@ AssetClassType = Literal[
     "US_EQUITIES",
     "GOLD_SILVER",
     "BONDS",
+    "BTC_CRYPTO",
     # "COMMODITIES",
     "CASH_USD",
     "CASH_IDR",

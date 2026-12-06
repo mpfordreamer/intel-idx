@@ -653,3 +653,28 @@ scheduler.add_job(
     misfire_grace_time=36000,
 )
 logger.info("Scheduled Multi-Asset Advisor: 30m live telemetry sync + 3x/day session reasoning (06:15, 13:15, 21:15 WIB)")
+
+
+async def scheduled_rl_outcome_settlement():
+    """Settles due RL prediction tickets against real market prices and triggers Batch Contrastive Critic."""
+    try:
+        from app.services.rl_calibration_service import RLCalibrationService
+        res = await RLCalibrationService.evaluate_due_outcomes_and_run_critic(run_llm_critic=True)
+        logger.info(
+            f"RL outcome settlement done: settled={res.get('settled_count', 0)}, "
+            f"critic_rules={res.get('critic_rules_added', 0)}, retired={res.get('retired_count', 0)}"
+        )
+    except Exception as exc:
+        logger.warning(f"Failed RL outcome settlement cron: {exc}")
+
+
+scheduler.add_job(
+    scheduled_rl_outcome_settlement,
+    'cron',
+    hour=17,
+    minute=30,
+    id="daily_rl_outcome_settlement",
+    replace_existing=True,
+    misfire_grace_time=36000,
+)
+logger.info("Scheduled daily RL outcome settlement & Batch Contrastive Critic (17:30 UTC / 00:30 WIB)")
