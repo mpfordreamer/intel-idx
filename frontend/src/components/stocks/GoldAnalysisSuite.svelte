@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { t, language } from '../../lib/i18n';
+  import GlobalLayoutDrawer from '../layout/GlobalLayoutDrawer.svelte';
   import {
     Sparkle,
     Clock,
@@ -527,16 +528,17 @@
       </div>
     </div>
 
-    <div class="flex items-center text-xs shrink-0">
+    <div class="flex items-center gap-2 text-xs shrink-0">
+      <GlobalLayoutDrawer showAssetColumns={true} showNewsColumns={false} />
       <button
         type="button"
         on:click={loadData}
         disabled={isRefreshing}
-        title={$language === 'en' ? "Refresh gold analysis & calendar" : "Perbarui analisis emas & kalender"}
-        aria-label={$language === 'en' ? "Refresh gold analysis" : "Perbarui analisis emas"}
-        class="w-11 h-11 sm:w-9 sm:h-9 rounded bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/5 transition-all flex items-center justify-center cursor-pointer shadow-sm disabled:opacity-50"
+        title={$language === 'en' ? "Refresh Data" : "Segarkan Data"}
+        aria-label={$language === 'en' ? "Refresh Data" : "Segarkan Data"}
+        class="w-8 h-8 rounded flex items-center justify-center bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800 border border-white/10 transition-all cursor-pointer disabled:opacity-50"
       >
-        <ArrowsClockwise size={16} aria-hidden="true" class={isRefreshing ? "animate-spin text-amber-400" : "text-slate-300"} />
+        <ArrowsClockwise size={15} aria-hidden="true" class={isRefreshing ? "animate-spin text-amber-400" : ""} />
       </button>
     </div>
   </div>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
+  import { onMount, onDestroy, tick } from 'svelte';
   import { page } from '$app/stores';
   import { t, language } from '../../lib/i18n';
   import {
@@ -11,9 +11,12 @@
     isLandingChatLoading,
     lastAiCompleted,
     submitChatMessage,
+    ensureChatHistory,
+    resetChatSession,
     type ChatScope,
   } from '../../controllers/chatController';
   import {
+    ArrowsClockwise,
     ChatCircleDots,
     X,
     PaperPlaneRight,
@@ -22,13 +25,21 @@
 
   let isChatOpen = false;
   let chatBodyRef: HTMLDivElement | null = null;
+  let chatInputRef: HTMLInputElement | null = null;
   let openThinkingIds: Record<string, boolean> = {};
   let showGreenDoneAnim = false;
   let lastSeenCompletionId = '';
   let greenAnimTimer: ReturnType<typeof setTimeout> | null = null;
+  let isResetSpinning = false;
+  let resetSpinTimer: ReturnType<typeof setTimeout> | null = null;
 
   $: activeScope = ($page.url.pathname === '/' ? 'landing' : 'market') as ChatScope;
+  $: ensureChatHistory(activeScope);
   $: isLanding = activeScope === 'landing';
+
+  onMount(() => {
+    ensureChatHistory(activeScope);
+  });
   $: activeMessages = isLanding ? $landingChatMessages : $chatMessages;
   $: activeLoading = isLanding ? $isLandingChatLoading : $isChatLoading;
   $: activeInputValue = isLanding ? $landingInputChatText : $inputChatText;
@@ -51,8 +62,16 @@
     }
   }
 
+  function clearResetSpinTimer() {
+    if (resetSpinTimer) {
+      clearTimeout(resetSpinTimer);
+      resetSpinTimer = null;
+    }
+  }
+
   onDestroy(() => {
     clearGreenTimer();
+    clearResetSpinTimer();
   });
 
   function setActiveInput(val: string) {
@@ -91,6 +110,20 @@
     }
   }
 
+  async function handleResetChat() {
+    resetChatSession(activeScope);
+    openThinkingIds = {};
+    showGreenDoneAnim = false;
+    clearGreenTimer();
+    isResetSpinning = true;
+    clearResetSpinTimer();
+    resetSpinTimer = setTimeout(() => {
+      isResetSpinning = false;
+    }, 300);
+    await scrollToBottom();
+    chatInputRef?.focus();
+  }
+
   async function handleSend(e: Event) {
     e.preventDefault();
     await submitChatMessage(activeScope);
@@ -125,15 +158,31 @@
           </div>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-1.5 shrink-0">
+          <!-- Restart / New Chat Button (icon-only, left of Close) -->
+          <button
+            type="button"
+            on:click={handleResetChat}
+            class="w-8 h-8 rounded flex items-center justify-center bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800 border border-white/10 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            aria-label={$language === 'en' ? "Restart Chat" : "Mulai Chat Baru"}
+            title={$language === 'en' ? "Restart Chat" : "Mulai Chat Baru"}
+          >
+            <ArrowsClockwise
+              size={15}
+              class="transition-transform duration-300 motion-reduce:transition-none {isResetSpinning ? 'rotate-180' : ''}"
+              aria-hidden="true"
+            />
+          </button>
+
           <!-- Close Modal Button -->
           <button
             type="button"
             on:click={() => (isChatOpen = false)}
-            class="p-1.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            class="w-8 h-8 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             aria-label={$language === 'en' ? "Close Chat" : "Tutup Chat"}
+            title={$language === 'en' ? "Close Chat" : "Tutup Chat"}
           >
-            <X size={18} />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -271,6 +320,7 @@
         class="p-2.5 bg-[#0F172A] border-t border-slate-800 flex items-center gap-2 shrink-0"
       >
         <input
+          bind:this={chatInputRef}
           type="text"
           value={activeInputValue}
           on:input={handleInputChange}

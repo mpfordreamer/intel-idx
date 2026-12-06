@@ -9,6 +9,7 @@ import { t, language } from '../../lib/i18n';
     selectedChatTicker,
     isChatLoading,
     submitChatMessage,
+    ensureChatHistory,
   } from '../../controllers/chatController';
   import {
     PaperPlaneRight,
@@ -21,6 +22,10 @@ import { t, language } from '../../lib/i18n';
 
   let messagesEndRef: HTMLDivElement;
   let copiedId: string | null = null;
+
+  onMount(() => {
+    ensureChatHistory('market');
+  });
 
   async function scrollToBottom() {
     await tick();

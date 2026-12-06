@@ -34,7 +34,7 @@ from app.utils.logger import get_logger
 
 logger = get_logger("services.macro_advisor")
 
-_SCHEMA_VERSION = 7
+_SCHEMA_VERSION = 8
 _HERMES_SCORE_WEIGHT = 0.30
 _ADVISOR_CACHE_KEY = "macro:advisor:latest"
 _ADVISOR_TTL_SECONDS = 1800
@@ -63,6 +63,7 @@ _VALID_ASSETS: Tuple[str, ...] = (
     "US_EQUITIES",
     "GOLD_SILVER",
     "BONDS",
+    "BTC_CRYPTO",
     # "COMMODITIES",
     "CASH_USD",
     "CASH_IDR",
@@ -72,6 +73,7 @@ _ASSET_GROUP_MAP: Dict[str, AssetGroupType] = {
     "US_EQUITIES": "ASSETS",
     "GOLD_SILVER": "ASSETS",
     "BONDS": "ASSETS",
+    "BTC_CRYPTO": "ASSETS",
     # "COMMODITIES": "ASSETS",
     "CASH_USD": "FIAT",
     "CASH_IDR": "FIAT",
@@ -81,6 +83,7 @@ _TARGET_ROUTE_MAP: Dict[str, str] = {
     "US_EQUITIES": "/market-system?market=us",
     "GOLD_SILVER": "/market-system?market=xau",
     "BONDS": "/market-system?market=macro",
+    "BTC_CRYPTO": "/market-system?market=btc",
     # "COMMODITIES": "/market-system?market=all",
     "CASH_USD": "/market-system?market=macro",
     "CASH_IDR": "/market-system?market=macro",
@@ -200,8 +203,9 @@ class MacroAdvisorService:
         reports = data.get("sub_agent_reports") or []
         focus = data.get("primary_focus_decision") or {}
         return (
-            len(reports) >= 6
+            len(reports) >= 7
             and all(r.get("asset_class") in _VALID_ASSETS and "best_horizon" in r for r in reports)
+            and any(r.get("asset_class") == "BTC_CRYPTO" for r in reports)
             and isinstance(focus.get("priority_1_group_decision"), dict)
             and isinstance(focus.get("priority_2_subclass_selection"), dict)
             and all("tier_1_score" in r and "upside_opportunity_score" in r for r in reports)
@@ -370,12 +374,14 @@ class MacroAdvisorService:
         force_refresh: bool = False,
         skip_llm: bool = False,
     ) -> MacroAssetAdvisorResponse:
+        from app.services.fundamental_service import FundamentalAIService
         from app.services.hermes_service import HermesService
         from app.services.macro_service import MacroService
         from app.services.market_data_service import MarketDataService
         from app.services.trading_council_service import TradingCouncilService
         from app.services.xau_service import XAUService
 
+        fund_svc = FundamentalAIService()
         hermes_svc = HermesService()
         macro_svc = MacroService()
         xau_svc = XAUService()
@@ -397,6 +403,8 @@ class MacroAdvisorService:
             MarketDataService.get_daily_candles_for_indicators("USDIDR"),
             MarketDataService.get_daily_candles_for_indicators("DXY"),
             self._gather_categorized_news_buckets(),
+            MarketDataService.get_daily_candles_for_indicators("BTC"),
+            fund_svc.get_btc_fundamental(),
             return_exceptions=True,
         )
 
@@ -407,6 +415,9 @@ class MacroAdvisorService:
         bonds_tel = results[4] if isinstance(results[4], dict) else {}
         cal_events = results[5] if isinstance(results[5], list) else []
 
+        btc_bars = results[15] if isinstance(results[15], list) else []
+        btc_intel = None if isinstance(results[16], Exception) else results[16]
+
         candle_map = {
             "IHSG": results[6] if isinstance(results[6], list) else [],
             "SPX": results[7] if isinstance(results[7], list) else [],
@@ -416,6 +427,7 @@ class MacroAdvisorService:
             "US10Y": results[11] if isinstance(results[11], list) else [],
             "USDIDR": results[12] if isinstance(results[12], list) else [],
             "DXY": results[13] if isinstance(results[13], list) else [],
+            "BTC": btc_bars,
         }
         news_buckets = results[14] if isinstance(results[14], dict) else {cat: [] for cat in _VALID_NEWS_CATS}
 
@@ -434,6 +446,7 @@ class MacroAdvisorService:
             "US10Y": "NEUTRAL",
             "USDIDR": "NEUTRAL",
             "DXY": "NEUTRAL",
+            "BTC": "NEUTRAL",
         }
         tech_map: Dict[str, Dict[str, Any]] = {
             sym: TechnicalIndicatorService.analyze_candles(bars, macro_bias=bias_hints[sym])
@@ -444,7 +457,16 @@ class MacroAdvisorService:
             idx_macro, us_macro, comm_charts, cal_events, gold_intel, bonds_tel, fx_cash_tel
         )
         baseline_reports = self._build_baseline_subagent_reports(
-            idx_macro, us_macro, gold_intel, comm_charts, bonds_tel, fx_cash_tel, tech_map, news_buckets
+            idx_macro,
+            us_macro,
+            gold_intel,
+            comm_charts,
+            bonds_tel,
+            fx_cash_tel,
+            tech_map,
+            news_buckets,
+            btc_intel=btc_intel,
+            btc_bars=btc_bars,
         )
         baseline_fx_verdict = self._build_baseline_fx_verdict(fx_cash_tel, tech_map)
         baseline_focus = self._derive_primary_focus_decision(baseline_reports)
@@ -456,6 +478,31 @@ class MacroAdvisorService:
         regime_id, regime_en = self._derive_regime_labels(baseline_reports)
         news_syn_id = self._default_macro_news_synthesis(idx_macro, us_macro, baseline_digests, lang="id")
         news_syn_en = self._default_macro_news_synthesis(idx_macro, us_macro, baseline_digests, lang="en")
+
+        asset_cal_weights: Dict[str, float] = {}
+        active_lessons: List[Dict[str, Any]] = []
+        active_lesson_ids: List[int] = []
+        try:
+            from app.services.rl_calibration_service import RLCalibrationService
+            rl_contexts = await asyncio.gather(
+                *[
+                    RLCalibrationService.get_calibration_context("MACRO_ADVISOR", r.asset_class, macro_regime)
+                    for r in baseline_reports
+                ],
+                return_exceptions=True,
+            )
+            seen_lid: set[int] = set()
+            for r, r_ctx in zip(baseline_reports, rl_contexts):
+                if isinstance(r_ctx, dict):
+                    asset_cal_weights[r.asset_class] = float((r_ctx.get("calibration") or {}).get("weight", _HERMES_SCORE_WEIGHT))
+                    for l_item in (r_ctx.get("lessons") or [])[:3]:
+                        lid = int(l_item.get("id") or 0)
+                        if lid and lid not in seen_lid:
+                            seen_lid.add(lid)
+                            active_lesson_ids.append(lid)
+                            active_lessons.append(l_item)
+        except Exception as rl_err:
+            logger.debug(f"[MacroAdvisorService] RL calibration context lookup skipped: {rl_err}")
 
         used_hermes = False
         if not skip_llm:
@@ -470,6 +517,7 @@ class MacroAdvisorService:
                     baseline_focus,
                     baseline_fx_verdict,
                     news_buckets,
+                    rl_lessons=active_lessons[:5],
                 ),
                 return_exceptions=True,
             )
@@ -491,7 +539,7 @@ class MacroAdvisorService:
                 if hermes_verdict_res.get("macro_regime_label_en"):
                     regime_en = _sanitize_text(hermes_verdict_res["macro_regime_label_en"])
                 self._merge_hermes_subagent_updates(baseline_reports, hermes_verdict_res.get("sub_agents"))
-                self._sync_decisions_with_scores(baseline_reports)
+                self._sync_decisions_with_scores(baseline_reports, calibrated_weights=asset_cal_weights)
                 baseline_focus = self._derive_primary_focus_decision(
                     baseline_reports, hermes_override=hermes_verdict_res.get("primary_focus_decision")
                 )
@@ -500,9 +548,43 @@ class MacroAdvisorService:
                 baseline_st = self._merge_horizon(baseline_st, hermes_verdict_res.get("short_term_decision"))
                 baseline_lt = self._merge_horizon(baseline_lt, hermes_verdict_res.get("long_term_decision"))
 
-        self._sync_decisions_with_scores(baseline_reports)
+        self._sync_decisions_with_scores(baseline_reports, calibrated_weights=asset_cal_weights)
         if not used_hermes:
             baseline_focus = self._derive_primary_focus_decision(baseline_reports)
+
+        if used_hermes:
+            try:
+                from app.services.rl_calibration_service import RLCalibrationService
+                sym_map = {
+                    "IDX_EQUITIES": "IHSG",
+                    "US_EQUITIES": "SPX",
+                    "GOLD_SILVER": "XAU",
+                    "BONDS": "US10Y",
+                    "BTC_CRYPTO": "BTC",
+                    "CASH_USD": "USDIDR",
+                    "CASH_IDR": "USDIDR",
+                }
+                for rep in baseline_reports:
+                    bm = sym_map.get(rep.asset_class, rep.benchmark_ticker)
+                    pts = (candle_map.get(bm) or [])
+                    entry_px = float(pts[-1].get("close") or 0.0) if pts else 0.0
+                    if entry_px > 0:
+                        await RLCalibrationService.record_prediction_tickets(
+                            scope="MACRO_ADVISOR",
+                            asset_or_ticker=rep.asset_class,
+                            benchmark_symbol=bm,
+                            macro_regime=macro_regime,
+                            action=rep.best_horizon_decision,
+                            quant_score=rep.quant_score,
+                            hermes_score=rep.hermes_ai_score,
+                            blended_score=rep.best_horizon_score,
+                            applied_weight=float(rep.hermes_weight_pct or 30) / 100.0,
+                            entry_price=entry_px,
+                            active_lesson_ids=active_lesson_ids[:5],
+                            catalyst_summary=rep.newbie_action_en or rep.reasoning_en,
+                        )
+            except Exception as rl_rec_err:
+                logger.debug(f"[MacroAdvisorService] RL outcome recording skipped: {rl_rec_err}")
 
         # Sort reports with chosen_group first, descending by highest-horizon score & upside
         chosen_grp = baseline_focus.priority_1_group_decision.chosen_group
@@ -575,11 +657,16 @@ class MacroAdvisorService:
         return _clamp_score(base)
 
     @staticmethod
-    def _sync_decisions_with_scores(reports: List[AssetClassSubAgentReport]) -> None:
+    def _sync_decisions_with_scores(
+        reports: List[AssetClassSubAgentReport],
+        calibrated_weights: Optional[Dict[str, float]] = None,
+    ) -> None:
         """Enforce ASSETS 5-class rules vs FIAT strict HOLD/INVEST binary rules across all horizons."""
         for rep in reports:
             rep.asset_group = _ASSET_GROUP_MAP.get(rep.asset_class, "ASSETS")
             rep.target_route = _TARGET_ROUTE_MAP.get(rep.asset_class, "/market-system?market=macro")
+            if getattr(rep, "_correction_cap", False) and rep.tier_3_score >= 60:
+                rep.tier_3_score = max(48, rep.tier_3_score - 6)
             raw_top_down = _clamp_score(
                 round(0.40 * rep.tier_1_score + 0.30 * rep.tier_2_score + 0.30 * rep.tier_3_score)
             )
@@ -603,8 +690,9 @@ class MacroAdvisorService:
             rep.best_horizon = "SHORT_TERM" if rep.short_term_score >= raw_long_term else "LONG_TERM"
             rep.quant_score = raw_best
 
-            blended_best, weight_pct = _blend_quant_and_hermes(raw_best, rep.hermes_ai_score)
-            blended_top, _ = _blend_quant_and_hermes(raw_top_down, rep.hermes_ai_score)
+            eff_weight = float((calibrated_weights or {}).get(rep.asset_class, _HERMES_SCORE_WEIGHT))
+            blended_best, weight_pct = _blend_quant_and_hermes(raw_best, rep.hermes_ai_score, weight=eff_weight)
+            blended_top, _ = _blend_quant_and_hermes(raw_top_down, rep.hermes_ai_score, weight=eff_weight)
             rep.best_horizon_score = blended_best
             rep.top_down_score = blended_top
             rep.hermes_weight_pct = weight_pct
@@ -613,6 +701,10 @@ class MacroAdvisorService:
             _, st_act = mapper(rep.short_term_score)
             _, lt_act = mapper(rep.long_term_score)
             best_health, best_act = mapper(rep.best_horizon_score)
+            if rep.asset_group == "ASSETS" and rep.tier_3_score < 48 and best_act == "BUY":
+                best_act = "ACCUMULATION"
+            if rep.asset_group == "ASSETS" and rep.tier_3_score < 48 and st_act == "BUY":
+                st_act = "ACCUMULATION"
 
             rep.best_horizon_decision = best_act
             rep.health_label = _clean_label(best_health)
@@ -790,13 +882,46 @@ class MacroAdvisorService:
         from app.services.us_stock_service import USStockService
 
         buckets: Dict[str, List[CategorizedNewsItem]] = {cat: [] for cat in _VALID_NEWS_CATS}
-        seen_titles: set[str] = set()
+        seen_token_sets: Dict[str, List[tuple[set[str], int]]] = {cat: [] for cat in _VALID_NEWS_CATS}
+
+        def _source_tier(source_str: str) -> int:
+            low_s = str(source_str or "").lower()
+            if any(k in low_s for k in ("fed", "bank indonesia", "bi", "bps", "ojk", "bei", "idx", "bls", "treasury")):
+                return 1
+            if any(k in low_s for k in ("reuters", "bloomberg", "wsj", "financial times", "kontan", "bisnis", "cnbc")):
+                return 2
+            if any(k in low_s for k in ("marketwatch", "kitco", "coindesk", "idn", "investor", "gold wire")):
+                return 3
+            return 4
+
+        def _title_tokens(txt: str) -> set[str]:
+            return {w for w in re.findall(r"[a-z0-9]{3,}", txt.lower()) if w not in ("the", "and", "for", "with", "dari", "yang", "dan", "ini")}
 
         def _add(cat: str, title: str, source: str, url: str = "", pub: str = "", impact: str = "MEDIUM") -> None:
             clean_t = str(title or "").strip()
-            if not clean_t or clean_t.lower() in seen_titles or len(buckets[cat]) >= 8:
+            if not clean_t:
                 return
-            seen_titles.add(clean_t.lower())
+            toks = _title_tokens(clean_t)
+            tier = _source_tier(source)
+            # Jaccard title deduplication (>= 0.60) prevents repeated syndicated headlines inflating conviction
+            for idx_ex, (ex_toks, ex_tier) in enumerate(seen_token_sets[cat]):
+                union_len = len(toks | ex_toks)
+                if union_len > 0 and (len(toks & ex_toks) / union_len) >= 0.60:
+                    if tier < ex_tier and idx_ex < len(buckets[cat]):
+                        clean_src = _clean_label(source) or "Market Feed"
+                        buckets[cat][idx_ex] = CategorizedNewsItem(
+                            title=clean_t,
+                            source=clean_src,
+                            url=str(url or "").strip(),
+                            published_at=str(pub or "").strip(),
+                            sentiment="NEUTRAL",
+                            impact="HIGH" if tier == 1 else impact,
+                        )
+                        seen_token_sets[cat][idx_ex] = (toks, tier)
+                    return
+            if len(buckets[cat]) >= 8:
+                return
+            seen_token_sets[cat].append((toks, tier))
             clean_src = _clean_label(source) or "Market Feed"
             buckets[cat].append(
                 CategorizedNewsItem(
@@ -805,7 +930,7 @@ class MacroAdvisorService:
                     url=str(url or "").strip(),
                     published_at=str(pub or "").strip(),
                     sentiment="NEUTRAL",
-                    impact=impact,
+                    impact="HIGH" if tier == 1 else impact,
                 )
             )
 
@@ -920,6 +1045,9 @@ class MacroAdvisorService:
         if not buckets["GLOBAL_MACRO"] and buckets["US_MACRO"]:
             buckets["GLOBAL_MACRO"].extend(buckets["US_MACRO"][:3])
 
+        for cat in _VALID_NEWS_CATS:
+            buckets[cat].sort(key=lambda item: (0 if item.impact == "HIGH" else 1))
+
         return buckets
 
     @staticmethod
@@ -933,8 +1061,15 @@ class MacroAdvisorService:
         fx_cash_tel: Dict[str, Any],
     ) -> List[MacroForecastMetric]:
         def _find_var(source_dict: Dict[str, Any], prefix: str) -> Dict[str, Any]:
-            for item in source_dict.get("evaluated_variables") or []:
-                name = str(item.get("variable_name") or item.get("variable_name_en") or "").lower()
+            items = (source_dict.get("evaluated_indicators") or source_dict.get("evaluated_variables") or [])
+            for item in items:
+                name = str(
+                    item.get("indicator_name")
+                    or item.get("indicator_name_en")
+                    or item.get("variable_name")
+                    or item.get("variable_name_en")
+                    or ""
+                ).lower()
                 if prefix in name:
                     return item
             return {}
@@ -1090,6 +1225,8 @@ class MacroAdvisorService:
         fx_cash_tel: Dict[str, Any],
         tech_map: Dict[str, Dict[str, Any]],
         news_buckets: Optional[Dict[str, List[CategorizedNewsItem]]] = None,
+        btc_intel: Any = None,
+        btc_bars: Optional[List[Dict[str, Any]]] = None,
     ) -> List[AssetClassSubAgentReport]:
         buckets = news_buckets or {}
 
@@ -1116,12 +1253,21 @@ class MacroAdvisorService:
         curve_10_3m = bonds_tel.get("ust_10y_3m_spread")
         policy_spread = fx_cash_tel.get("policy_rate_spread")
 
+        def _tech_score_with_dist(sym: str) -> int:
+            raw = int(tech_map[sym].get("technical_score") or 50)
+            posture = (tech_map[sym].get("distribution_profile") or {}).get("market_posture")
+            if posture == "CORRECTION":
+                return max(20, raw - 8)
+            if posture == "PRESSURE":
+                return max(20, raw - 4)
+            return raw
+
         # 1. IDX_EQUITIES (ASSETS)
         idx_tech = self._to_tech_summary(tech_map["IHSG"])
         idx_macro_base = float(idx_macro.get("composite_macro_score") or 52.0)
         idx_t1 = _clamp_score(idx_macro_base - max(0.0, usdidr_chg * 10.0) + (4.0 if usdidr_chg < -0.2 else 0.0))
         idx_t2 = _clamp_score(idx_macro_base + (6.0 if (policy_spread or 0) >= 1.25 else -4.0) + (-5.0 if (bi_rate or 0) >= 6.0 else 4.0))
-        idx_t3 = int(tech_map["IHSG"].get("technical_score") or 50)
+        idx_t3 = _tech_score_with_dist("IHSG")
         idx_stance = _clean_label(idx_macro.get("stance_badge") or "SIDEWAYS")
         idx_ojk = _sanitize_text(idx_macro.get("ojk_credit_growth_display") or "Kredit OJK dan rotasi perbankan besar menjadi penopang utama BEI.")
         idx_concl_id = _sanitize_text(idx_macro.get("summary_conclusion") or "IHSG menghadapi keseimbangan antara fundamental domestik dan tekanan kurs.")
@@ -1135,7 +1281,7 @@ class MacroAdvisorService:
         us_macro_base = float(us_macro.get("composite_macro_score") or 54.0)
         us_t1 = _clamp_score(us_macro_base - (6.0 if (us10 or 0) >= 4.35 else 0.0) - (5.0 if (fed_rate or 0) >= 4.5 else 0.0))
         us_t2 = _clamp_score(us_macro_base + (6.0 if (curve_10_3m or 0) > 0 else -6.0) + (4.0 if dxy_chg < 0 else -4.0))
-        us_t3 = int(tech_map["SPX"].get("technical_score") or 50)
+        us_t3 = _tech_score_with_dist("SPX")
         us_concl_id = _sanitize_text(us_macro.get("summary_conclusion") or "Ekuitas AS ditopang laba teknologi namun sensitif terhadap lonjakan yield US 10Y.")
         us_concl_en = _sanitize_text(us_macro.get("summary_conclusion_en") or "US stocks track AI earnings against elevated Treasury yields.")
         us_drivers = [_clean_label(x) for x in (us_macro.get("leading_sectors") or [])[:3]] or ["Teknologi & AI", "Keuangan"]
@@ -1181,6 +1327,47 @@ class MacroAdvisorService:
         # comm_t2 = _clamp_score(18.0 + breadth_ratio * 68.0)
         # comm_t3 = int(tech_map["BRENT"].get("technical_score") or 50)
 
+        # 5. BTC_CRYPTO (ASSETS)
+        from app.services.fundamental_calculator import FundamentalCalculator
+        days_since_halving, phase_code, phase_label = FundamentalCalculator.evaluate_bitcoin_halving_cycle()
+        btc_px: Optional[float] = (
+            float(btc_intel.spot_price_usd)
+            if (btc_intel is not None and getattr(btc_intel, "spot_price_usd", None))
+            else (float(btc_bars[-1]["close"]) if (btc_bars and len(btc_bars) >= 1 and btc_bars[-1].get("close")) else None)
+        )
+        btc_chg: float = (
+            float(btc_intel.change_24h_pct)
+            if (btc_intel is not None and getattr(btc_intel, "change_24h_pct", None) is not None)
+            else (
+                round(((float(btc_bars[-1]["close"]) - float(btc_bars[-2]["close"])) / float(btc_bars[-2]["close"])) * 100.0, 2)
+                if (btc_bars and len(btc_bars) >= 2 and float(btc_bars[-2].get("close") or 0) > 0)
+                else 0.0
+            )
+        )
+        if btc_intel is not None and getattr(btc_intel, "days_since_halving", None):
+            days_since_halving = int(btc_intel.days_since_halving)
+        if btc_intel is not None and getattr(btc_intel, "halving_phase_label", None):
+            phase_label = str(btc_intel.halving_phase_label)
+        btc_etf_inflow = getattr(btc_intel, "etf_net_inflow_7d_usd_million", None) if btc_intel is not None else None
+        btc_tech = self._to_tech_summary(tech_map.get("BTC") or {})
+        phase_bonus = 4.0 if ("BULL" in str(phase_code).upper() or "ACCUM" in str(phase_code).upper()) else 0.0
+        etf_bonus = 5.0 if (btc_etf_inflow is not None and float(btc_etf_inflow) > 0) else (-4.0 if (btc_etf_inflow is not None and float(btc_etf_inflow) < 0) else 0.0)
+        btc_t1 = _clamp_score(us_macro_base - dxy_chg * 14.0 + (5.0 if (fed_rate or 0) <= 4.25 else -4.0))
+        btc_t2 = _clamp_score(52.0 + btc_chg * 6.0 + phase_bonus + etf_bonus)
+        btc_t3 = _tech_score_with_dist("BTC") if "BTC" in tech_map else 50
+        btc_disp_clean = f"${float(btc_px):,.0f}" if btc_px else "level saat ini"
+        btc_disp_clean_en = f"${float(btc_px):,.0f}" if btc_px else "current levels"
+        btc_etf_id = (
+            f"Arus dana ETF Spot 7H ${float(btc_etf_inflow):+,.1f}M"
+            if btc_etf_inflow is not None
+            else f"Siklus halving hari ke-{days_since_halving} ({phase_label})"
+        )
+        btc_etf_en = (
+            f"7D Spot ETF net flow ${float(btc_etf_inflow):+,.1f}M"
+            if btc_etf_inflow is not None
+            else f"Halving cycle day {days_since_halving} ({phase_label})"
+        )
+
         # 6. CASH_USD (FIAT -> HOLD or INVEST)
         dxy_tech_score = int(tech_map["DXY"].get("technical_score") or 50)
         fx_tech = self._to_tech_summary(tech_map["USDIDR"])
@@ -1218,6 +1405,11 @@ class MacroAdvisorService:
             "Berita komoditas memantau permintaan bank sentral atas aset aman emas dan perak.",
             "Precious metals news tracks central bank buying and safe-haven demand.",
         )
+        btc_n_id, btc_n_en = _lead_news(
+            ("CRYPTO", "GLOBAL_MACRO"),
+            "Berita aset digital menyoroti arus dana ETF Spot Bitcoin serta likuiditas global.",
+            "Digital asset news watches Spot Bitcoin ETF flows and global dollar liquidity.",
+        )
         bond_n_id, bond_n_en = _lead_news(
             ("INDONESIAN_MACRO", "US_MACRO"),
             "Berita obligasi mencermati pergerakan imbal hasil surat utang pemerintah.",
@@ -1235,6 +1427,8 @@ class MacroAdvisorService:
         us_out_en = f"{us_n_en} With US policy rates at {fed_disp_clean} and 10Y yields at {us10_disp_clean}, focus on steady dollar-cost averaging on pullbacks rather than chasing spikes."
         gold_out_id = f"{gold_n_id} Dengan harga emas di {gold_disp_clean}, logam mulia berfungsi sebagai penjaga nilai kekayaan; cicil bertahap saat harga datar atau turun ringan."
         gold_out_en = f"{gold_n_en} With gold near {gold_disp_clean_en}, precious metals act as long-term insurance for your savings; add gradually on dips instead of buying sharp jumps."
+        btc_out_id = f"{btc_n_id} Di kisaran {btc_disp_clean} ({btc_chg:+.2f}%), Bitcoin sangat sensitif pada likuiditas global; masuk bertahap saat terkoreksi wajar dan hindari mengejar lonjakan mendadak."
+        btc_out_en = f"{btc_n_en} Trading near {btc_disp_clean_en} ({btc_chg:+.2f}%), Bitcoin tracks global dollar liquidity closely; build positions gradually on pullbacks rather than chasing sharp spikes."
         bond_out_id = f"{bond_n_id} Imbal hasil SBN sekitar {id10_disp_clean} vs AS {us10_disp_clean} memberi pemasukan bunga tetap; pilih obligasi negara tenor pendek agar lebih tenang."
         bond_out_en = f"{bond_n_en} Government yields near {id10_disp_clean} locally and {us10_disp_clean} in the US offer steady income; stick to shorter maturities while global yields swing."
         usd_out_id = f"{usd_n_id} Kurs {fx_disp_clean} dan indeks Dolar {dxy_disp_clean} membuat simpanan Dolar berguna menjaga daya beli; pindahkan bertahap ke investasi bila Dolar mulai turun."
@@ -1288,6 +1482,19 @@ class MacroAdvisorService:
              bond_out_id,
              bond_out_en,
              ["SBN Ritel", "ORI", "FR Tenor 3-10Y"]),
+            ("BTC_CRYPTO", "Bitcoin (BTC)", "Bitcoin (BTC)", "BTC", "bitcoin_halving_etf_flows", btc_t1, btc_t2, btc_t3, btc_tech,
+             f"DXY ({dxy_chg:+.2f}%) & arah bunga The Fed ({fed_rate if fed_rate is not None else '-'}%) mengarahkan likuiditas aset kripto.",
+             f"DXY ({dxy_chg:+.2f}%) and Fed rate ({fed_rate if fed_rate is not None else '-'}%) steer global crypto liquidity.",
+             f"Bitcoin {btc_disp_clean} ({btc_chg:+.2f}%) | {btc_etf_id}.",
+             f"Bitcoin {btc_disp_clean_en} ({btc_chg:+.2f}%) | {btc_etf_en}.",
+             f"BTC RSI {btc_tech.rsi_14:.1f} (EMA21 {btc_tech.ma_distance_pct:+.2f}%, {btc_tech.smc_bias}).",
+             f"BTC RSI {btc_tech.rsi_14:.1f} (EMA21 {btc_tech.ma_distance_pct:+.2f}%, {btc_tech.smc_bias}).",
+             ["Arus Masuk ETF Spot BTC", "Siklus Pasca Halving"], ["Penguatan DXY", "Volatilitas Leverage"],
+             f"Bitcoin di {btc_disp_clean} ({btc_chg:+.2f}%), fase {phase_label}.",
+             f"Bitcoin trades at {btc_disp_clean_en} ({btc_chg:+.2f}%) in {phase_label}.",
+             btc_out_id,
+             btc_out_en,
+             ["BTC", "$IBIT", "$FBTC", "$MSTR"]),
             # ("COMMODITIES", "Commodities", "Commodities", "WTI, Copper & Agri", "/api/v1/macro/commodities/charts", comm_t1, comm_t2, comm_t3, comm_tech,
             #  f"Permintaan manufaktur global dan DXY ({dxy_chg:+.2f}%) menentukan arah bahan baku.",
             #  f"Global PMI and DXY ({dxy_chg:+.2f}%) dictate physical commodity trend.",
@@ -1561,7 +1768,8 @@ class MacroAdvisorService:
         compact_metrics = [{"key": m.indicator_key, "cur": m.current_display, "est": m.forecast_display} for m in metrics]
         sys_msg = (
             f"Role: Direct Macro & Market News Analyst. {CAVEMAN_CORE_RULE}\n"
-            "Think step by step internally inside <think>...</think>, then output terse Caveman-style straight conclusions in JSON.\n"
+            "Think step by step internally inside <think>...</think>: weight HIGH/official Tier-1 sources over noisy portals, "
+            "trace Order-1 direct asset impact -> Order-2 FX/yield transmission, and note if headlines conflict with actual market pricing.\n"
             "Rules: NEVER mention AI/model/Hermes Thinking in text. NEVER output % portfolio allocation. NEVER use underscores inside text.\n"
             "Output STRICT JSON ONLY. Keys:\n"
             '{"macro_news_synthesis_id":"2 crisp direct sentences ID","macro_news_synthesis_en":"2 crisp direct sentences EN",'
@@ -1597,6 +1805,7 @@ class MacroAdvisorService:
         baseline_focus: PrimaryFocusDecision,
         fx_verdict: FxSavingVerdict,
         buckets: Dict[str, List[CategorizedNewsItem]],
+        rl_lessons: Optional[List[Dict[str, Any]]] = None,
     ) -> Optional[Dict[str, Any]]:
         dossiers = [
             {
@@ -1629,8 +1838,11 @@ class MacroAdvisorService:
         news_titles = {k: [a.title[:80] for a in (buckets.get(k) or [])[:2]] for k in _VALID_NEWS_CATS}
         sys_msg = (
             f"Role: Personal Financial Advisor using Top-Down & Quantitative Upside Thinking Mode. {CAVEMAN_CORE_RULE}\n"
-            "Think deeply in <think>...</think> evaluating: (1) Macro Tier 1, (2) Sector/Yield Tier 2, "
-            "(3) 4 Equal Technical Pillars 0-100 each (p1_mom RSI+SignalMA, p2_trend EMA21/SMA50, p3_bb %B/Expanding, p4_smc), and (4) Upside Opportunity.\n"
+            "Think deeply in <think>...</think> following this disciplined checklist:\n"
+            "  (1) Evaluate Tier-1 Macro, Tier-2 Sector/Yields, Tier-3 Technicals, and Upside.\n"
+            "  (2) ANTI-DOUBLE-COUNTING: Do not penalize or boost factors a second time via t1_delta/t2_delta/t3_delta if already reflected in quant scores.\n"
+            "  (3) ORDER 1->2->3 & PRICED-IN CHECK: Trace direct vs FX/rate spillover; stay cautious if headlines sound bullish while RSI/SMA trend weakens.\n"
+            "  (4) ADVERSARIAL SELF-CRITIQUE & INVALIDATION: Briefly check what could break your thesis and anchor a clear numeric invalidation trigger (price/yield/spread).\n"
             "DECISION PRIORITY ORDER:\n"
             "  STEP 1 (PRIORITY 1): Decide 'chosen_group' FIRST ('ASSETS' vs 'FIAT') based on upside opportunity, macro, and technical alignment.\n"
             "  STEP 2 (PRIORITY 2): Pick 'chosen_asset_class' STRICTLY INSIDE 'chosen_group'.\n"
@@ -1640,22 +1852,31 @@ class MacroAdvisorService:
             "  - NO diplomatic fluff ('tends to be', 'both sides'). Be clear and cite real economic numbers.\n"
             "  - NEVER output portfolio % allocation.\n"
             "  - FIAT cards (CASH_USD, CASH_IDR) MUST use HOLD or INVEST logic; ASSETS cards use BUY/ACCUMULATION/WAIT_AND_SEE/BE_CAREFUL/SELL.\n"
-            "  - Keep newbie_action_id/en crisp (1 sentence), while writing outlook_id/en in warm, easy-to-read everyday Financial Advisor language for normal people: cite 1 simple relevant news from Headlines + 1-2 simple data points (rate, currency, yield, or price) + 1 practical everyday action advice (avoid technical jargon like BOS/SMC/EMA).\n"
+            "  - Keep newbie_action_id/en crisp (1 sentence), while writing outlook_id/en in warm, easy-to-read everyday Financial Advisor language for normal people: cite 1 simple relevant news from Headlines + 1-2 simple data points (rate, currency, yield, or price) + 1 clear trigger to watch if wrong + 1 practical everyday action advice (avoid technical jargon like BOS/SMC/EMA).\n"
             "  - Output 'hermes_score' (0-100 integer) per sub_agent representing 30% of the final blended decision (<=50 Hold Cash/Sell, 51-61 Accumulate, >=62 Buy/Invest), plus optional integer deltas (-6 to +6) via t1_delta/t2_delta/t3_delta.\n"
             "Output STRICT JSON ONLY after </think>:\n"
             '{"primary_focus_decision":{"priority_1_group_decision":{"chosen_group":"ASSETS|FIAT","group_rationale_id":"...","group_rationale_en":"..."},'
             '"priority_2_subclass_selection":{"chosen_asset_class":"ASSET_KEY","subclass_rationale_id":"...","subclass_rationale_en":"..."}},'
             '"fx_saving_verdict":{"preferred_currency":"USD|IDR|BALANCED","headline_id":"...","headline_en":"...","summary_id":"...","summary_en":"..."},'
             '"sub_agents":{"IDX_EQUITIES":{"hermes_score":60,"t1_delta":0,"t2_delta":0,"t3_delta":0,"newbie_action_id":"...","newbie_action_en":"...","outlook_id":"...","outlook_en":"..."},'
-            '"US_EQUITIES":{...},"GOLD_SILVER":{...},"BONDS":{...},"CASH_USD":{...},"CASH_IDR":{...}}}'
+            '"US_EQUITIES":{...},"GOLD_SILVER":{...},"BONDS":{...},"BTC_CRYPTO":{...},"CASH_USD":{...},"CASH_IDR":{...}}}'
         )
+        lessons_txt = ""
+        if rl_lessons:
+            lessons_lines = [
+                f"- [{l.get('asset_or_ticker', 'ALL')} | {l.get('trap_pattern', 'RULE')}] {l.get('distilled_rule', '')}"
+                for l in rl_lessons[:5]
+                if l.get("distilled_rule")
+            ]
+            if lessons_lines:
+                lessons_txt = "\nFinMemVerifiedLessons:\n" + "\n".join(lessons_lines)
         usr_msg = (
             f"BaselinePriority1:{baseline_focus.priority_1_group_decision.chosen_group} "
             f"Priority2:{baseline_focus.priority_2_subclass_selection.chosen_asset_class}\n"
             f"IDX:{idx_macro.get('composite_macro_score')} US:{us_macro.get('composite_macro_score')} "
             f"FX:{fx_verdict.usd_idr_display} Spread:{fx_verdict.rate_spread_display}\n"
             f"Metrics:{json.dumps([{'k':m.indicator_key,'c':m.current_display,'f':m.forecast_display} for m in metrics])}\n"
-            f"SubAgents:{json.dumps(dossiers, ensure_ascii=False)}\nHeadlines:{json.dumps(news_titles, ensure_ascii=False)}"
+            f"SubAgents:{json.dumps(dossiers, ensure_ascii=False)}\nHeadlines:{json.dumps(news_titles, ensure_ascii=False)}{lessons_txt}"
         )
         try:
             raw = await asyncio.wait_for(

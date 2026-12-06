@@ -122,28 +122,28 @@
 </script>
 
 <article
-  class="bg-[#0A0E17] hover:bg-[#0E1422] rounded p-4 md:p-5 flex flex-col justify-between transition-all duration-200 group relative shadow-md {isSelected ? 'ring-1 ring-[#E1242E] bg-[#0E1422]' : ''}"
+  class="min-w-0 overflow-hidden bg-[#0A0E17] hover:bg-[#0E1422] rounded p-4 md:p-5 flex flex-col justify-between transition-all duration-200 group relative shadow-md {isSelected ? 'ring-1 ring-[#E1242E] bg-[#0E1422]' : ''}"
 >
   <!-- Top Header: Ticker, Badges & 24h Change -->
-  <div>
-    <div class="flex items-start justify-between gap-2 mb-2">
-      <div class="flex items-center gap-2 flex-wrap">
+  <div class="min-w-0">
+    <div class="flex items-start justify-between gap-2 mb-2 min-w-0">
+      <div class="flex items-center gap-2 flex-wrap min-w-0 flex-1">
         <button
           type="button"
           on:click={() => onOpenDetails(stock)}
-          class="font-outfit font-extrabold text-lg text-white tracking-tight group-hover:text-[#E1242E] hover:underline transition-colors text-left cursor-pointer"
+          class="font-outfit font-extrabold text-lg text-white tracking-tight group-hover:text-[#E1242E] hover:underline transition-colors text-left cursor-pointer truncate max-w-full"
         >
           {stock.ticker}
         </button>
         <span
-          class={`text-[10px] font-bold px-2 py-0.5 rounded border uppercase tracking-wider ${marketBadge}`}
+          class={`inline-flex items-center whitespace-nowrap max-w-full text-[10px] font-bold px-2 py-0.5 rounded border uppercase tracking-wider ${marketBadge}`}
         >
           {stock.market}
         </span>
       </div>
 
       <span
-        class={`text-xs font-semibold flex items-center gap-0.5 px-2 py-0.5 rounded ${
+        class={`text-xs font-semibold inline-flex items-center gap-0.5 px-2 py-0.5 rounded whitespace-nowrap shrink-0 ${
           isPositive
             ? "text-emerald-400 bg-emerald-500/10"
             : "text-rose-400 bg-rose-500/10"
@@ -172,19 +172,19 @@
     <!-- Congress Trades Pill -->
 
     {#if stock.congress_trades_count > 0}
-      <div class="mb-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-[10px] text-purple-300 font-medium">
-        <Scales size={12} />
+      <div class="mb-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-[10px] text-purple-300 font-medium whitespace-nowrap max-w-full truncate">
+        <Scales size={12} class="shrink-0" />
         <span>{stock.congress_trades_count} {$language === 'en' ? 'US Congress Trades' : 'Transaksi Kongres AS'}</span>
       </div>
     {/if}
 
     <!-- Hermes AI: Trading Style & Jumbo Dividen Badges -->
     {#if tradingStyleConfig || stock.is_jumbo_dividend}
-      <div class="flex flex-wrap items-center gap-1.5 mb-2">
+      <div class="flex flex-wrap items-center gap-1.5 mb-2 max-w-full">
         {#if tradingStyleConfig}
           <div
             title={tradingStyleConfig.tooltip}
-            class={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-bold tracking-wider ${tradingStyleConfig.cls}`}
+            class={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-bold tracking-wider whitespace-nowrap max-w-full truncate ${tradingStyleConfig.cls}`}
           >
             <ChartLineUp size={12} class="shrink-0" />
             <span>{tradingStyleConfig.label}</span>
@@ -192,7 +192,7 @@
         {/if}
 
         {#if stock.is_jumbo_dividend}
-          <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-yellow-500/15 border border-yellow-500/30 text-[10px] text-yellow-300 font-bold">
+          <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-yellow-500/15 border border-yellow-500/30 text-[10px] text-yellow-300 font-bold whitespace-nowrap max-w-full truncate">
             <Coin size={12} class="shrink-0" />
             <span>{$language === 'en' ? 'Jumbo Dividend' : 'Jumbo Dividen'}</span>
           </div>

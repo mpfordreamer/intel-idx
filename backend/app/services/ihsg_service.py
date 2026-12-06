@@ -55,7 +55,13 @@ class IHSGDossierService:
         konglo = data.get("konglomerat_group") or "Independen / Non-Konglomerasi"
         sec = data.get("sector", "-")
         subsec = data.get("sub_sector", "-")
-        tier = data.get("market_cap_tier", "TIER_3_SMALL_CAP")
+        tier_map = {
+            "TIER_1_BIG_CAP": "Kapitalisasi Besar",
+            "TIER_2_MID_CAP": "Kapitalisasi Menengah",
+            "TIER_3_SMALL_CAP": "Kapitalisasi Kecil",
+        }
+        raw_tier = str(data.get("market_cap_tier", "TIER_3_SMALL_CAP")).upper().strip()
+        tier = tier_map.get(raw_tier, raw_tier.replace("_", " ").title())
         biz = data.get("business_summary") or "Kegiatan operasional dan perdagangan umum di Bursa Efek Indonesia."
         action = data.get("last_corporate_action") or "Keterbukaan informasi dan operasional rutin emiten."
 

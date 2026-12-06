@@ -61,6 +61,137 @@ language.subscribe(() => {
   refreshInitialWelcome(landingChatMessages, 'landing');
 });
 
+const CHAT_TTL_MS = 15 * 60 * 1000;
+const SESSION_KEY_PREFIX = 'idx_chat_sid_';
+const MSGS_KEY_PREFIX = 'idx_chat_msgs_';
+const hydratedScopes = new Set<ChatScope>();
+let expiryTickerStarted = false;
+
+function makeSessionId(scope: ChatScope): string {
+  const rand = typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID().slice(0, 12)
+    : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  return `${scope}_${rand}`;
+}
+
+function getOrCreateSessionId(scope: ChatScope, rotate = false): string {
+  if (typeof window === 'undefined') return `${scope}_ssr`;
+  const key = `${SESSION_KEY_PREFIX}${scope}`;
+  if (!rotate) {
+    const existing = localStorage.getItem(key);
+    if (existing) return existing;
+  }
+  const fresh = makeSessionId(scope);
+  localStorage.setItem(key, fresh);
+  return fresh;
+}
+
+function saveScopeMessages(scope: ChatScope, msgs: ChatMessage[]): void {
+  if (typeof window === 'undefined') return;
+  const nonInit = msgs.filter((m) => m.id !== 'init').slice(-30);
+  if (nonInit.length === 0) {
+    localStorage.removeItem(`${MSGS_KEY_PREFIX}${scope}`);
+    return;
+  }
+  try {
+    localStorage.setItem(`${MSGS_KEY_PREFIX}${scope}`, JSON.stringify({ updatedAt: Date.now(), messages: nonInit }));
+  } catch {
+    // storage quota fallback
+  }
+}
+
+function expireIfStale(scope: ChatScope): boolean {
+  if (typeof window === 'undefined') return false;
+  const msgStore = scope === 'landing' ? landingChatMessages : chatMessages;
+  const raw = localStorage.getItem(`${MSGS_KEY_PREFIX}${scope}`);
+  if (!raw) return false;
+  try {
+    const parsed = JSON.parse(raw);
+    const updatedAt = Number(parsed?.updatedAt || 0);
+    if (!updatedAt || Date.now() - updatedAt > CHAT_TTL_MS) {
+      localStorage.removeItem(`${MSGS_KEY_PREFIX}${scope}`);
+      getOrCreateSessionId(scope, true);
+      msgStore.set([getInitialMessage(scope)]);
+      return true;
+    }
+  } catch {
+    localStorage.removeItem(`${MSGS_KEY_PREFIX}${scope}`);
+  }
+  return false;
+}
+
+function startExpiryWatcher(): void {
+  if (typeof window === 'undefined' || expiryTickerStarted) return;
+  expiryTickerStarted = true;
+  setInterval(() => {
+    expireIfStale('market');
+    expireIfStale('landing');
+  }, 60_000);
+}
+
+export function resetChatSession(scope: ChatScope = 'market'): void {
+  const isLanding = scope === 'landing';
+  const msgStore = isLanding ? landingChatMessages : chatMessages;
+  const inputStore = isLanding ? landingInputChatText : inputChatText;
+  const loadingStore = isLanding ? isLandingChatLoading : isChatLoading;
+
+  if (typeof window !== 'undefined') {
+    localStorage.removeItem(`${MSGS_KEY_PREFIX}${scope}`);
+    getOrCreateSessionId(scope, true);
+  }
+  hydratedScopes.add(scope);
+  loadingStore.set(false);
+  inputStore.set('');
+  msgStore.set([getInitialMessage(scope)]);
+  if (get(lastAiCompleted)?.scope === scope) {
+    lastAiCompleted.set(null);
+  }
+}
+
+export async function ensureChatHistory(scope: ChatScope = 'market'): Promise<void> {
+  if (typeof window === 'undefined') return;
+  startExpiryWatcher();
+  const msgStore = scope === 'landing' ? landingChatMessages : chatMessages;
+  const expired = expireIfStale(scope);
+  if (expired) {
+    hydratedScopes.add(scope);
+    return;
+  }
+  const raw = localStorage.getItem(`${MSGS_KEY_PREFIX}${scope}`);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.messages) && parsed.messages.length > 0) {
+        msgStore.set([getInitialMessage(scope), ...parsed.messages]);
+        hydratedScopes.add(scope);
+        return;
+      }
+    } catch {}
+  }
+  if (hydratedScopes.has(scope)) return;
+  hydratedScopes.add(scope);
+
+  const sid = getOrCreateSessionId(scope);
+  try {
+    const res = await aiChatService.getHistory(sid);
+    if (res?.messages?.length) {
+      const restored: ChatMessage[] = res.messages.map((m, idx) => ({
+        id: `hist_${idx}_${Date.now()}`,
+        sender: m.role === 'user' ? 'user' : 'ai',
+        text: m.content,
+        personaName: m.persona || undefined,
+        timestamp: m.created_at
+          ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          : '',
+      }));
+      msgStore.set([getInitialMessage(scope), ...restored]);
+      saveScopeMessages(scope, restored);
+    }
+  } catch {
+    // fallback to welcome state when history endpoint unreachable
+  }
+}
+
 export async function submitChatMessage(scope: ChatScope = 'market'): Promise<void> {
   const isLanding = scope === 'landing';
   const msgStore = isLanding ? landingChatMessages : chatMessages;
@@ -70,6 +201,16 @@ export async function submitChatMessage(scope: ChatScope = 'market'): Promise<vo
   const text = get(inputStore).trim();
   if (!text || get(loadingStore)) return;
 
+  expireIfStale(scope);
+  const sessionId = getOrCreateSessionId(scope);
+  const historyTurns = get(msgStore)
+    .filter((m) => m.id !== 'init' && !m.id.startsWith('err_') && m.text.trim())
+    .slice(-10)
+    .map((m) => ({
+      role: (m.sender === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
+      content: m.text.slice(0, 1200),
+    }));
+
   const userMsg: ChatMessage = {
     id: `usr_${Date.now()}`,
     sender: 'user',
@@ -77,7 +218,11 @@ export async function submitChatMessage(scope: ChatScope = 'market'): Promise<vo
     timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
   };
 
-  msgStore.update((prev) => [...prev, userMsg]);
+  msgStore.update((prev) => {
+    const next = [...prev, userMsg];
+    saveScopeMessages(scope, next);
+    return next;
+  });
   inputStore.set('');
   loadingStore.set(true);
 
@@ -86,13 +231,15 @@ export async function submitChatMessage(scope: ChatScope = 'market'): Promise<vo
 
   try {
     const res = await aiChatService.sendMessage({
-      session_id: isLanding ? 'landing_guide_session' : 'market_terminal_session',
+      session_id: sessionId,
       message: text,
       persona,
       ticker: isLanding ? undefined : get(selectedChatTicker) || undefined,
       include_scraped_context: true,
       scope,
+      history: historyTurns,
     });
+    if (getOrCreateSessionId(scope) !== sessionId) return;
 
     const cleanReply = res.reply
       ? res.reply.replace(/\*\*/g, '')
@@ -119,9 +266,14 @@ export async function submitChatMessage(scope: ChatScope = 'market'): Promise<vo
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
-    msgStore.update((prev) => [...prev, aiMsg]);
+    msgStore.update((prev) => {
+      const next = [...prev, aiMsg];
+      saveScopeMessages(scope, next);
+      return next;
+    });
     lastAiCompleted.set({ scope, id: msgId });
   } catch (err: any) {
+    if (getOrCreateSessionId(scope) !== sessionId) return;
     const errId = `err_${Date.now()}`;
     const errorMsg: ChatMessage = {
       id: errId,
@@ -131,9 +283,15 @@ export async function submitChatMessage(scope: ChatScope = 'market'): Promise<vo
         : `⚠️ Maaf, terjadi kendala saat memproses permintaan: ${err?.message || 'Server backend sedang sibuk.'}`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
-    msgStore.update((prev) => [...prev, errorMsg]);
+    msgStore.update((prev) => {
+      const next = [...prev, errorMsg];
+      saveScopeMessages(scope, next);
+      return next;
+    });
     lastAiCompleted.set({ scope, id: errId });
   } finally {
-    loadingStore.set(false);
+    if (getOrCreateSessionId(scope) === sessionId) {
+      loadingStore.set(false);
+    }
   }
 }

@@ -32,6 +32,11 @@
 | `GET` | `/api/v1/idx/stocks/{ticker}` | **All-in-One**: Profil emiten, kepemilikan konglomerat, skor Piotroski F-Score (0-9), Altman Z-Score, Buffett Moat, Lynch GARP, dan `social_text` | `IDXStockService.get_stock_detail(ticker)` |
 | `GET` | `/api/v1/idx/stocks` | Pencarian multi-kriteria 955 emiten (`?q=...`), pohon konglomerasi (`?view=conglomerates`), atau statistik pasar (`?view=stats`) | `IDXStockService.search_stocks(query, view, limit)` |
 | `GET` | `/api/v1/idx/news` | Feed berita keterbukaan informasi dan aksi korporasi bursa domestik | `IDXStockService.get_news()` |
+| `GET` | `/api/v1/idx/broker-analysis` | Standalone Broker Analysis Suite (`activity`, `transaction`, `stock`) dengan 4-Quadrant Scatter & Bandar Detector | `BrokerAnalysisService.get_analysis(...)` |
+| `POST` | `/api/v1/idx/broker-analysis/import` | Impor snapshot CSV/JSON Broker Summary ke PostgreSQL | `BrokerAnalysisService.import_user_snapshot(...)` |
+| `POST` | `/api/v1/idx/broker-analysis/save` | Simpan bookmark & catatan snapshot Broker Summary ke PostgreSQL | `BrokerAnalysisService.save_snapshot_bookmark(...)` |
+| `GET` | `/api/v1/idx/broker-analysis/saved` | Daftar seluruh snapshot Broker Summary tersimpan | `BrokerAnalysisService.list_saved_snapshots()` |
+| `GET` | `/api/v1/idx/broker-analysis/export` | Unduh snapshot Broker Summary dalam format CSV atau JSON | `BrokerAnalysisService.export_snapshot(...)` |
 
 ---
 
@@ -120,6 +125,7 @@
 | `WS` | `/ws/market-stream` | Full Duplex WebSocket (RFC 6455) | Siaran tick data real-time setiap **1 detik** untuk IHSG, S&P 500, BTC, dan XAU. Mendukung subscription `{"action": "subscribe", "assets": [...]}` dan heartbeat `ping/pong`. |
 | `GET` | `/api/v1/macro/charts/{ticker}` | REST (HTTP JSON) | Mengembalikan array titik candle multi-timeframe (`?timeframe=1D|1W|1M|1Y`) untuk grafik interaktif. |
 | `GET` | `/api/v1/macro/barometer` | REST (HTTP JSON) | Snapshot real-time 4 aset barometer langsung dari PostgreSQL `realtime_market_quotes`. |
+| `GET` | `/api/v1/macro/advisor/rl-metrics` | REST (HTTP JSON) | Dashboard metrik evaluasi Hybrid RL (Brier Score, Rank IC, Sortino, Max DD, Rule Lift, Status Shrinkage Hedge). |
 
 ---
 

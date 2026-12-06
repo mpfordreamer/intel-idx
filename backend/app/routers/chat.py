@@ -61,6 +61,18 @@ async def chat_endpoint(
 
 
 @router.get(
+    "/ai/chat/history",
+    summary="Get active 15-minute multi-turn chat history for a browser session",
+    status_code=status.HTTP_200_OK,
+)
+async def get_chat_history(
+    session_id: str,
+    limit: int = 20,
+):
+    return await chat_service.get_session_history(session_id=session_id, limit=limit)
+
+
+@router.get(
     "/ai/personas",
     summary="Get catalog of available AI Expert Personas and Specializations",
     status_code=status.HTTP_200_OK,

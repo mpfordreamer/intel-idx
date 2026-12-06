@@ -21,7 +21,9 @@
     us: "US_EQUITIES",
     congress: "US_EQUITIES",
     xau: "GOLD_SILVER",
+    btc: "BTC_CRYPTO",
     all: "GOLD_SILVER",
+    macro: "CASH_USD",
   };
 
   async function syncSubAgentData(force = false) {
@@ -101,8 +103,11 @@
     return null;
   })();
 
+  $: isFiatMacro = market === "macro";
+
   $: subAgentAction = (() => {
     if (typeof resolvedScore === "number") {
+      if (isFiatMacro) return resolvedScore >= 52 ? "HOLD" : "INVEST";
       if (resolvedScore >= 62) return "BUY";
       if (resolvedScore > 50) return "ACCUMULATION";
       return "HOLD";
@@ -112,7 +117,9 @@
     return "";
   })();
 
-  $: isInvestVerdict = typeof resolvedScore === "number" ? resolvedScore >= 62 : false;
+  $: isInvestVerdict = typeof resolvedScore === "number"
+    ? (isFiatMacro ? resolvedScore >= 52 : resolvedScore >= 62)
+    : false;
 
   $: gaugeScore = resolvedScore;
 
@@ -154,6 +161,12 @@
     }
     if (activeSubReport?.best_horizon) {
       const h = activeSubReport.best_horizon === "SHORT_TERM" ? "Short-Term" : "Long-Term";
+      if (isFiatMacro && typeof resolvedScore === "number") {
+        const fiatAction = resolvedScore >= 52
+          ? ($language === "en" ? "Hold Cash" : "Tahan Kas")
+          : ($language === "en" ? "Spend / Invest" : "Alihkan ke Aset");
+        return `${h} · ${fiatAction}`;
+      }
       return `${h} · ${subAgentAction === "BUY" ? "Buy / Invest" : subAgentAction === "ACCUMULATION" ? "Accumulate" : "Hold Cash / Sell"}`;
     }
     if (extraAssetData?.recommendation) return formatCleanLabel(extraAssetData.recommendation);
@@ -197,6 +210,7 @@
     }
     if (market === "btc") return "Bitcoin (BTC)";
     if (market === "xau" || market === "all") return $language === "en" ? "Commodities & Gold" : "Komoditas & Emas";
+    if (market === "macro") return $language === "en" ? "USD/IDR & Macro" : "USD/IDR & Makro";
     return "Sub AI Agent";
   })();
 
@@ -228,6 +242,7 @@
 
   $: statusTone = ((): StatusTone => {
     if (typeof resolvedScore === "number") {
+      if (isFiatMacro) return resolvedScore >= 52 ? "green" : "yellow";
       if (resolvedScore >= 62) return "green";
       if (resolvedScore > 50) return "yellow";
       return "red";
@@ -264,16 +279,26 @@
 </script>
 
 {#if resolvedScore !== null || aiExplanation.primary}
-  <div class={standalone ? "bg-[#0A0E17] border border-white/5 rounded p-5 sm:p-6 shadow-xl mb-8 font-inter" : ""}>
-    {#if standalone && (market === "all" || market === "xau")}
+  <div class={standalone ? "min-w-0 overflow-hidden bg-[#0A0E17] border border-white/5 rounded p-4 sm:p-6 shadow-xl mb-8 font-inter" : "min-w-0"}>
+    {#if standalone && (market === "all" || market === "xau" || market === "macro")}
       <div class="relative z-10 flex items-center justify-between gap-3 flex-wrap border-b border-white/5 pb-4 mb-4">
-        <h2 class="section-title-dashboard flex items-center gap-2">
-          <Coins size={20} class="text-amber-400 shrink-0" />
-          <span>{$language === "en" ? "Gold (XAU) AI Analysis" : "Analisis AI Emas (XAU)"}</span>
+        <h2 class="section-title-dashboard flex items-center gap-2 min-w-0">
+          <Coins size={20} class={market === "macro" ? "text-emerald-400 shrink-0" : "text-amber-400 shrink-0"} />
+          <span class="truncate">
+            {market === "macro"
+              ? ($language === "en" ? "USD/IDR & Macro AI Analysis" : "Analisis AI USD/IDR & Makro")
+              : ($language === 'en' ? "Gold (XAU) AI Analysis" : "Analisis AI Emas (XAU)")}
+          </span>
         </h2>
         {#if resolvedScore !== null}
-          <span class={`px-3 py-1 rounded text-xs font-mono font-bold tracking-wider border ${statusStyle.badge}`}>
-            {resolvedScore >= 62 ? "BUY / INVEST" : resolvedScore > 50 ? "ACCUMULATE" : "HOLD CASH / SELL"}
+          <span class={`inline-flex items-center whitespace-nowrap max-w-full px-3 py-1 rounded text-xs font-mono font-bold tracking-wider border ${statusStyle.badge}`}>
+            {#if isFiatMacro}
+              {resolvedScore >= 52
+                ? ($language === "en" ? "HOLD CASH" : "TAHAN KAS")
+                : ($language === "en" ? "SPEND / INVEST" : "ALIHKAN KE ASET")}
+            {:else}
+              {resolvedScore >= 62 ? "BUY / INVEST" : resolvedScore > 50 ? "ACCUMULATE" : "HOLD CASH / SELL"}
+            {/if}
           </span>
         {/if}
       </div>
@@ -323,9 +348,9 @@
 
         <div class="space-y-2 pt-3 border-t border-white/5">
           {#if healthLabel}
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 min-w-0">
               <span class="text-xs text-slate-400">{$t("stocks.macro_health_title")}</span>
-              <span class={`text-xs font-bold font-mono px-2.5 py-0.5 rounded border ${statusStyle.badge}`}>
+              <span class={`inline-flex items-center whitespace-nowrap max-w-full truncate text-xs font-bold font-mono px-2.5 py-0.5 rounded border ${statusStyle.badge}`}>
                 {healthLabel}
               </span>
             </div>
@@ -345,19 +370,23 @@
 
       {#if gaugeScore !== null}
         <CyberneticConvictionGauge
-          gaugeMode="hold_invest"
+          gaugeMode={isFiatMacro ? "fiat" : "hold_invest"}
           convictionScore={gaugeScore}
-          actionOverride={isInvestVerdict ? "INVEST" : "HOLD"}
+          actionOverride={isFiatMacro ? (isInvestVerdict ? "HOLD" : "INVEST") : (isInvestVerdict ? "INVEST" : "HOLD")}
           verdictLabel={subAgentAction}
           bias={isInvestVerdict ? "BUY" : "NEUTRAL"}
           sellCount={shortScore}
           buyCount={longScore}
           metricLabels={metricPairLabels}
-          activeDesks={isInvestVerdict ? 1 : 0}
+          activeDesks={isFiatMacro ? 1 : (isInvestVerdict ? 1 : 0)}
           totalDesks={1}
           unitLabel="Sub AI"
           catalystName={agentTitle}
-          targetPips={subAgentAction ? formatCleanLabel(subAgentAction) : "-"}
+          targetPips={isFiatMacro
+            ? (gaugeScore >= 52
+                ? ($language === "en" ? "Hold Cash" : "Tahan Kas")
+                : ($language === "en" ? "Spend / Invest" : "Alihkan ke Aset"))
+            : (subAgentAction ? formatCleanLabel(subAgentAction) : "-")}
           maxWidthClass="max-w-none"
           cardClass="bg-[#060911]/80 border border-white/5 rounded p-4 h-full justify-between"
         />

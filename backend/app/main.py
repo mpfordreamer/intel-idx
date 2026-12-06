@@ -23,6 +23,7 @@ from app.routers import (
     waha_router,
     broadcast_router,
     news_router,
+    broker_router,
 )
 from app.routers.api_keys import extract_api_token, render_swagger_docs_with_keygen
 from app.routers.websocket_router import router as websocket_router
@@ -226,6 +227,7 @@ FRONTEND_PAGE_ROUTES: dict[str, tuple[str, ...]] = {
     "/connect": ("connect",),
     "/market-system": ("market-system",),
     "/gold-analysis": ("gold-analysis",),
+    "/broker-analysis": ("broker-analysis",),
     "/news": ("news",),
     "/api-docs": ("docs",),
 }
@@ -458,6 +460,7 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
     application.include_router(waha_router)
     application.include_router(broadcast_router)
     application.include_router(news_router)
+    application.include_router(broker_router)
     application.include_router(websocket_router)
 
     resolved_frontend_dir = _resolve_frontend_dir(frontend_dir)

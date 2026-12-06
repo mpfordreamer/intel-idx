@@ -92,7 +92,7 @@ async def broadcast_mindset_community(
     ),
     target: Optional[str] = Query(
         default=None,
-        description="Optional WhatsApp phone or group JID override (defaults to General Group Ternak Saham Community)",
+        description="Optional WhatsApp phone or group JID override (defaults to General Group Ternak Investasi Community)",
     ),
 ):
     """
@@ -381,11 +381,11 @@ async def view_broadcast_config_dashboard():
 
     categories_metadata = [
         {"key": "xau", "name": "🟡 Emas Fisik & Logam Mulia (XAU)", "desc": "Spot XAU/USD, TIPS 10Y real yield, devisa emas bank sentral, AISC mining floor"},
-        {"key": "commodity", "name": "🌾 Komoditas Fisik Global (Commodity)", "desc": "Briefing 12 komoditas fisik, Top 1 Pick, The Fed & DXY (Terisolasi dari Ternak Saham)"},
+        {"key": "commodity", "name": "🌾 Komoditas Fisik Global (Commodity)", "desc": "Briefing 12 komoditas fisik, Top 1 Pick, The Fed & DXY (Terisolasi dari Ternak Investasi)"},
         {"key": "crypto", "name": "🪙 Crypto Intelligence & WhaleAlpha (BTC)", "desc": "Siklus Halving ke-4, ETF Spot Wall Street, radar institusi & sinyal swap whale >= $100k"},
         {"key": "idx", "name": "🇮🇩 Saham Domestik BEI (IDX)", "desc": "Top momentum sektor BEI, kepemilikan konglomerat, Piotroski F-Score & Altman Z-Score"},
         {"key": "us", "name": "🇺🇸 Wall Street & S&P 500 (US)", "desc": "Rotasi sektor Wall Street, forward P/E, PEG ratio, Buffett Moat & Lynch GARP"},
-        {"key": "macro", "name": "🧭 Ternak Saham News (Macro)", "desc": "Komunitas Ternak Saham: Morning briefing & kalender katalis sepekan"},
+        {"key": "macro", "name": "🧭 Ternak Investasi News (Macro)", "desc": "Komunitas Ternak Investasi: Morning briefing & kalender katalis sepekan"},
     ]
 
     form_rows_html = ""

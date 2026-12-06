@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { t } from '../../lib/i18n';
-  import { formatCleanLabel } from '../../lib/utils/format';
+  import { t, language } from '../../lib/i18n';
+  import { formatCleanLabel, getFearGreedBadgeClass, formatFearGreedText } from '../../lib/utils/format';
   import { stockGridService } from '../../services/stockGridService';
+  import { advisorRefreshTick } from '../../lib/stores/layoutPreferences';
   import { clientCacheDB } from '../../models/clientCacheDB';
   import type { CommodityChartItem } from '../../models/stockGrid.types';
   import { TrendUp, TrendDown, Flame, Coins } from 'phosphor-svelte';
@@ -99,7 +100,10 @@
     loadCommodities(selectedTimeframe);
   }
 
+  let lastRefreshTick = 0;
+
   onMount(() => {
+    lastRefreshTick = $advisorRefreshTick;
     if (commodities.length === 0) {
       loadCommodities(selectedTimeframe);
     }
@@ -109,6 +113,11 @@
       }
     }, CLIENT_SYNC_TTL_MS);
   });
+
+  $: if (typeof window !== 'undefined' && $advisorRefreshTick > lastRefreshTick) {
+    lastRefreshTick = $advisorRefreshTick;
+    loadCommodities(selectedTimeframe || '1D', true);
+  }
 
   onDestroy(() => {
     if (syncInterval) clearInterval(syncInterval);
@@ -224,18 +233,18 @@
         {@const lastPt = coords.length > 0 ? coords[coords.length - 1] : null}
 
         <div
-          class="group bg-slate-900/70 border border-slate-800/90 rounded p-4 transition-all duration-300 ease-out flex flex-col justify-between relative overflow-hidden hover:border-slate-700 hover:shadow-[0_8px_24px_rgba(0,0,0,0.4),0_0_15px_rgba(148,163,184,0.08)] hover:-translate-y-1 hover:scale-[1.01] active:scale-[0.99] active:border-slate-600 active:shadow-[0_4px_16px_rgba(0,0,0,0.3),0_0_10px_rgba(148,163,184,0.06)] cursor-pointer select-none"
+          class="group min-w-0 bg-slate-900/70 border border-slate-800/90 rounded p-4 transition-all duration-300 ease-out flex flex-col justify-between relative overflow-hidden hover:border-slate-700 hover:shadow-[0_8px_24px_rgba(0,0,0,0.4),0_0_15px_rgba(148,163,184,0.08)] hover:-translate-y-1 hover:scale-[1.01] active:scale-[0.99] active:border-slate-600 active:shadow-[0_4px_16px_rgba(0,0,0,0.3),0_0_10px_rgba(148,163,184,0.06)] cursor-pointer select-none"
         >
           <!-- Card Top: Name & Category -->
-          <div class="flex items-start justify-between gap-2 mb-2">
-            <div>
-              <div class="flex items-center gap-1.5">
-                <span class="text-sm">{c.emoji}</span>
-                <span class="font-bold text-white text-sm tracking-tight">
+          <div class="flex items-start justify-between gap-2 mb-2 min-w-0">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="text-sm shrink-0">{c.emoji}</span>
+                <span class="font-bold text-white text-sm tracking-tight truncate">
                   {$t(`commodities.${c.name}`)}
                 </span>
               </div>
-              <div class="flex items-center gap-1.5 text-[11px] text-slate-400 mt-0.5 font-mono">
+              <div class="flex items-center gap-1.5 text-[11px] text-slate-400 mt-0.5 font-mono truncate">
                 <span>{c.symbol}</span>
                 <span>•</span>
                 <span>{c.unit}</span>
@@ -243,7 +252,7 @@
             </div>
 
             <!-- Category Pill -->
-            <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800/80 text-slate-400 border border-slate-700/60 whitespace-nowrap">
+            <span class="inline-flex items-center text-[10px] px-2 py-0.5 rounded-full bg-slate-800/80 text-slate-400 border border-slate-700/60 whitespace-nowrap shrink-0 max-w-full truncate">
               {$t(`categories.${c.category}`)}
             </span>
           </div>
@@ -267,16 +276,25 @@
             </div>
           </div>
 
-          <!-- Momentum Badge -->
-          <div class="mb-2">
+          <!-- Momentum & Fear/Greed Badges -->
+          <div class="mb-2 flex flex-wrap items-center gap-1.5 max-w-full">
             <span
-              class={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded border ${getBadgeClasses(
+              class={`inline-flex items-center gap-1 whitespace-nowrap max-w-full truncate text-[10px] font-semibold px-2 py-0.5 rounded border ${getBadgeClasses(
                 c.status_type
               )}`}
             >
-              <span>{c.emoji}</span>
+              <span class="shrink-0">{c.emoji}</span>
               <span>{formatCleanLabel($t(`momentum.${c.momentum}`))}</span>
             </span>
+            {#if c.fear_greed}
+              <span
+                class={`inline-flex items-center whitespace-nowrap max-w-full truncate text-[10px] font-mono font-semibold px-2 py-0.5 rounded border ${getFearGreedBadgeClass(
+                  c.fear_greed.zone
+                )}`}
+              >
+                {formatFearGreedText(c.fear_greed)}
+              </span>
+            {/if}
           </div>
 
           <!-- Interactive SVG Sparkline Chart -->

@@ -10,6 +10,7 @@
   } from "phosphor-svelte";
   import { t, language } from "../../lib/i18n";
   import { formatCleanLabel } from "../../lib/utils/format";
+  import { advisorRefreshTick } from "../../lib/stores/layoutPreferences";
   import { apiFetchSWR, getSyncCache } from "../../services/apiClient";
   import { clientCacheDB } from "../../models/clientCacheDB";
 
@@ -319,7 +320,7 @@
     };
   }
 
-  async function fetchMarketNews(market: string) {
+  async function fetchMarketNews(market: string, forceRefresh: boolean = false) {
     showAllNews = false;
     let endpoint = "/api/v1/news/feed?market=macro&limit=20";
     if (market === "idx") endpoint = "/api/v1/idx/news?limit=20";
@@ -328,18 +329,20 @@
     else if (market === "congress") endpoint = "/api/v1/us/congress/recent";
 
     let hasWarmCache = false;
-    const syncRaw = getSyncCache<any>(endpoint);
-    if (syncRaw) {
-      const parsedSync = extractItemsAndSources(syncRaw);
-      if (parsedSync.items.length > 0) {
-        newsItems = parsedSync.items;
-        newsSources = parsedSync.sources;
-        aiBriefing = parsedSync.ai_briefing || null;
-        hasWarmCache = true;
+    if (!forceRefresh) {
+      const syncRaw = getSyncCache<any>(endpoint);
+      if (syncRaw) {
+        const parsedSync = extractItemsAndSources(syncRaw);
+        if (parsedSync.items.length > 0) {
+          newsItems = parsedSync.items;
+          newsSources = parsedSync.sources;
+          aiBriefing = parsedSync.ai_briefing || null;
+          hasWarmCache = true;
+        }
       }
     }
 
-    if (!hasWarmCache) {
+    if (!forceRefresh && !hasWarmCache) {
       try {
         const cached = await clientCacheDB.getNavbarCategoryCache<any>(market, "hot_news");
         if (cached && cached.data && !Array.isArray(cached.data) && cached.data.items?.length > 0) {
@@ -355,7 +358,7 @@
 
     isLoading = !hasWarmCache;
     try {
-      const json = await apiFetchSWR<any>(endpoint);
+      const json = await apiFetchSWR<any>(endpoint, forceRefresh ? { forceRefresh: true } : undefined);
       const parsed = extractItemsAndSources(json);
       if (parsed.items.length > 0) {
         newsItems = parsed.items;
@@ -387,13 +390,25 @@
     }
   }
 
+  let lastRefreshTick = 0;
+
   $: if (
     typeof window !== "undefined" &&
     currentMarket &&
     currentMarket !== lastLoadedMarket
   ) {
     lastLoadedMarket = currentMarket;
+    lastRefreshTick = $advisorRefreshTick;
     fetchMarketNews(currentMarket);
+  }
+
+  $: if (
+    typeof window !== "undefined" &&
+    currentMarket &&
+    $advisorRefreshTick > lastRefreshTick
+  ) {
+    lastRefreshTick = $advisorRefreshTick;
+    fetchMarketNews(currentMarket, true);
   }
 
   $: activeNews = newsItems;
