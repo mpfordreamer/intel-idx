@@ -69,3 +69,24 @@ export function formatRelativeTime(publishedAt?: string | null, lang: 'id' | 'en
   const days = Math.floor(hours / 24);
   return lang === 'en' ? `${days}d ago` : `${days} hari lalu`;
 }
+
+export function getFearGreedBadgeClass(zone?: string | null): string {
+  switch (zone) {
+    case 'extreme_fear':
+      return 'bg-rose-950/70 text-rose-300 border-rose-500/45 shadow-[0_0_12px_rgba(244,63,94,0.12)]';
+    case 'fear':
+      return 'bg-amber-950/60 text-amber-300 border-amber-500/40';
+    case 'greed':
+      return 'bg-emerald-950/60 text-emerald-300 border-emerald-500/40';
+    case 'extreme_greed':
+      return 'bg-teal-950/70 text-teal-200 border-teal-400/50 shadow-[0_0_12px_rgba(45,212,191,0.14)]';
+    default:
+      return 'bg-slate-900/80 text-slate-300 border-white/10';
+  }
+}
+
+export function formatFearGreedText(
+  fg: { label_en?: string } | null | undefined
+): string {
+  return fg?.label_en || '';
+}

@@ -1,7 +1,6 @@
 <script lang="ts">
   import DashboardNavbar from '../../components/layout/DashboardNavbar.svelte';
   import Footer from '../../components/layout/Footer.svelte';
-  import GlobalLayoutDrawer from '../../components/layout/GlobalLayoutDrawer.svelte';
   import GoldAnalysisSuite from '../../components/stocks/GoldAnalysisSuite.svelte';
   import FloatingTanyaAI from '../../components/common/FloatingTanyaAI.svelte';
   import { CaretLeft } from 'phosphor-svelte';
@@ -24,8 +23,6 @@
         <CaretLeft size={14} class="text-amber-400" />
         <span>{$language === 'en' ? 'Back to Market Intelligence Grid' : 'Kembali ke Grid Analisis Pasar'}</span>
       </a>
-
-      <GlobalLayoutDrawer showAssetColumns={true} showNewsColumns={false} />
     </div>
 
     <GoldAnalysisSuite />

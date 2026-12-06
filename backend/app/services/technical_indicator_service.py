@@ -601,6 +601,26 @@ class TechnicalIndicatorService:
             rsi_signal_spread=rsi_signal_spread,
         )["technical_score"]
 
+    @staticmethod
+    def compute_distribution_profile(candles: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+        """Counts 25-session institutional distribution days (IBD rule); fails closed when volume == 0."""
+        recent = list(candles[-26:]) if candles else []
+        if len(recent) < 10:
+            return {"distribution_available": False, "distribution_days_25d": 0, "market_posture": "NORMAL"}
+        vol_bars = sum(1 for c in recent if _safe_float(c.get("volume")) > 0)
+        if vol_bars < max(8, len(recent) // 2):
+            return {"distribution_available": False, "distribution_days_25d": 0, "market_posture": "NORMAL"}
+        dist_days = 0
+        for i in range(1, len(recent)):
+            prev_c = _safe_float(recent[i - 1].get("close"))
+            curr_c = _safe_float(recent[i].get("close"))
+            prev_v = _safe_float(recent[i - 1].get("volume"))
+            curr_v = _safe_float(recent[i].get("volume"))
+            if prev_c > 0 and prev_v > 0 and curr_v > prev_v and curr_c <= (prev_c * 0.998):
+                dist_days += 1
+        posture = "CORRECTION" if dist_days >= 6 else ("PRESSURE" if dist_days >= 4 else "NORMAL")
+        return {"distribution_available": True, "distribution_days_25d": dist_days, "market_posture": posture}
+
     @classmethod
     def analyze_candles(
         cls,
@@ -655,6 +675,7 @@ class TechnicalIndicatorService:
                 },
                 "baseline_action": "WAIT_AND_SEE",
                 "technical_score": 50,
+                "distribution_profile": {"distribution_available": False, "distribution_days_25d": 0, "market_posture": "NORMAL"},
                 "bar_count": len(candles),
             }
 
@@ -685,6 +706,7 @@ class TechnicalIndicatorService:
             rsi_signal_spread=rsi_signal_spread,
         )
 
+        dist_prof = cls.compute_distribution_profile(candles)
         return {
             "rsi_14": round(float(latest_rsi), 2),
             "rsi_signal_ma": round(float(rsi_signal_ma), 2),
@@ -693,6 +715,7 @@ class TechnicalIndicatorService:
             "bb_sma": bb_sma,
             "smc": smc["summary"],
             "pillars": pillars,
+            "distribution_profile": dist_prof,
             "baseline_action": action,
             "technical_score": pillars["technical_score"],
             "bar_count": len(candles),

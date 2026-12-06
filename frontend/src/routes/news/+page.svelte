@@ -70,9 +70,9 @@
           type="button"
           on:click={() => loadNewsDigests(true)}
           disabled={isRefreshing}
-          aria-label={$language === 'en' ? 'Refresh news' : 'Segarkan berita'}
-          title={$language === 'en' ? 'Refresh news' : 'Segarkan berita'}
-          class="w-9 h-9 rounded flex items-center justify-center bg-[#0A0E17] hover:bg-slate-800 border border-white/10 text-slate-200 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+          aria-label={$language === 'en' ? 'Refresh Data' : 'Segarkan Data'}
+          title={$language === 'en' ? 'Refresh Data' : 'Segarkan Data'}
+          class="w-8 h-8 rounded flex items-center justify-center bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800 border border-white/10 transition-all cursor-pointer disabled:opacity-50"
         >
           <ArrowsClockwise size={15} class={isRefreshing ? 'animate-spin text-emerald-400' : ''} />
         </button>

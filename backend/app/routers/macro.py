@@ -658,6 +658,18 @@ async def get_multi_asset_macro_advisor(
         )
 
 
+@router.get(
+    "/advisor/rl-metrics",
+    summary="Get Dual-Layer RL calibration weights, Brier/Rank-IC, Sortino, and Rule Lift metrics",
+    status_code=status.HTTP_200_OK,
+)
+async def get_macro_advisor_rl_metrics(
+    scope: str = Query(default="MACRO_ADVISOR", description="RL outcome scope (MACRO_ADVISOR or DAILY_TRADE)"),
+):
+    from app.services.rl_calibration_service import RLCalibrationService
+    return await RLCalibrationService.get_metrics_dashboard(scope=scope)
+
+
 # 8. 🌐 GLOBAL MARKET DUAL TICKER STRIP (SESI BURSA & MATA UANG WITA)
 
 @router.get(

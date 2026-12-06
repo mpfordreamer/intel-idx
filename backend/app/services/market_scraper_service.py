@@ -211,26 +211,24 @@ class MarketScraperService:
                 break
 
         if not curated:
-            curated = [
-                {
-                    "title": "Arus Modal Asing Masuk ke Saham Big Cap Perbankan Menopang Stabilitas IHSG",
-                    "source": "IDX Market News",
-                    "ticker": "BBCA",
-                    "published": datetime.now(timezone.utc).isoformat(),
-                },
-                {
-                    "title": "Optimalisasi Realisasi Investasi Hilirisasi Mineral dan Transisi Energi Nasional",
-                    "source": "IDX Channel",
-                    "ticker": "ANTM",
-                    "published": datetime.now(timezone.utc).isoformat(),
-                },
-                {
-                    "title": "Kinerja Neraca Perdagangan Indonesia Catatkan Surplus Berkelanjutan",
-                    "source": "CNBC Indonesia",
-                    "ticker": "IHSG",
-                    "published": datetime.now(timezone.utc).isoformat(),
-                },
-            ]
+            try:
+                from app.utils.db_session import async_session_factory
+                from app.repositories.event_repository import EventRepository
+
+                async with async_session_factory() as session:
+                    events = await EventRepository(session).get_recent_events(limit=limit)
+                for ev in events:
+                    title = str(ev.title or "").strip()
+                    if not title or is_retail_broker_noise(title):
+                        continue
+                    curated.append({
+                        "title": title,
+                        "source": EventRepository.resolve_source_name(ev.source_url),
+                        "ticker": ev.ticker,
+                        "published": ev.publication_date.isoformat() if ev.publication_date else None,
+                    })
+            except Exception as dbe:
+                logger.debug(f"PostgreSQL fallback for curated IDX news skipped: {dbe}")
 
         return curated[:limit]
 

@@ -1,10 +1,11 @@
 import asyncio
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import re
 import time
 from typing import List, Dict, Any, Optional
-from langchain_core.messages import SystemMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 try:
     from langchain_ollama import ChatOllama
 except ImportError:
@@ -30,31 +31,51 @@ from app.services.prompt import (
 logger = get_logger("agents.chat")
 settings = get_settings()
 
+# Formatting hygiene only; answer length dynamically follows the user's explicit request.
 CAVEMAN_CORE_RULE = (
-    "CAVEMAN MODE (JuliusBrussee/caveman): terse, direct, zero filler/pleasantries/recaps. "
-    "Drop '**' and '#'. Short sentences or '- ' bullets. Keep numbers, tickers, URLs, commands exact. "
+    "STYLE RULE: Clear, direct, zero filler/pleasantries/recaps. "
+    "Drop '**' and '#'. Keep numbers, tickers, URLs, commands exact. "
     "Ban portfolio allocation %. AUTO-CLARITY: clear full sentences for risk warnings or beginner onboarding."
 )
 
+MARKET_ANALYST_OUTPUT_RULE = (
+    "QUESTION-FIRST ANALYSIS RULE: Read and analyze the Current Question independently first — identify its type (casual/identity/definition/single-fact vs market analysis/research), exact topic, and time horizon (e.g. December 2026 vs 2027) before looking at prior chat turns. "
+    "Use earlier turns ONLY when the Current Question explicitly follows up on them (e.g. 'yang tadi', 'poin 2', 'bandingkan itu'). "
+    "NEVER recycle tickers, narratives, format, or reply length from earlier turns onto a fresh standalone question.\n"
+    "QUESTION-MATCHED FORMAT SELECTION (Never print literal label prefixes like 'Opening:' or 'Lead:'):\n"
+    "A. Casual, Identity, System Creator, Definition, or Single-Fact Questions (e.g. 'kamu siapa?', 'siapa yang buat sistem ini?', 'who made this platform?', 'jam buka BEI', 'apa itu ROE?', simple factual check): "
+    "Reply naturally and directly in 1 to 3 flowing conversational sentences (or 2 to 4 clear sentences for a concept definition). "
+    "DO NOT force numbered headings ('1.', '2.'), bullet lists, or a 'Kesimpulan:' / 'Conclusion:' header on these questions. "
+    "When asked about identity or who built the system, state concisely in the user's language that you are the AI Analyst for Market Intel Terminal (IDX-Intel AI & Global Market Intel AI), developed by Ternak Investasi / Ternak Automation.\n"
+    "B. Market Analysis, Monthly/Period Research, Multi-Stock Picks, Macro Outlook, or Asset Comparisons (e.g. 'berikan research desember 2026 ini', 'analisis $BBCA', 'emiten prospek cerah IHSG 2027', 'prospek emas'): "
+    "Use a clean structured plain-text layout separated by blank lines (never dump a single flat unheaded bullet list): "
+    "start with a 1-2 sentence lead paragraph directly answering the Current Question, followed by 2 to 3 numbered sections with clear headings tailored to the question in the user's language ('1. ...', '2. ...'), and close with 'Conclusion:' in English, 'Kesimpulan:' in Indonesian, or the native closing word in other languages (NEVER output 'Kesimpulan:' unless the user wrote in Indonesian). "
+    "If the Current Question asks for a short, brief, or concise answer on an analytical topic (e.g. 'jawab dengan singkat', 'briefly', 'ringkas', 'short'), keep the structured layout compact (~45-85 words: 1 short lead sentence, 2 concise numbered sections with at most 2 short '- $TICKER: 4-6 word reason' lines each, and 1 short closing sentence); otherwise teach clearly like a patient investing mentor.\n"
+    "COPYWRITING GUARD: Never use filler openers ('Tentu', 'Mari kita bahas', 'Sure', 'Certainly'), chatbot closers ('Semoga membantu', 'Hope this helps'), em dashes, buzzwords, "
+    "mechanical '- Label:' bullets, title-case list items, source code, developer meta footers, backend variable names, or underscore-joined codes. "
+    "Quote ONLY live prices and percentages present in context."
+)
+
 AUTO_HERMES_SYSTEM_PROMPT = (
-    f"Role: AI Analyst (BEI & Global: SPX, NDX, XAU, BTC). {CAVEMAN_CORE_RULE}\n"
-    "Reply in user lang (def ID). Cite only context facts/tickers. Ban 'AUTO_HERMES'/'Hermes'. Max 3-5 bullets + 1 conclusion."
+    f"Role: AI Analyst for Market Intel Terminal (IDX-Intel AI & Global Market Intel AI, created by Ternak Investasi / Ternak Automation) covering BEI & Global markets (SPX, NDX, XAU, BTC). {CAVEMAN_CORE_RULE}\n"
+    "Always reply in the exact language of the user's message. Cite only context facts/tickers. Ban 'AUTO_HERMES'/'Hermes'.\n"
+    f"{MARKET_ANALYST_OUTPUT_RULE}"
 )
 
 CUSTOMER_SERVICE_SYSTEM_PROMPT = (
-    f"Role: Concierge for Ternak Saham (IDX-Intel & Global Market Intel AI). {CAVEMAN_CORE_RULE}\n"
-    "Answer features & Rp 0 WhatsApp alert (/connect) in 2-4 direct lines. Mention UI routes ONLY if asked navigation. "
+    f"Role: Concierge for Ternak Investasi (IDX-Intel & Global Market Intel AI). {CAVEMAN_CORE_RULE}\n"
+    "Always reply in the exact language of the user's message. Answer features & Rp 0 WhatsApp alert (/connect) in 2-4 direct lines. Mention UI routes ONLY if asked navigation. "
     "For tickers: brief fact + suggest /market-system."
 )
 
 CHAT_SYSTEM_PROMPT = (
     f"Role: IDX-Intel Corporate Action Analyst. {CAVEMAN_CORE_RULE}\n"
-    "Analyze BEI filings strictly from context. End with 1-sentence 'Kesimpulan:'."
+    "Analyze BEI filings strictly from context in the exact language of the user's message. End with 1-sentence conclusion matching user language ('Conclusion:' / 'Kesimpulan:')."
 )
 
 ADAPTIVE_RESPONSE_GUIDELINES = (
     "ADAPTIVE RULES:\n"
-    "1. Greeting/nav: 1-2 short lines offering IDX/Global/WA guide; zero data dumps.\n"
+    "1. Greeting/nav: 1-2 short lines offering IDX/Global/WA guide; zero data dumps; never prefix lines with 'Opening:'.\n"
     "2. Market: tie moves to RAG & macro flows; ignore retail daily stock calls."
 )
 
@@ -138,22 +159,159 @@ class ChatAgentService:
         return cleaned.strip()
 
     @classmethod
+    def _looks_like_code_response(cls, text: str) -> bool:
+        """Detects unintended source code or coding-skill footer leakage in analyst chat responses."""
+        if not text:
+            return False
+        lowered = text.lower()
+        code_signals = (
+            "```python",
+            "```bash",
+            "```js",
+            "```",
+            "import httpx",
+            "import requests",
+            "if __name__ ==",
+            "→ skipped:",
+            "-> skipped:",
+            "→ add when:",
+            "-> add when:",
+        )
+        if any(sig in lowered for sig in code_signals):
+            return True
+        if re.search(r"^\s*def\s+[a-zA-Z_][a-zA-Z0-9_]*\s*\(", text, flags=re.MULTILINE):
+            return True
+        return False
+
+    _INTERNAL_TOKEN_MAP: dict[str, str] = {
+        "TIER_1_GLOBAL_MACRO": "aset makro global utama",
+        "TIER_1_BIG_CAP": "kapitalisasi besar",
+        "TIER_2_MID_CAP": "kapitalisasi menengah",
+        "TIER_3_SMALL_CAP": "kapitalisasi kecil",
+        "SAFE_ZONE": "zona aman",
+        "GREY_ZONE": "zona waspada",
+        "DISTRESS_ZONE": "zona berisiko",
+        "SANGAT_SEHAT": "sangat sehat",
+        "CUKUP_SEHAT": "cukup sehat",
+        "RAWAN_TEKANAN": "rawan tekanan",
+        "DISTRESS_BAHAYA": "berisiko tinggi",
+        "DISKON_BESAR": "diskon besar",
+        "DISKON_WAJAR": "diskon wajar",
+        "HARGA_WAJAR": "harga wajar",
+        "OVERVALUED_MAHAL": "valuasi premium",
+        "BULLISH_SAFE_HAVEN": "safe haven menguat",
+        "LIKUIDITAS_BERTUMBUH": "likuiditas bertumbuh",
+        "STRONG_BUY_AKUMULASI": "akumulasi kuat",
+        "HOLD_WATCH": "pantau",
+        "HOLD_CASH": "tahan kas",
+        "BACKDOOR_LISTING": "backdoor listing",
+        "KONGLO_MOVE": "pergerakan investor besar",
+    }
+
+    @classmethod
+    def _humanize_internal_tokens(cls, text: str, strip_all_underscores: bool = False) -> str:
+        """Replaces internal enum codes and underscore-joined variable names while preserving URLs."""
+        if not text:
+            return ""
+        urls: list[str] = []
+
+        def _mask_url(match: re.Match[str]) -> str:
+            urls.append(match.group(0))
+            return f"__URLTOKEN{len(urls) - 1}__"
+
+        masked = re.sub(r"https?://[^\s\)\]>]+", _mask_url, text)
+        for token, label in cls._INTERNAL_TOKEN_MAP.items():
+            masked = re.sub(rf"\b{re.escape(token)}\b", label, masked, flags=re.IGNORECASE)
+        masked = re.sub(
+            r"\b(?!__URLTOKEN)[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b",
+            lambda m: m.group(0).replace("_", " ").lower() if m.group(0).isupper() else m.group(0).replace("_", " "),
+            masked,
+        )
+        if strip_all_underscores:
+            parts = re.split(r"(__URLTOKEN\d+__)", masked)
+            masked = "".join(p if p.startswith("__URLTOKEN") else p.replace("_", " ") for p in parts)
+            masked = re.sub(r"[ \t]{2,}", " ", masked)
+
+        for idx, url in enumerate(urls):
+            masked = masked.replace(f"__URLTOKEN{idx}__", url)
+        return masked
+
+    @classmethod
     def _sanitize_chat_output(cls, text: str) -> str:
         """
-        Cleans up raw markdown double asterisks, rogue hashes, and purges any
-        internal hermes mentions to ensure a clean institutional presentation.
+        Cleans up raw markdown double asterisks, rogue hashes, leaked code fences/skill footers,
+        internal underscore variables, and internal engine mentions to ensure a clean output.
         """
         if not text:
             return ""
-        # 1. Remove double asterisks (raw markdown bold leakage)
-        cleaned = text.replace("**", "")
-        # 2. Remove markdown header hashes
+        # 1. Strip any leaked code blocks and coding-skill meta footers
+        cleaned = re.sub(r"```[\s\S]*?```", "", text)
+        cleaned = re.sub(r"^\s*(?:→|->)\s*(?:skipped|add when):.*$", "", cleaned, flags=re.IGNORECASE | re.MULTILINE)
+        # 2. Remove double asterisks and em dashes in prose
+        cleaned = cleaned.replace("**", "")
+        cleaned = re.sub(r"\s*\u2014\s*", ", ", cleaned)
+        # 3. Remove markdown header hashes
         cleaned = re.sub(r'^\s*#{1,4}\s*', '', cleaned, flags=re.MULTILINE)
-        # 3. Purge internal engine labels
+        # 4. Purge internal engine labels and backend underscore variables
         cleaned = re.sub(r'\bAUTO_HERMES\b', 'AI Analyst', cleaned, flags=re.IGNORECASE)
         cleaned = re.sub(r'\bHermes Agent\b', 'AI Analyst', cleaned, flags=re.IGNORECASE)
         cleaned = re.sub(r'\bHermes\b', 'AI Analyst', cleaned, flags=re.IGNORECASE)
+        cleaned = cls._humanize_internal_tokens(cleaned, strip_all_underscores=True)
+        cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
         return cleaned.strip()
+
+    @classmethod
+    def _resolve_user_language_rule(cls, message: str) -> tuple[str, str]:
+        """Detect user's message language cleanly so floating AI replies never drift into Indonesian context language."""
+        raw = re.sub(r"\$[A-Za-z0-9\.\-]+", " ", str(message or "")).strip()
+        if not raw:
+            return (
+                "auto",
+                "STRICT OUTPUT LANGUAGE LOCK: Match the exact language of the User Message (do not default to Indonesian if the user wrote in English or another language).",
+            )
+
+        # Non-ASCII scripts (Japanese, CJK, Korean, Arabic, Cyrillic, Thai, etc.) get locked directly.
+        if re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af\u0600-\u06ff\u0400-\u04ff\u0e00-\u0e7f]", raw):
+            return (
+                "other",
+                "STRICT OUTPUT LANGUAGE LOCK: Reply 100% in the exact same non-Indonesian/non-English language used in the User Message. Translate EVERY section heading, bullet point, and the closing label into that exact language (e.g. use '結論：' in Japanese; NEVER output 'Kesimpulan:' or Indonesian sentences even when context is in Indonesian).",
+            )
+
+        words = set(re.findall(r"[a-z]+", raw.lower()))
+        en_markers = {
+            "how", "what", "why", "when", "where", "which", "who", "should", "could", "would",
+            "can", "please", "hello", "hi", "hey", "good", "best", "today", "now", "price",
+            "market", "markets", "stock", "stocks", "invest", "investing", "buy", "sell",
+            "hold", "gold", "about", "with", "for", "from", "this", "that", "explain",
+            "tell", "give", "morning", "evening", "thanks", "thank", "is", "are", "was", "were",
+            "does", "do", "your", "you", "my", "the",
+        }
+        id_markers = {
+            "bagaimana", "gimana", "apa", "apakah", "mengapa", "kenapa", "kapan", "dimana",
+            "siapa", "yang", "untuk", "dari", "dengan", "pada", "atau", "dan", "akan", "saat",
+            "ini", "itu", "bisa", "tolong", "halo", "hai", "selamat", "pagi", "siang", "sore",
+            "malam", "saham", "emiten", "investasi", "beli", "jual", "emas", "hari", "sekarang",
+            "cocok", "bagus", "menurut", "sobat", "cara", "fitur", "terima", "kasih", "nya",
+            "tidak", "nggak", "gak", "ya", "kah", "adalah",
+        }
+        en_hits = len(words & en_markers)
+        id_hits = len(words & id_markers)
+
+        if en_hits > 0 and id_hits == 0:
+            return (
+                "en",
+                "STRICT OUTPUT LANGUAGE LOCK: ENGLISH ONLY. Write 100% of your answer, section headings, and the closing 'Conclusion:' label in clear, natural English. NEVER output Indonesian words even if the market context is written in Indonesian.",
+            )
+        if id_hits > 0 and en_hits == 0:
+            return (
+                "id",
+                "STRICT OUTPUT LANGUAGE LOCK: INDONESIAN ONLY. Tulis 100% jawaban, judul seksi, dan penutup 'Kesimpulan:' dalam Bahasa Indonesia yang jelas dan alami.",
+            )
+        return (
+            "auto",
+            "STRICT OUTPUT LANGUAGE LOCK: Reply 100% in the EXACT same language as the User Message (never switch to Indonesian just because retrieved data/context is in Indonesian). Translate any section headings and closing label into the user's exact language.",
+        )
+
     @classmethod
     def _get_llm(cls):
         """Returns the LLM configured with resilient fallbacks (Ollama -> OpenAI compatible API)."""
@@ -563,6 +721,7 @@ class ChatAgentService:
             "STRATEGI", "HARGA", "YAH", "DONG", "NIH", "DEH", "THE", "AND", "FOR", "WITH",
             "FROM", "HOW", "WHAT", "ABOUT", "TODAY", "PRICE", "NEWS", "STOCK", "STOCKS",
             "ADA", "CARA", "FITUR", "GRATIS", "KEUNGGULAN", "PLATFORM", "ALL", "NOW", "NEW",
+            "AMAN", "BARU", "CARI", "PILIH", "PALING", "LAGI", "JADI", "SINGKAT", "RISET", "POIN",
         }
 
         # 3. Dynamic Name & Alias Matching from RAG (ordered longest phrase first)
@@ -585,6 +744,181 @@ class ChatAgentService:
                 return cand
 
         return None
+
+    _CHAT_TTL_SECONDS = 900
+    _CHAT_TTL_MINUTES = 15
+
+    @staticmethod
+    def _normalize_client_history(raw_history: Any, max_items: int = 10) -> List[Dict[str, str]]:
+        out: List[Dict[str, str]] = []
+        if not isinstance(raw_history, list):
+            return out
+        for item in raw_history[-max_items:]:
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role") or "").strip().lower()
+            content = str(item.get("content") or "").strip()
+            if role in ("user", "assistant") and content:
+                out.append({"role": role, "content": content[:800]})
+        return out
+
+    @classmethod
+    async def _load_recent_turns(
+        cls,
+        session_id: str,
+        r_client: Any,
+        client_history: Any,
+        limit: int = 12,
+    ) -> tuple[List[Dict[str, str]], str]:
+        """Loads multi-turn chat history within 15m TTL: Redis L1 -> PostgreSQL L2 -> client payload fallback."""
+        if r_client and session_id:
+            try:
+                raw = await r_client.lrange(f"chat:session:{session_id}:history", -limit, -1)
+                parsed: List[Dict[str, str]] = []
+                for entry in raw or []:
+                    s = entry.decode("utf-8") if isinstance(entry, bytes) else str(entry)
+                    if s.startswith("{"):
+                        obj = json.loads(s)
+                        r_val = str(obj.get("role") or "").lower()
+                        c_val = str(obj.get("content") or "").strip()
+                        if r_val in ("user", "assistant") and c_val:
+                            parsed.append({"role": r_val, "content": c_val[:800]})
+                    elif s.startswith("Pengguna:"):
+                        parsed.append({"role": "user", "content": s[9:].strip()[:800]})
+                    elif s.startswith("AI"):
+                        parsed.append({"role": "assistant", "content": s.split(":", 1)[-1].strip()[:800]})
+                if parsed:
+                    return parsed, "redis"
+            except Exception as e:
+                logger.debug(f"Redis chat history read skipped: {e}")
+
+        if session_id:
+            try:
+                from app.utils.db_session import async_session_factory
+                from app.repositories.chat_message_repository import ChatMessageRepository
+
+                async with async_session_factory() as db_sess:
+                    repo = ChatMessageRepository(db_sess)
+                    rows = await repo.get_recent_by_session(
+                        session_id=session_id,
+                        limit=limit,
+                        ttl_minutes=cls._CHAT_TTL_MINUTES,
+                    )
+                if rows:
+                    turns = [{"role": r.role, "content": r.content[:800]} for r in rows]
+                    if r_client:
+                        try:
+                            rk = f"chat:session:{session_id}:history"
+                            await r_client.delete(rk)
+                            for t in turns:
+                                await r_client.rpush(rk, json.dumps(t, ensure_ascii=False))
+                            await r_client.expire(rk, cls._CHAT_TTL_SECONDS)
+                        except Exception:
+                            pass
+                    return turns, "postgresql"
+            except Exception as db_err:
+                logger.debug(f"PostgreSQL chat history read skipped: {db_err}")
+
+        fallback = cls._normalize_client_history(client_history, max_items=limit)
+        return fallback, ("client" if fallback else "none")
+
+    @classmethod
+    async def _persist_turn_pair(
+        cls,
+        session_id: str,
+        scope: str,
+        user_msg: str,
+        ai_msg: str,
+        persona: str,
+        ticker: Optional[str],
+        r_client: Any,
+    ) -> None:
+        if not session_id or not user_msg or not ai_msg:
+            return
+        if r_client:
+            try:
+                rk = f"chat:session:{session_id}:history"
+                await r_client.rpush(
+                    rk,
+                    json.dumps({"role": "user", "content": user_msg[:1500]}, ensure_ascii=False),
+                    json.dumps({"role": "assistant", "content": ai_msg[:1500]}, ensure_ascii=False),
+                )
+                await r_client.ltrim(rk, -16, -1)
+                await r_client.expire(rk, cls._CHAT_TTL_SECONDS)
+            except Exception as se:
+                logger.debug(f"Redis chat persist skipped: {se}")
+
+        try:
+            from app.utils.db_session import async_session_factory
+            from app.repositories.chat_message_repository import ChatMessageRepository
+
+            async with async_session_factory() as db_sess:
+                async with db_sess.begin():
+                    repo = ChatMessageRepository(db_sess)
+                    await repo.append_turn_pair(
+                        session_id=session_id,
+                        scope=scope,
+                        user_content=user_msg[:4000],
+                        assistant_content=ai_msg[:4000],
+                        persona=persona,
+                        ticker=ticker,
+                    )
+                    await repo.prune_expired(ttl_minutes=cls._CHAT_TTL_MINUTES)
+        except Exception as db_err:
+            logger.debug(f"PostgreSQL chat persist skipped: {db_err}")
+
+    @classmethod
+    async def get_session_history(cls, session_id: str, limit: int = 20) -> Dict[str, Any]:
+        clean_sid = (session_id or "").strip()
+        if not clean_sid:
+            return {"status": "success", "session_id": "", "ttl_minutes": cls._CHAT_TTL_MINUTES, "messages": []}
+        try:
+            from app.utils.db_session import async_session_factory
+            from app.repositories.chat_message_repository import ChatMessageRepository
+
+            async with async_session_factory() as db_sess:
+                repo = ChatMessageRepository(db_sess)
+                rows = await repo.get_recent_by_session(
+                    session_id=clean_sid,
+                    limit=min(max(limit, 1), 40),
+                    ttl_minutes=cls._CHAT_TTL_MINUTES,
+                )
+            return {
+                "status": "success",
+                "session_id": clean_sid,
+                "ttl_minutes": cls._CHAT_TTL_MINUTES,
+                "messages": [r.to_dict() for r in rows],
+            }
+        except Exception as e:
+            logger.debug(f"get_session_history fallback: {e}")
+            return {"status": "success", "session_id": clean_sid, "ttl_minutes": cls._CHAT_TTL_MINUTES, "messages": []}
+
+    @classmethod
+    async def _fetch_live_db_events_context(cls, effective_ticker: Optional[str]) -> str:
+        """Pulls latest corporate/market events from PostgreSQL for live news grounding."""
+        try:
+            from app.utils.db_session import async_session_factory
+            from app.repositories.event_repository import EventRepository
+
+            async with async_session_factory() as db_sess:
+                repo = EventRepository(db_sess)
+                events = (
+                    await repo.get_latest_by_ticker(effective_ticker, limit=5)
+                    if effective_ticker
+                    else await repo.get_recent_events(limit=6)
+                )
+            if not events:
+                return ""
+            lines: List[str] = []
+            for ev in events:
+                dt_str = ev.publication_date.strftime("%Y-%m-%d %H:%M UTC") if ev.publication_date else "-"
+                src = EventRepository.resolve_source_name(ev.source_url)
+                summary = (ev.impact_analysis or "")[:140]
+                lines.append(f"- [{dt_str} | {src} | ${ev.ticker}] {ev.title}" + (f" ({summary})" if summary else ""))
+            return "\n".join(lines)
+        except Exception as e:
+            logger.debug(f"Live DB events fetch skipped: {e}")
+            return ""
 
     @classmethod
     async def handle_chat_request(cls, request: PersonaChatRequest) -> PersonaChatResponse:
@@ -611,13 +945,21 @@ class ChatAgentService:
 
         req_scope = getattr(request, "scope", "market") or "market"
         is_landing_scope = req_scope == "landing"
+        lang_code, lang_lock_rule = cls._resolve_user_language_rule(request.message)
 
         if is_greeting and not effective_ticker:
-            fast_reply = (
-                "Halo! Ada yang bisa saya bantu hari ini?"
-                if is_landing_scope
-                else "Halo! Tanya saham BEI, Global Market, emas XAU, atau makro. Ketik ticker/topik langsung."
-            )
+            if lang_code == "en":
+                fast_reply = (
+                    "Hi! How can I help you today?"
+                    if is_landing_scope
+                    else "Hi! Ask me about IDX stocks, US Wall Street, Gold (XAU), Bitcoin, or macro trends. Enter a ticker or topic directly."
+                )
+            else:
+                fast_reply = (
+                    "Halo! Ada yang bisa saya bantu hari ini?"
+                    if is_landing_scope
+                    else "Halo! Tanya saham BEI, Global Market, emas XAU, atau makro. Ketik ticker/topik langsung."
+                )
             logger.info("⚡ [FAST-PATH GREETING] Dispatched instant greeting (<0.1s)")
             return PersonaChatResponse(
                 success=True,
@@ -673,20 +1015,15 @@ class ChatAgentService:
                 except Exception as fc_err:
                     logger.debug(f"Landing FAQ cache lookup skipped: {fc_err}")
 
-        if r_client and not is_landing_scope:
-            try:
-                redis_key = f"chat:session:{session_id}:history"
-                raw_history = await r_client.lrange(redis_key, -4, -1)
-                if raw_history:
-                    turns = [(h.decode("utf-8") if isinstance(h, bytes) else str(h))[:220] for h in raw_history]
-                    context_learning_used = turns
-                    history_block = "\n".join(turns)
-                    context_content.append(
-                        f"[HISTORI PERCAKAPAN SEBELUMNYA]:\n{history_block}"
-                    )
-                    context_sources.append(f"Session Context Memory ({session_id})")
-            except Exception as re_err:
-                logger.debug(f"Session context memory retrieval skipped: {re_err}")
+        history_turns, history_source = await cls._load_recent_turns(
+            session_id=session_id,
+            r_client=r_client,
+            client_history=getattr(request, "history", None),
+            limit=10,
+        )
+        if history_turns:
+            context_learning_used = [f"{t['role']}: {t['content'][:220]}" for t in history_turns[-6:]]
+            context_sources.append(f"Session Memory 15m ({history_source})")
 
         # 4. Resolve Persona System Prompt & Display Name (Standardized to 'AI Analyst')
         persona_name = "AI Analyst"
@@ -715,16 +1052,23 @@ class ChatAgentService:
             system_prompt = CUSTOMER_SERVICE_SYSTEM_PROMPT
             persona_name = "Panduan Platform AI" if is_landing_scope else "Customer Service"
 
-        # Append universal adaptive response & anti 'sell the news' broker call guidelines
-        system_prompt = f"{system_prompt}\n\n{ADAPTIVE_RESPONSE_GUIDELINES}".strip()
+        # Append universal adaptive response, anti-code guardrails, and strict user-language lock
+        extra_guard = f"\n\n{MARKET_ANALYST_OUTPUT_RULE}" if not is_landing_scope else ""
+        system_prompt = f"{system_prompt}\n\n{ADAPTIVE_RESPONSE_GUIDELINES}{extra_guard}\n\n{lang_lock_rule}".strip()
 
-        # 5. Enrich with Landing RAG (scope='landing') or Full Market Telemetry + RAG (scope='market')
+        # 5. Enrich with Landing RAG (scope='landing') or Hybrid Live-News RAG + Telemetry (scope='market')
         try:
+            from app.services.hermes_service import HermesService
             from app.services.market_scraper_service import MarketScraperService
             from app.services.rag_knowledge_service import RAGKnowledgeService
             from app.services.trading_council_service import TradingCouncilService
 
-            rag_knowledge = await RAGKnowledgeService.query_relevant_knowledge(
+            if not is_landing_scope:
+                await RAGKnowledgeService.sync_recent_news_from_db(min_interval_sec=600)
+                now_wib = datetime.now(timezone(timedelta(hours=7)))
+                context_content.append(f"[WAKTU SAAT INI (WIB)]: {now_wib.strftime('%Y-%m-%d %H:%M WIB (%B %Y)')}")
+
+            rag_task = RAGKnowledgeService.query_relevant_knowledge(
                 query_text=request.message,
                 ticker=effective_ticker,
                 top_k=2 if is_landing_scope else 4,
@@ -732,19 +1076,48 @@ class ChatAgentService:
             )
             market_snapshot_res: Any = {}
             upcoming_cal: Any = []
-            macro_asked = any(
-                w in msg_clean
-                for w in ("ihsg", "makro", "macro", "s&p", "nasdaq", "pasar global", "komoditas", "dxy", "fed", "bi rate")
-            )
-            need_full_telemetry = (not is_landing_scope and not effective_ticker) or macro_asked
-            if need_full_telemetry:
+            db_events_block: str = ""
+            research_brief_block: str = ""
+            if not is_landing_scope:
                 council_svc = TradingCouncilService()
-                market_snapshot_res, upcoming_cal = await asyncio.gather(
-                    asyncio.wait_for(MarketScraperService.get_full_market_snapshot(), timeout=2.5),
-                    council_svc.get_upcoming_high_impact_events(limit=7),
+                macro_asked = any(
+                    w in msg_clean
+                    for w in (
+                        "ihsg", "makro", "macro", "s&p", "nasdaq", "pasar global", "komoditas",
+                        "dxy", "fed", "bi rate", "berita", "news", "terbaru", "kenapa",
+                        "pergerakan", "hari ini", "sekarang", "btc", "bitcoin", "crypto", "kripto",
+                        "research", "riset", "outlook", "prospek", "rekomendasi", "bulan ini",
+                    )
+                )
+                need_full_telemetry = (not effective_ticker) or macro_asked
+                rag_knowledge, db_events_block, market_snapshot_res, upcoming_cal, research_brief_block = await asyncio.gather(
+                    rag_task,
+                    cls._fetch_live_db_events_context(effective_ticker),
+                    asyncio.wait_for(MarketScraperService.get_full_market_snapshot(), timeout=2.5) if need_full_telemetry else asyncio.sleep(0, result={}),
+                    council_svc.get_upcoming_high_impact_events(limit=7) if need_full_telemetry else asyncio.sleep(0, result=[]),
+                    HermesService.get_cached_research_brief() if (not effective_ticker) else asyncio.sleep(0, result=""),
                     return_exceptions=True,
                 )
+            else:
+                rag_knowledge = await rag_task
+
+            if isinstance(rag_knowledge, Exception):
+                rag_knowledge = []
+            if isinstance(db_events_block, Exception):
+                db_events_block = ""
+            if isinstance(upcoming_cal, Exception):
+                upcoming_cal = []
+            if isinstance(research_brief_block, Exception):
+                research_brief_block = ""
             market_snapshot = market_snapshot_res if not isinstance(market_snapshot_res, Exception) else {}
+
+            if isinstance(research_brief_block, str) and research_brief_block:
+                context_content.append(f"[RISET MAKRO & EMITEN TERKINI (Live Cache)]:\n{research_brief_block}")
+                context_sources.append("Institutional Macro & Equity Research Cache")
+
+            if db_events_block:
+                context_content.append(f"[BERITA & AKSI KORPORASI TERKINI (Live DB)]:\n{db_events_block}")
+                context_sources.append("PostgreSQL Live Corporate & News Events")
 
             # A. Telemetri Snapshot Pasar Live
             if isinstance(market_snapshot, dict) and market_snapshot:
@@ -793,21 +1166,47 @@ class ChatAgentService:
                     cat = cls._rag_ticker_to_category.get(t_upper)
 
                     if t_upper in ["BTC", "BITCOIN", "BTCUSD", "BTC/USD"] or cat == "crypto":
-                        macro = await fund_svc.get_global_macro_fundamental()
-                        btc_d = macro.bitcoin_btcusd
-                        tech = btc_d.technical_pattern
-                        tech_desc = f"Pivot: ${tech.pivot_point}, S1: ${tech.support_levels[0]}, R1: ${tech.resistance_levels[0]}, Pattern: {tech.current_pattern}, SMC: {tech.smc_key_levels}" if tech else "Technical data pending"
-                        etf_desc = (
-                            f", ETF Net Inflow 7D: ${btc_d.etf_net_inflow_7d_usd_million:,.1f}M"
-                            if btc_d.etf_net_inflow_7d_usd_million is not None
-                            else ""
-                        )
-                        context_content.append(
-                            f"[DATA PASAR BITCOIN TERUPDATE]: Harga: ${btc_d.spot_price_usd} USD ({btc_d.change_24h_pct:+0.2f}%), "
-                            f"Halving: {btc_d.halving_phase_label} ({btc_d.days_since_halving} hari){etf_desc}. "
-                            f"{tech_desc}"
-                        )
-                        context_sources.append("Bitcoin On-Chain & SMC Technical Engine")
+                        btc_injected = False
+                        try:
+                            macro = await fund_svc.get_global_macro_fundamental()
+                            btc_d = getattr(macro, "bitcoin_btcusd", None) if macro else None
+                            if btc_d and getattr(btc_d, "spot_price_usd", None):
+                                tech = btc_d.technical_pattern
+                                tech_desc = f"Pivot: ${tech.pivot_point}, S1: ${tech.support_levels[0]}, R1: ${tech.resistance_levels[0]}, Pattern: {tech.current_pattern}, SMC: {tech.smc_key_levels}" if tech else "Technical data pending"
+                                etf_desc = (
+                                    f", ETF Net Inflow 7D: ${btc_d.etf_net_inflow_7d_usd_million:,.1f}M"
+                                    if btc_d.etf_net_inflow_7d_usd_million is not None
+                                    else ""
+                                )
+                                context_content.append(
+                                    f"[DATA PASAR BITCOIN TERUPDATE]: Harga: ${btc_d.spot_price_usd} USD ({btc_d.change_24h_pct:+0.2f}%), "
+                                    f"Halving: {btc_d.halving_phase_label} ({btc_d.days_since_halving} hari){etf_desc}. "
+                                    f"{tech_desc}"
+                                )
+                                context_sources.append("Bitcoin On-Chain & SMC Technical Engine")
+                                btc_injected = True
+                        except Exception as btc_err:
+                            logger.warning(f"Global macro BTC lookup failed, using MarketDataService 1D fallback: {btc_err}")
+
+                        if not btc_injected:
+                            try:
+                                from app.services.market_data_service import MarketDataService
+                                sym_chart = "BTC" if t_upper in ("BTC", "BITCOIN", "BTCUSD", "BTC/USD") else t_upper
+                                chart_1d = await MarketDataService.get_chart_data(sym_chart, "1D")
+                                pts = chart_1d.get("points") or [] if isinstance(chart_1d, dict) else []
+                                cur_px = float(chart_1d.get("current_price") or (pts[-1] if pts else 0) or 0)
+                                if cur_px > 0:
+                                    chg_pct = ((pts[-1] - pts[0]) / pts[0] * 100.0) if len(pts) >= 2 and pts[0] > 0 else 0.0
+                                    low_px = chart_1d.get("min_val") or cur_px
+                                    high_px = chart_1d.get("max_val") or cur_px
+                                    context_content.append(
+                                        f"[DATA LIVE PASAR {sym_chart} HARI INI (1D)]: Spot: ${cur_px:,.2f} USD "
+                                        f"(Perubahan Intraday: {chg_pct:+.2f}%), Rentang Hari Ini: ${float(low_px):,.2f} - ${float(high_px):,.2f} USD, "
+                                        f"Sumber: {chart_1d.get('source', 'live_market_feed')}."
+                                    )
+                                    context_sources.append(f"Live 1D Market Chart Feed ({sym_chart})")
+                            except Exception as chart_err:
+                                logger.debug(f"BTC/Crypto 1D fallback skipped: {chart_err}")
                     elif t_upper in ["XAU", "GOLD", "EMAS", "XAUUSD", "XAU/USD"]:
                         macro = await fund_svc.get_global_macro_fundamental()
                         gold_d = macro.gold_xauusd
@@ -916,7 +1315,7 @@ class ChatAgentService:
                 logger.warning(f"Error enriching chat context: {ce}")
 
         # 3. Assemble Prompt & Invoke LLM
-        user_prompt = request.message
+        user_prompt = f"Current Question to Analyze First & Answer Directly:\n{request.message}"
         if context_content:
             from app.utils.activity_logger import log_rag_detection
             log_rag_detection(
@@ -929,7 +1328,12 @@ class ChatAgentService:
                     "sources": ",".join(context_sources[:3]),
                 },
             )
-            user_prompt = f"{chr(10).join(context_content)}\n\nPertanyaan Pengguna:\n{request.message}"
+            sanitized_ctx = [cls._humanize_internal_tokens(c, strip_all_underscores=False) for c in context_content]
+            user_prompt = (
+                f"Relevant Live Market Context (anchor facts here; translate into user's language if needed):\n"
+                f"{chr(10).join(sanitized_ctx)}\n\n"
+                f"Current Question to Analyze First & Answer Directly:\n{request.message}"
+            )
 
         try:
             from app.utils.activity_logger import log_activity
@@ -956,14 +1360,20 @@ class ChatAgentService:
             chat_max_tokens = 350 if is_landing_scope else 1500
             logger.info(f"🧠 [AI ENGINE INVOKE] Engine: {executed_engine} | Persona: {persona_name} | MaxTokens: {chat_max_tokens}")
 
+            api_messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
+            lc_messages: List[Any] = [SystemMessage(content=system_prompt)]
+            for turn in history_turns[-8:]:
+                api_messages.append({"role": turn["role"], "content": turn["content"]})
+                lc_messages.append(
+                    HumanMessage(content=turn["content"]) if turn["role"] == "user" else AIMessage(content=turn["content"])
+                )
+            api_messages.append({"role": "user", "content": user_prompt})
+            lc_messages.append(HumanMessage(content=user_prompt))
+
             if is_landing_scope:
                 from app.services.llm_factory import LLMFactory
-                messages = [
-                    SystemMessage(content=system_prompt),
-                    HumanMessage(content=user_prompt),
-                ]
                 reply_text = await LLMFactory.invoke_resilient(
-                    messages,
+                    lc_messages,
                     temperature=0.2,
                     max_tokens=350,
                     purpose="landing",
@@ -972,23 +1382,32 @@ class ChatAgentService:
                 from app.services.hermes_service import HermesService
                 hermes_svc = HermesService()
                 reply_text = await hermes_svc.invoke_agent(
-                    messages=[
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
+                    messages=api_messages,
                     temperature=0.2,
                     max_tokens=1500,
                     timeout_seconds=90.0,
                     router_domain="terminal_chat",
                 )
+                if cls._looks_like_code_response(reply_text):
+                    logger.warning(
+                        "⚠️ [CHAT FAILOVER] Hermes output leaked code or coding-skill footer; failing over to 9Router terminal analyst."
+                    )
+                    from app.services.llm_factory import LLMFactory
+                    failover_msgs = [
+                        SystemMessage(content=f"{system_prompt}\n\nIMPORTANT: Do NOT write any Python/code snippets. Answer the investor's financial market question strictly in the user's exact message language."),
+                        *lc_messages[1:],
+                    ]
+                    reply_text = await LLMFactory.invoke_resilient(
+                        failover_msgs,
+                        temperature=0.2,
+                        max_tokens=1500,
+                        purpose="terminal",
+                    )
+                    executed_engine = "9router-terminal-code-failover"
             else:
                 from app.services.llm_factory import LLMFactory
-                messages = [
-                    SystemMessage(content=system_prompt),
-                    HumanMessage(content=user_prompt),
-                ]
                 reply_text = await LLMFactory.invoke_resilient(
-                    messages,
+                    lc_messages,
                     temperature=0.2,
                     max_tokens=1500,
                     purpose="terminal",
@@ -1025,20 +1444,22 @@ class ChatAgentService:
                 },
             )
 
-            # Store Landing FAQ cache & multi-turn session memory in Redis
+            # Store Landing FAQ cache & persist 15-minute multi-turn memory (Redis + PostgreSQL)
             if r_client and landing_faq_key and reply_text:
                 try:
                     await r_client.setex(landing_faq_key, 3600, reply_text)
                 except Exception as fce:
                     logger.debug(f"Failed to record landing FAQ cache: {fce}")
 
-            if r_client and not is_landing_scope:
-                try:
-                    redis_key = f"chat:session:{session_id}:history"
-                    await r_client.rpush(redis_key, f"Pengguna: {request.message}", f"AI ({persona_name}): {reply_text}")
-                    await r_client.expire(redis_key, 86400)
-                except Exception as se:
-                    logger.debug(f"Failed to record multi-turn session memory: {se}")
+            await cls._persist_turn_pair(
+                session_id=session_id,
+                scope=req_scope,
+                user_msg=request.message,
+                ai_msg=reply_text,
+                persona=persona_name,
+                ticker=effective_ticker,
+                r_client=r_client,
+            )
 
             # Formatted WhatsApp/Telegram Social Copy
             ticker_line = f"Saham/Aset: ${effective_ticker.upper()}\n" if effective_ticker else ""
@@ -1071,10 +1492,12 @@ class ChatAgentService:
             # Guarantees 100% of answers are authentic dynamic AI output, never static hardcoded text.
             try:
                 from app.services.llm_factory import LLMFactory
-                fallback_messages = [
-                    SystemMessage(content=system_prompt),
-                    HumanMessage(content=user_prompt)
-                ]
+                fallback_messages: List[Any] = [SystemMessage(content=system_prompt)]
+                for turn in history_turns[-6:]:
+                    fallback_messages.append(
+                        HumanMessage(content=turn["content"]) if turn["role"] == "user" else AIMessage(content=turn["content"])
+                    )
+                fallback_messages.append(HumanMessage(content=user_prompt))
                 logger.info(f"🔄 [EMERGENCY AI FALLBACK] Invoking resilient multi-tier LLM for user query...")
                 reply_text = await LLMFactory.invoke_resilient(
                     fallback_messages,
@@ -1086,6 +1509,16 @@ class ChatAgentService:
                 reply_text = cls._apply_antislop_filters(reply_text)
                 from app.services.hermes_service import HermesService
                 reply_text = HermesService._clean_institutional_markdown(reply_text)
+
+                await cls._persist_turn_pair(
+                    session_id=session_id,
+                    scope=req_scope,
+                    user_msg=request.message,
+                    ai_msg=reply_text,
+                    persona=persona_name,
+                    ticker=effective_ticker,
+                    r_client=r_client,
+                )
 
                 ticker_line = f"Saham/Aset: ${request.ticker.upper()}\n" if request.ticker else ""
                 social_text = (

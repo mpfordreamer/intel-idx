@@ -13,6 +13,7 @@ from app.routers.xau import router as xau_router
 from app.routers.waha import router as waha_router
 from app.routers.broadcast import router as broadcast_router
 from app.routers.news import router as news_router
+from app.routers.broker import router as broker_router
 
 __all__ = [
     "health_router",
@@ -30,5 +31,6 @@ __all__ = [
     "waha_router",
     "broadcast_router",
     "news_router",
+    "broker_router",
 ]
 

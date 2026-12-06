@@ -95,6 +95,19 @@ export interface ChatMessagePayload {
   ticker?: string;
   include_scraped_context?: boolean;
   scope?: 'market' | 'landing';
+  history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+}
+
+export interface ChatHistoryResponse {
+  status: string;
+  session_id: string;
+  ttl_minutes: number;
+  messages: Array<{
+    role: 'user' | 'assistant';
+    content: string;
+    persona?: string | null;
+    created_at?: string | null;
+  }>;
 }
 
 export interface ChatResponseData {

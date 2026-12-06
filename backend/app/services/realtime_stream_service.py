@@ -312,9 +312,9 @@ _STOOQ_INTERVAL_MAP = {
 }
 
 _STOOQ_BAR_LIMIT_MAP = {
-    "1D": 25,
-    "1W": 10,
-    "1M": 25,
+    "1D": 2,
+    "1W": 7,
+    "1M": 22,
     "YTD": 260,
     "1Y": 54,
     "3Y": 156,

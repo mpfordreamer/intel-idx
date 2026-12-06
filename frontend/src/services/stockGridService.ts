@@ -9,6 +9,7 @@ import type {
   StockQuoteProfileResponse,
   AutocompleteResponse,
   CommoditiesChartsResponse,
+  BrokerAnalysisResponse,
 } from "../models/stockGrid.types";
 
 const forensicMemoryCache = new Map<string, { data: any; expiresAt: number }>();
@@ -319,7 +320,8 @@ export const stockGridService = {
       }
     }
 
-    const fresh = await apiFetch<any>(`/api/v1/macro/charts/${sym}?timeframe=${tf}${itvParam}`);
+    const fallbackSym = (sym === 'USD/IDR' || sym === 'USDIDR') ? 'USDIDR' : encodeURIComponent(sym);
+    const fresh = await apiFetch<any>(`/api/v1/macro/charts/${fallbackSym}?timeframe=${tf}${itvParam}`);
     const freshPoints: number[] = Array.isArray(fresh?.points) ? fresh.points : [];
     const isFreshFlat = freshPoints.length >= 2 && Math.min(...freshPoints) === Math.max(...freshPoints);
     if (asset && freshPoints.length > 0 && !isFreshFlat && fresh?.source !== "postgresql_ssot_baseline") {
@@ -349,6 +351,91 @@ export const stockGridService = {
    */
   async getTopDownAnalysis(forceRefresh: boolean = false): Promise<any> {
     return apiFetch<any>(`/api/v1/idx/top-down-analysis${forceRefresh ? "?force_refresh=true" : ""}`);
+  },
+
+  async getBrokerAnalysis(params: {
+    view_mode?: "activity" | "transaction" | "stock";
+    trade_date?: string;
+    broker_code?: string;
+    symbol?: string;
+    board?: string;
+    investor_type?: string;
+    value_mode?: string;
+    top_limit?: number;
+    force_sync?: boolean;
+  } = {}): Promise<BrokerAnalysisResponse> {
+    const q = new URLSearchParams();
+    if (params.view_mode) q.set("view_mode", params.view_mode);
+    if (params.trade_date) q.set("trade_date", params.trade_date);
+    if (params.broker_code) q.set("broker_code", params.broker_code);
+    if (params.symbol) q.set("symbol", params.symbol);
+    if (params.board) q.set("board", params.board);
+    if (params.investor_type) q.set("investor_type", params.investor_type);
+    if (params.value_mode) q.set("value_mode", params.value_mode);
+    if (params.top_limit) q.set("top_limit", String(params.top_limit));
+    if (params.force_sync) q.set("force_sync", "true");
+    return apiFetch<BrokerAnalysisResponse>(`/api/v1/idx/broker-analysis?${q.toString()}`);
+  },
+
+  async importBrokerSnapshot(payload: {
+    format: "csv" | "json";
+    content: string;
+    trade_date: string;
+    broker_code?: string;
+    broker_name?: string;
+    symbol?: string;
+    board?: string;
+    investor_type?: string;
+  }): Promise<any> {
+    return apiFetch<any>("/api/v1/idx/broker-analysis/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async saveBrokerAnalysis(payload: {
+    title: string;
+    trade_date: string;
+    broker_code?: string;
+    symbol?: string;
+    view_mode: string;
+    filters?: Record<string, any>;
+    notes?: string;
+    snapshot_payload?: Record<string, any>;
+  }): Promise<any> {
+    return apiFetch<any>("/api/v1/idx/broker-analysis/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async listSavedBrokerAnalyses(): Promise<{ status: string; items: any[] }> {
+    return apiFetch<{ status: string; items: any[] }>("/api/v1/idx/broker-analysis/saved");
+  },
+
+  async getSavedBrokerAnalysis(savedId: number): Promise<any> {
+    return apiFetch<any>(`/api/v1/idx/broker-analysis/saved/${savedId}`);
+  },
+
+  async deleteSavedBrokerAnalysis(savedId: number): Promise<any> {
+    return apiFetch<any>(`/api/v1/idx/broker-analysis/saved/${savedId}`, {
+      method: "DELETE",
+    });
+  },
+
+  getBrokerExportUrl(params: {
+    format: "csv" | "json";
+    trade_date?: string;
+    broker_code?: string;
+    symbol?: string;
+  }): string {
+    const q = new URLSearchParams({ format: params.format });
+    if (params.trade_date) q.set("trade_date", params.trade_date);
+    if (params.broker_code) q.set("broker_code", params.broker_code);
+    if (params.symbol) q.set("symbol", params.symbol);
+    return `/api/v1/idx/broker-analysis/export?${q.toString()}`;
   },
 };
 

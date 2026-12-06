@@ -5,13 +5,13 @@
   export let isTopDownMacro: boolean = false;
   import {
     Clock,
-    ArrowsClockwise,
     ArrowUpRight,
     CaretDown,
     CaretUp,
     Globe
   } from 'phosphor-svelte';
   import { clientCacheDB } from '../../models/clientCacheDB';
+  import { advisorRefreshTick } from '../../lib/stores/layoutPreferences';
   import { apiFetchSWR, getSyncCache } from '../../services/apiClient';
   import GoldAnalysisCtaCard from './GoldAnalysisCtaCard.svelte';
 
@@ -127,13 +127,21 @@
     }
   }
 
+  let lastRefreshTick = 0;
+
   onMount(() => {
+    lastRefreshTick = $advisorRefreshTick;
     loadData();
     const interval = setInterval(() => {
       loadData();
     }, 60000);
     return () => clearInterval(interval);
   });
+
+  $: if (typeof window !== 'undefined' && $advisorRefreshTick > lastRefreshTick) {
+    lastRefreshTick = $advisorRefreshTick;
+    loadData();
+  }
 </script>
 
 <div class="w-full mt-8 pt-8 border-t border-white/5 text-white font-inter">
@@ -153,16 +161,6 @@
 
       <div class="flex items-center gap-2.5 text-xs">
         <span class="text-slate-500 font-mono text-[11px] hidden sm:inline">Sync: {lastSyncTime}</span>
-        <button
-          type="button"
-          on:click={loadData}
-          disabled={isRefreshing}
-          aria-label={$t("macro.verdict.refreshBtn")}
-          title={$t("macro.verdict.refreshBtn")}
-          class="w-8 h-8 rounded flex items-center justify-center bg-slate-900/90 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 transition-all cursor-pointer disabled:opacity-50"
-        >
-          <ArrowsClockwise size={15} class={isRefreshing ? "animate-spin text-purple-400" : "text-slate-300"} />
-        </button>
       </div>
     </div>
 

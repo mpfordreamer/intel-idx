@@ -16,6 +16,7 @@
   import TopDownMacroNewsSection from '../../components/stocks/TopDownMacroNewsSection.svelte';
   import MacroAssetAdvisorSuite from '../../components/stocks/MacroAssetAdvisorSuite.svelte';
   import IHSGMacroSuite from '../../components/stocks/IHSGMacroSuite.svelte';
+  import BrokerAnalysisCtaCard from '../../components/stocks/BrokerAnalysisCtaCard.svelte';
   import USMacroSuite from '../../components/stocks/USMacroSuite.svelte';
   import SubAgentVerdictSection from '../../components/stocks/SubAgentVerdictSection.svelte';
   import FloatingTanyaAI from '../../components/common/FloatingTanyaAI.svelte';
@@ -95,6 +96,19 @@
   }
 
   let cleanupWs: () => void = () => {};
+  let isMasterRefreshing = false;
+  let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function handleMasterRefresh(): void {
+    isMasterRefreshing = true;
+    fetchBarometer();
+    fetchStocks();
+    triggerAdvisorRefresh();
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      isMasterRefreshing = false;
+    }, 650);
+  }
 
   $: if (browser) {
     const rawMarket = $page?.url?.searchParams?.get("market");
@@ -126,6 +140,7 @@
 
   onDestroy(() => {
     cleanupWs();
+    if (refreshTimer) clearTimeout(refreshTimer);
   });
 
   // Dynamic live price overlay from WebSocket stream
@@ -165,16 +180,12 @@
 
           <button
             type="button"
-            on:click={() => {
-              fetchBarometer();
-              fetchStocks();
-              triggerAdvisorRefresh();
-            }}
+            on:click={handleMasterRefresh}
             aria-label={$language === 'en' ? 'Refresh Data' : 'Segarkan Data'}
             title={$language === 'en' ? 'Refresh Data' : 'Segarkan Data'}
             class="w-8 h-8 rounded flex items-center justify-center bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800 border border-white/10 transition-all cursor-pointer"
           >
-            <ArrowsClockwise size={15} />
+            <ArrowsClockwise size={15} class={isMasterRefreshing ? 'animate-spin text-sky-400' : ''} />
           </button>
         </div>
       </div>
@@ -184,13 +195,13 @@
     <GlobalMarketTickerStrip />
 
     <!-- 1. Main Interactive Hero Live Chart with On-Demand Coordinates & Auto Context Filter (Omitted in Home & Macro modes) -->
-    {#if $currentMarket !== 'macro' && $currentMarket !== 'home'}
+    {#if $currentMarket !== 'home'}
       <MarketChartHero
         barometerItems={$barometerList}
         selectedTicker={$selectedBarometer}
       >
         <svelte:fragment slot="below-chart">
-          {#if $currentMarket === 'btc' || $currentMarket === 'all' || $currentMarket === 'xau'}
+          {#if $currentMarket === 'btc' || $currentMarket === 'all' || $currentMarket === 'xau' || $currentMarket === 'macro'}
             <SubAgentVerdictSection
               market={$currentMarket}
               standalone={true}
@@ -221,7 +232,7 @@
         <USMacroSuite onOpenDetails={(stock) => openStockDetail(stock)} />
       {/if}
 
-      <!-- 2. Integrated Wide Search Bar (with Left Icon/Toggle for US Congress Trades) -->
+      <!-- Search bar archived/hidden cleanly per user request
       <div class="flex items-center gap-3 mb-6 w-full">
         {#if $currentMarket === 'us' || $currentMarket === 'congress'}
           <button
@@ -246,8 +257,8 @@
           />
         </div>
       </div>
+      -->
 
-      <!-- 3. Multi-Asset Grid Feed with Zero-Lag SWR (Hidden in S&P 500 / US mode) -->
       {#if $currentMarket !== 'us'}
         <StockCardGrid
           stocks={liveStocks}
@@ -260,6 +271,11 @@
           onPageChange={(p) => setGridPage(p)}
           onOpenDetails={(stock) => openStockDetail(stock)}
         />
+        <!-- Archived until live IDX broker feed/credentials are connected
+        {#if $currentMarket === 'idx'}
+          <BrokerAnalysisCtaCard />
+        {/if}
+        -->
       {/if}
 
       <!-- 4. Contextual Hot News Section dynamically matching active navbar tab -->

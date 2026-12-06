@@ -219,7 +219,31 @@ class MacroService:
             logger.debug(f"Live commodity overlay skipped: {err}")
         return payload
 
+    @staticmethod
+    def _attach_commodities_fear_greed(payload: Dict[str, Any], vix_val: Optional[float]) -> Dict[str, Any]:
+        from app.services.market_data_service import MarketDataService
+
+        if not isinstance(payload, dict):
+            return payload
+        for item in payload.get("commodities", []):
+            if not isinstance(item, dict) or item.get("fear_greed"):
+                continue
+            pts = item.get("points") or []
+            sym = str(item.get("symbol") or item.get("ticker") or "")
+            pct = item.get("change_pct")
+            fg = MarketDataService.compute_fear_greed_sync(sym, pts, pct_change=pct, vix_price=vix_val)
+            if fg:
+                item["fear_greed"] = fg
+        return payload
+
     async def get_commodities_charts(self, timeframe: str = "1D") -> Dict[str, Any]:
+        payload = await self._get_raw_commodities_charts(timeframe=timeframe)
+        from app.services.market_data_service import MarketDataService
+
+        vix_val = await MarketDataService._fetch_cached_vix()
+        return self._attach_commodities_fear_greed(payload, vix_val)
+
+    async def _get_raw_commodities_charts(self, timeframe: str = "1D") -> Dict[str, Any]:
         """
         Retrieves quotes, momentum badges, and visual chart series
         for global benchmark commodities (Silver, WTI, Brent, Natural Gas,
@@ -627,8 +651,15 @@ class MacroService:
             us_subagent = {}
 
         def _extract_us(kw: str, default_disp: str) -> str:
-            for item in us_subagent.get("evaluated_variables") or []:
-                lbl = str(item.get("variable_name") or item.get("variable_name_en") or "").lower()
+            items = us_subagent.get("evaluated_indicators") or us_subagent.get("evaluated_variables") or []
+            for item in items:
+                lbl = str(
+                    item.get("indicator_name")
+                    or item.get("indicator_name_en")
+                    or item.get("variable_name")
+                    or item.get("variable_name_en")
+                    or ""
+                ).lower()
                 if kw in lbl and item.get("raw_display"):
                     return str(item["raw_display"])
             return default_disp
@@ -640,9 +671,9 @@ class MacroService:
 
         key_metrics = [
             KeyMetricItem(label="US 10Y Treasury Yield", value=us10y_disp, signal=str(us_subagent.get("stance_badge") or "NEUTRAL")),
-            KeyMetricItem(label="Suku Bunga The Fed", value=fed_disp, signal="NEUTRAL"),
-            KeyMetricItem(label="Indeks Dolar AS (DXY)", value=dxy_disp, signal="NEUTRAL"),
-            KeyMetricItem(label="Inflasi IHK AS (CPI)", value=cpi_disp, signal="NEUTRAL"),
+            KeyMetricItem(label="Suku Bunga The Fed", value=fed_disp, signal="KETAT" if fed_disp.startswith(("4.", "5.")) else "NEUTRAL"),
+            KeyMetricItem(label="Indeks Dolar AS (DXY)", value=dxy_disp, signal="KUAT" if dxy_disp[:3].isdigit() and int(dxy_disp[:3]) >= 103 else "MODERAT"),
+            KeyMetricItem(label="Inflasi IHK AS (CPI)", value=cpi_disp, signal="WASPADA" if cpi_disp[:1] in ("3", "4", "5") else "TERKENDALI"),
         ]
 
         # 2. Determine Stance & Headline
@@ -652,10 +683,10 @@ class MacroService:
         regime = str(us_subagent.get("macro_health_label") or "Transisi Siklus Makro Selektif")
 
         cross_asset_impact = {
-            "Equities (S&P 500 / IHSG)": "Selektif: Valuasi ekuitas mengikuti arah imbal hasil obligasi US10Y dan stabilitas kurs.",
-            "Logam Mulia (XAU/USD)": "Konstruktif: Permintaan bank sentral dan kebutuhan lindung nilai menopang harga emas fisik.",
-            "Komoditas Energi & Industri": "Rotasi Sektoral: Pergerakan Brent, Tembaga, dan Nikel mengikuti PMI manufaktur global.",
-            "Kripto (BTC & Altcoins)": "Sensitif Likuiditas: Arah BTC sangat responsif terhadap tren DXY dan arus ETF institusional.",
+            "Equities (S&P 500 / IHSG)": f"Selektif: Valuasi ekuitas merespons US 10Y ({us10y_disp}), Fed Rate ({fed_disp}), dan stabilitas kurs.",
+            "Logam Mulia (XAU/USD)": f"Konstruktif: Emas menimbang selisih yield US 10Y ({us10y_disp}) melawan inflasi CPI ({cpi_disp}).",
+            "Komoditas Energi & Industri": f"Rotasi Sektoral: Permintaan industri global menyesuaikan tekanan dolar DXY ({dxy_disp}).",
+            "Kripto (BTC & Altcoins)": f"Sensitif Likuiditas: Arah BTC merespons tren DXY ({dxy_disp}) dan suku bunga The Fed ({fed_disp}).",
         }
 
         # 3. Cognitive Synthesis via Hermes (or calibrated fallback)
@@ -708,32 +739,74 @@ class MacroService:
 
     def get_macro_regime(self) -> MacroRegimeResponse:
         """
-        Computes qualitative 4-Quadrant Global Macroeconomic Regime using cached live macro states.
-        Strictly complies with Rule 7 (no hardcoded static yields) and Rule 9 (zero % portfolio allocation).
+        Computes qualitative Global Macroeconomic Regime using cached US/IDX macro telemetry
+        and volatility anchors (Lean macro-regime-detector). Complies with Rule 7 and Rule 9.
         """
         growth_mom = "SELECTIVE"
         infl_mom = "MODERATION_WATCH"
         active_regime = "Selective Rotation (Adaptif terhadap Kebijakan Suku Bunga)"
         prob_pct = 65.0
+        key_signals: List[str] = []
 
-        # Read latest cached US macro snapshot if present without blocking synchronous callers
-        us_cache_path = Path(__file__).resolve().parent.parent.parent / "cache" / "us" / "macro_subagent_latest.json"
+        cache_root = Path(__file__).resolve().parent.parent.parent / "cache"
+        us_cache_path = cache_root / "us" / "macro_subagent_latest.json"
+        idx_cache_path = cache_root / "idx" / "macro_subagent_latest.json"
+
+        us_stance = ""
+        cpi_val: Optional[float] = None
+        us10y_val: Optional[float] = None
         if us_cache_path.exists():
             try:
                 us_cached = json.loads(us_cache_path.read_text(encoding="utf-8"))
                 us_stance = str(us_cached.get("stance_badge") or "").upper()
-                us_score = float(us_cached.get("composite_macro_score") or 65.0)
-                prob_pct = round(us_score, 1)
-                if us_stance == "BULLISH":
-                    growth_mom = "EXPANDING"
-                    infl_mom = "COOLING"
-                    active_regime = "Constructive Expansion (Dukungan Pelonggaran Moneter)"
-                elif us_stance == "BEARISH":
-                    growth_mom = "SLOWING"
-                    infl_mom = "STICKY"
-                    active_regime = "Defensive Caution (Pengetatan Likuiditas)"
+                prob_pct = round(float(us_cached.get("composite_macro_score") or 65.0), 1)
+                for ind in (us_cached.get("evaluated_indicators") or us_cached.get("evaluated_variables") or []):
+                    nm = str(ind.get("indicator_name") or ind.get("indicator_name_en") or ind.get("variable_name") or "").lower()
+                    raw = str(ind.get("raw_display") or "")
+                    num_part = "".join(ch for ch in raw.split("%")[0].replace(",", "") if ch.isdigit() or ch in ".-")
+                    try:
+                        parsed = float(num_part) if num_part else None
+                    except ValueError:
+                        parsed = None
+                    if "cpi" in nm or "inflasi" in nm:
+                        cpi_val = parsed
+                        key_signals.append(f"US CPI: {raw} ({ind.get('health_status', '-')})")
+                    elif "10y" in nm:
+                        us10y_val = parsed
+                        key_signals.append(f"US 10Y Yield: {raw} ({ind.get('delta_display', '-')})")
+                    elif "dxy" in nm:
+                        key_signals.append(f"DXY Index: {raw}")
             except Exception:
                 pass
+
+        if idx_cache_path.exists():
+            try:
+                idx_cached = json.loads(idx_cache_path.read_text(encoding="utf-8"))
+                idx_score = idx_cached.get("composite_macro_score")
+                idx_stance = idx_cached.get("stance_badge")
+                if idx_score is not None:
+                    key_signals.append(f"Skor Makro RI: {idx_score}/100 ({idx_stance or 'MODERAT'})")
+            except Exception:
+                pass
+
+        from app.services.market_data_service import MarketDataService
+        cached_vix = MarketDataService._VIX_CACHE
+        if cached_vix is not None:
+            vix_band = "Rendah/Tenang" if cached_vix < 15 else ("Normal" if cached_vix < 20 else ("Waspada" if cached_vix < 30 else "Panik Tinggi"))
+            key_signals.append(f"Volatilitas ^VIX: {cached_vix:.2f} ({vix_band})")
+
+        if (cpi_val is not None and cpi_val >= 3.2) and (us10y_val is not None and us10y_val >= 4.4):
+            growth_mom = "CONSTRAINED"
+            infl_mom = "ELEVATED_STICKY"
+            active_regime = "Inflationary Rate Pressure (Yield Tinggi & Inflasi Lengket)"
+        elif us_stance == "BULLISH" and (cached_vix is None or cached_vix < 22.0):
+            growth_mom = "EXPANDING"
+            infl_mom = "COOLING"
+            active_regime = "Constructive Expansion (Dukungan Pelonggaran Moneter)"
+        elif us_stance == "BEARISH" or (cached_vix is not None and cached_vix >= 25.0):
+            growth_mom = "SLOWING"
+            infl_mom = "RISK_OFF_VOLATILE"
+            active_regime = "Defensive Caution (Pengetatan Likuiditas & Volatilitas)"
 
         tactical_stances = {
             "Equities (Saham Global & Domestik)": "Akumulasi bertahap pada emiten berfundamental kuat",
@@ -758,7 +831,7 @@ class MacroService:
             asset_allocation_weights={},
             tactical_asset_stances=tactical_stances,
             historical_playbook=playbook,
-            key_signals=[],
+            key_signals=key_signals[:5],
             timestamp=datetime.utcnow(),
         )
 
