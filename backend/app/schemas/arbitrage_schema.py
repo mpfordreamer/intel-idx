@@ -68,6 +68,10 @@ class ArbitrageCatalystTemplate(BaseModel):
 class ArbitrageEvaluateRequest(BaseModel):
     catalyst_id: str = Field(default="PPI", description="Catalyst to evaluate: PPI, CPI, NFP, or FOMC")
     lang: str = Field(default="id", description="Output language: 'id' or 'en'")
+    is_simulation: bool = Field(
+        default=False,
+        description="True when evaluating user what-if edits so simulated scenarios do not log RL tickets",
+    )
     metrics: Optional[List[ArbitrageSubMetric]] = Field(
         default=None,
         description="Optional list of 4 sub-metrics with actual values. If omitted, uses template defaults.",
@@ -112,5 +116,6 @@ class ArbitrageEvaluateResponse(BaseModel):
     evaluated_metrics: List[ArbitrageSubMetric]
     council_specialists: Optional[List[dict]] = None
     impacted_instruments: Optional[CrossAssetImpactMatrix] = None
+    rl_calibration: Optional[Dict[str, Any]] = None
     router_used: str = "default"
     timestamp: datetime = Field(default_factory=utc_now)

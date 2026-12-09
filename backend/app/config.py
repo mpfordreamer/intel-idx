@@ -204,6 +204,57 @@ class Settings(BaseSettings):
     PTB_API_KEY: str | None = Field(default=None, description="Optional PTB SDK IDX broker summary API key")
     RL_CALIBRATION_ENABLED: bool = Field(default=True, description="Enable Bounded Discounted Hedge RL calibration")
 
+    # Web Account Authentication, RBAC & Seed Configuration (Populate secrets only via gitignored .env / .dockerenv)
+    AUTH_JWT_SECRET: str | None = Field(default=None, description="HMAC-SHA256 signing secret for web auth access tokens")
+    AUTH_TOKEN_TTL_SECONDS: int = Field(default=604800, description="JWT access token lifetime in seconds (default 7 days)")
+    AUTH_COOKIE_NAME: str = Field(default="ternak_access_token", description="HttpOnly cookie name for web auth sessions")
+    AUTH_SEED_ACCOUNTS_JSON: str | None = Field(default=None, description="Optional JSON array of bootstrap accounts loaded from gitignored env")
+    TURNSTILE_SITE_KEY: str | None = Field(default=None, description="Optional Cloudflare Turnstile sitekey")
+    TURNSTILE_SECRET_KEY: str | None = Field(default=None, description="Optional Cloudflare Turnstile secret key")
+    APP_PUBLIC_URL: str = Field(
+        default="http://localhost:3001",
+        description="Primary public frontend URL used for activation and password reset links",
+    )
+    APP_PUBLIC_URLS: str = Field(
+        default="http://localhost:3001,http://127.0.0.1:3001,http://localhost:8045,http://127.0.0.1:8045,http://43.156.248.9:8045",
+        description="Comma-separated trusted frontend origins allowed when composing email links",
+    )
+    EMAIL_VERIFICATION_REQUIRED: bool = Field(
+        default=True,
+        description="Require email activation for newly registered accounts when SMTP is configured",
+    )
+    EMAIL_VERIFICATION_TTL_SECONDS: int = Field(
+        default=86400,
+        description="Activation token lifetime in seconds (default 24 hours)",
+    )
+    PASSWORD_RESET_TTL_SECONDS: int = Field(
+        default=1800,
+        description="Password reset token lifetime in seconds (default 30 minutes)",
+    )
+    SMTP_HOST: str | None = Field(default=None, description="SMTP server hostname (e.g. smtp.gmail.com)")
+    SMTP_PORT: int = Field(default=587, description="SMTP port (587 for STARTTLS, 465 for SSL)")
+    SMTP_USE_TLS: bool = Field(default=True, description="Enable STARTTLS encryption for SMTP")
+    SMTP_USER: str | None = Field(default=None, description="SMTP login username / Gmail address")
+    SMTP_PASSWORD: str | None = Field(default=None, description="SMTP password / Gmail App Password")
+    SMTP_FROM_EMAIL: str | None = Field(default=None, description="Sender email address for outgoing auth emails")
+    SMTP_FROM_NAME: str = Field(default="IDX-Intel AI", description="Display name for outgoing auth emails")
+    GMAIL_WEBHOOK_URL: str | None = Field(
+        default=None,
+        description="Optional Google Apps Script HTTPS Web App URL to send Gmail over port 443",
+    )
+    GMAIL_WEBHOOK_SECRET: str | None = Field(
+        default=None,
+        description="Shared secret verified by the Google Apps Script Gmail webhook",
+    )
+    BREVO_API_KEY: str | None = Field(
+        default=None,
+        description="Optional Brevo REST API key to send transactional email over HTTPS port 443",
+    )
+    AUTH_RATE_LIMIT_ENABLED: bool = Field(
+        default=True,
+        description="Enable per-IP Redis rate limits on authentication endpoints",
+    )
+
     # [CONFIG] DEFAULT AI ANALYSIS ENGINE SELECTION
     # Options:
     #   - "hermes"    : Active AI router (Bifrost) for deep cognitive forensics & dossiers

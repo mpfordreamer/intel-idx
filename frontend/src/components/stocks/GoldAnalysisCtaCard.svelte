@@ -24,7 +24,7 @@
       href="/gold-analysis"
       class="inline-flex items-center justify-center px-5 py-2.5 rounded text-xs font-bold transition-all cursor-pointer shadow-lg bg-amber-500 hover:bg-amber-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 text-slate-950 font-extrabold shadow-amber-500/20 no-underline"
     >
-      <span>{$language === 'en' ? 'Open Gold Analysis Suite' : 'Buka Gold Analysis Suite'}</span>
+      <span>{$language === 'en' ? 'Open Gold Analysis' : 'Buka Gold Analysis'}</span>
     </a>
   </div>
 </div>

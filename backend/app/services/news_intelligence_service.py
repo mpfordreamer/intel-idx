@@ -45,29 +45,31 @@ class NewsIntelligenceService:
         bearish_cnt = getattr(consensus, "bearish_count", 0) if consensus else 0
         neutral_cnt = getattr(consensus, "neutral_count", 0) if consensus else 0
         total_votes = max(1, bullish_cnt + bearish_cnt + neutral_cnt)
+        vote_margin = bullish_cnt - bearish_cnt
 
-        if bullish_cnt >= 10:
+        # Enforce clear vote margin so 1-2 desk flips never whip-saw the news recommendation.
+        if bullish_cnt >= 10 and vote_margin >= 5:
             rekomendasi = "STRONG BUY AKUMULASI"
             trading_action = "BUY ON CONFIRMATION"
             move = "Skenario +0.9% s/d +1.6% ATR"
             guidance = "Akumulasi bertahap hanya setelah penutupan M15 menembus dan bertahan di atas area permintaan."
             trading_action_desc_id = "Pertimbangkan akumulasi bertahap saat harga menguji kembali support terdekat setelah volatilitas awal mereda; batalkan bila menembus swing low sesi sebelumnya."
             trading_action_desc_en = "Consider scaling in on verified support retests once opening release volatility settles; invalidate below the prior session swing low."
-        elif bullish_cnt > bearish_cnt:
+        elif vote_margin >= 3 and bullish_cnt > neutral_cnt:
             rekomendasi = "BUY"
             trading_action = "SELECTIVE BUY ON PULLBACK"
             move = "Skenario +0.5% s/d +1.0% ATR"
             guidance = "Antri beli terbatas dekat support intraday dengan batas risiko ketat."
             trading_action_desc_id = "Ambil eksposur terukur pada koreksi menuju area permintaan, sambil memantau arah imbal hasil obligasi US 10Y."
             trading_action_desc_en = "Look for measured entries near intraday demand while monitoring US 10Y Treasury yields for confirmation."
-        elif bearish_cnt >= 10:
+        elif bearish_cnt >= 10 and (bearish_cnt - bullish_cnt) >= 4:
             rekomendasi = "AVOID"
             trading_action = "DEFENSIVE CAPITAL PRESERVATION"
             move = "Skenario -0.9% s/d -1.6% ATR"
             guidance = "Utamakan perlindungan modal tunai dan hindari pembukaan posisi beli baru melawan kenaikan yield."
             trading_action_desc_id = "Tahan pembukaan posisi beli hingga imbal hasil riil obligasi AS melandai dan tekanan penguatan DXY mereda."
             trading_action_desc_en = "Hold off on new long exposure until US real yields stabilize and Dollar upside momentum cools."
-        elif bearish_cnt > bullish_cnt:
+        elif (-vote_margin) >= 3:
             rekomendasi = "HOLD WATCH"
             trading_action = "CAUTIOUS DEFENSIVE WATCH"
             move = "Skenario -0.4% s/d -0.8% ATR"

@@ -340,7 +340,7 @@ AssetClassType = Literal[
     "IDX_EQUITIES",
     "US_EQUITIES",
     "GOLD_SILVER",
-    "BONDS",
+    # "BONDS",
     "BTC_CRYPTO",
     # "COMMODITIES",
     "CASH_USD",
@@ -545,5 +545,6 @@ class MacroAssetAdvisorResponse(BaseModel):
     long_term_decision: HorizonDecision
     sub_agent_reports: List[AssetClassSubAgentReport] = Field(default_factory=list)
     categorized_news_digests: List[NewsCategoryDigest] = Field(default_factory=list)
+    stability_state: Dict[str, Any] = Field(default_factory=dict)
     engine_used: str = Field(default="hermes-thinking-caveman")
     generated_at: str = Field(default_factory=lambda: datetime.utcnow().isoformat() + "Z")

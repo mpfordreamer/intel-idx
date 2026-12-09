@@ -31,6 +31,18 @@ body {
   overflow-x: hidden;
 }
 
+/* Preserve dark obsidian surface when browser autofills login/register/account fields */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px #060911 inset !important;
+  -webkit-text-fill-color: #ffffff !important;
+  caret-color: #ffffff;
+  transition: background-color 9999s ease-in-out 0s;
+}
+
 /* Tonal obsidian surface card without stacked backdrop blur */
 .glass-card {
   background: var(--card-bg);
@@ -463,6 +475,72 @@ body {
 
   .section-title-landing {
     @apply font-outfit font-extrabold text-3xl md:text-4xl lg:text-5xl text-white tracking-tight;
+  }
+
+  /* TradingView-aligned terminal surface: system font stack, tabular numbers, 4px/8px spacing */
+  .tv-terminal {
+    --tv-font-sans: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
+    font-family: var(--tv-font-sans);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .tv-terminal .font-inter,
+  .tv-terminal .font-outfit {
+    font-family: var(--tv-font-sans);
+  }
+
+  .tv-terminal .section-title-dashboard {
+    font-family: var(--tv-font-sans);
+    font-size: 1.375rem;
+    line-height: 1.33;
+    letter-spacing: -0.015em;
+  }
+
+  .tv-terminal .subsection-title-dashboard {
+    font-family: var(--tv-font-sans);
+    font-size: 1.0625rem;
+    line-height: 1.4;
+  }
+
+  .tv-terminal .tv-card {
+    padding: 20px;
+    border-radius: 12px;
+  }
+
+  @media (min-width: 640px) {
+    .tv-terminal .tv-card {
+      padding: 24px;
+    }
+  }
+
+  .tv-terminal .tv-control {
+    font-size: 14px;
+    line-height: 18px;
+    padding: 9px 14px;
+    border-radius: 8px;
+  }
+
+  .tv-terminal .tv-table {
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .tv-terminal .tv-table th {
+    font-size: 12px;
+    line-height: 16px;
+    letter-spacing: 0.4px;
+    padding: 12px 14px;
+  }
+
+  .tv-terminal .tv-table td {
+    padding: 12px 14px;
+  }
+
+  .tv-terminal .tv-caption {
+    font-size: 12px;
+    line-height: 16px;
+    letter-spacing: 0.4px;
   }
 }
 

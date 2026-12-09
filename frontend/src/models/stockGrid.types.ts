@@ -48,6 +48,13 @@ export interface StockCardItem {
   perf_w_pct?: number | null;
   perf_1m_pct?: number | null;
   perf_3m_pct?: number | null;
+  confidence_score?: number | null;
+  quant_score?: number | null;
+  hermes_score?: number | null;
+  rl_calibrated_score?: number | null;
+  applied_rl_weight?: number | null;
+  sticky_retained?: boolean | null;
+  active_rl_lessons_count?: number | null;
 }
 
 export interface HermesAIStocksResponse {
@@ -65,6 +72,9 @@ export interface HermesAIStocksResponse {
   idx_news_sources?: string[];
   idx_news_headlines?: string[];
   fundamental_scanner_count?: number;
+  rl_applied_weight?: number | null;
+  rl_sample_count?: number | null;
+  sticky_investing_count?: number | null;
   stocks?: StockCardItem[];
   cognitive_reasoning?: string;
   hermes_thinking?: string;
@@ -179,7 +189,7 @@ export interface AutocompleteResponse {
 
 export interface FearGreedBadge {
   score: number;
-  zone: 'extreme_fear' | 'fear' | 'neutral' | 'greed' | 'extreme_greed';
+  zone: 'fear' | 'neutral' | 'greed';
   label_en: string;
   label_id: string;
   source?: string;

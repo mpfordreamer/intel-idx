@@ -191,6 +191,17 @@
           </div>
         {/if}
 
+        <!-- Hidden per UI preference; RL calibrated score still sorts rankings under the hood
+        {#if stock.rl_calibrated_score !== undefined && stock.rl_calibrated_score !== null}
+          <div
+            title={$t("stocks.rlScoreTooltip")}
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 border border-white/10 text-[10px] font-mono text-slate-200 font-semibold whitespace-nowrap"
+          >
+            <span>RL {Math.round(stock.rl_calibrated_score)}</span>
+          </div>
+        {/if}
+        -->
+
         {#if stock.is_jumbo_dividend}
           <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-yellow-500/15 border border-yellow-500/30 text-[10px] text-yellow-300 font-bold whitespace-nowrap max-w-full truncate">
             <Coin size={12} class="shrink-0" />

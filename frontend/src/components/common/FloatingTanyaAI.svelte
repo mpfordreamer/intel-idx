@@ -29,7 +29,6 @@
   let openThinkingIds: Record<string, boolean> = {};
   let showGreenDoneAnim = false;
   let lastSeenCompletionId = '';
-  let greenAnimTimer: ReturnType<typeof setTimeout> | null = null;
   let isResetSpinning = false;
   let resetSpinTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -44,22 +43,19 @@
   $: activeLoading = isLanding ? $isLandingChatLoading : $isChatLoading;
   $: activeInputValue = isLanding ? $landingInputChatText : $inputChatText;
 
-  function clearGreenTimer() {
-    if (greenAnimTimer) {
-      clearTimeout(greenAnimTimer);
-      greenAnimTimer = null;
+  $: if ($lastAiCompleted && $lastAiCompleted.id !== lastSeenCompletionId) {
+    lastSeenCompletionId = $lastAiCompleted.id;
+    if (isChatOpen) {
+      showGreenDoneAnim = false;
+      lastAiCompleted.set(null);
+    } else {
+      showGreenDoneAnim = true;
     }
   }
 
-  $: if ($lastAiCompleted && $lastAiCompleted.id !== lastSeenCompletionId) {
-    lastSeenCompletionId = $lastAiCompleted.id;
-    showGreenDoneAnim = true;
-    clearGreenTimer();
-    if (isChatOpen) {
-      greenAnimTimer = setTimeout(() => {
-        showGreenDoneAnim = false;
-      }, 4000);
-    }
+  $: if (isChatOpen && (showGreenDoneAnim || $lastAiCompleted)) {
+    showGreenDoneAnim = false;
+    lastAiCompleted.set(null);
   }
 
   function clearResetSpinTimer() {
@@ -70,7 +66,6 @@
   }
 
   onDestroy(() => {
-    clearGreenTimer();
     clearResetSpinTimer();
   });
 
@@ -105,7 +100,7 @@
     isChatOpen = !isChatOpen;
     if (isChatOpen) {
       showGreenDoneAnim = false;
-      clearGreenTimer();
+      lastAiCompleted.set(null);
       scrollToBottom();
     }
   }
@@ -114,7 +109,6 @@
     resetChatSession(activeScope);
     openThinkingIds = {};
     showGreenDoneAnim = false;
-    clearGreenTimer();
     isResetSpinning = true;
     clearResetSpinTimer();
     resetSpinTimer = setTimeout(() => {

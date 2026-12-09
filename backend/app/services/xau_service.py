@@ -5,6 +5,7 @@ simple Wall Street Gold ETF recommendations, BEI mining stocks, and multi-channe
 Follows Controller-Service pattern: controllers have zero business logic.
 """
 
+import asyncio
 import re
 from typing import Any, Dict, List, Optional
 from datetime import datetime, timezone
@@ -1162,6 +1163,104 @@ class XAUService:
             router_used=active_router,
             timestamp=datetime.now(timezone.utc),
         )
+
+    async def evaluate_arbitrage_4_news_async(self, request: ArbitrageEvaluateRequest) -> ArbitrageEvaluateResponse:
+        """Async Gold evaluation integrating RLCalibrationService (GOLD_ANALYSIS), Qdrant 1W/1M RAG, and Hermes."""
+        from app.services.rag_knowledge_service import RAGKnowledgeService
+        from app.services.rl_calibration_service import RLCalibrationService
+
+        res = self.evaluate_arbitrage_4_news(request)
+        quant_score = float(max(15, min(92, 50 + (res.dovish_count - res.hawkish_count) * 11)))
+
+        rl_ctx, qdrant_recaps = await asyncio.gather(
+            RLCalibrationService.get_calibration_context(
+                scope="GOLD_ANALYSIS",
+                asset_or_ticker=f"XAU_{res.catalyst_id}",
+                macro_regime=res.macro_regime,
+            ),
+            RAGKnowledgeService.query_sector_recap_context(
+                f"gold commodity {res.catalyst_id} invest hold cash",
+                sector="commodity",
+                top_k=3,
+            ),
+            return_exceptions=True,
+        )
+        cal = (rl_ctx.get("calibration") if isinstance(rl_ctx, dict) else None) or {}
+        lessons = (rl_ctx.get("lessons") if isinstance(rl_ctx, dict) else None) or []
+        weight = float(cal.get("weight", 0.45))
+
+        hermes_score: Optional[float] = None
+        if not request.is_simulation:
+            try:
+                from app.services.hermes_service import HermesService
+                import json as _json
+                lessons_txt = "; ".join(str(getattr(l, "distilled_rule", "") or "") for l in lessons[:3])
+                recaps_txt = " | ".join(qdrant_recaps[:2]) if isinstance(qdrant_recaps, list) else ""
+                prompt = (
+                    f"Catalyst:{res.catalyst_name} Regime:{res.macro_regime} Ratio:{res.composite_ratio} "
+                    f"QuantScore:{quant_score} Trap:{res.headline_trap_risk}\n"
+                    f"Recaps:{recaps_txt}\nLessons:{lessons_txt}\n"
+                    'Return JSON ONLY: {"hermes_score":0-100,"note":"1 concise tactical note"}'
+                )
+                raw = await asyncio.wait_for(
+                    HermesService().invoke_agent(
+                        [{"role": "system", "content": "Gold (XAU) Quant+Macro advisor. Strict JSON only."}, {"role": "user", "content": prompt}],
+                        temperature=0.0,
+                        max_tokens=220,
+                        timeout_seconds=12.0,
+                        router_domain="xau",
+                        router_mode="hermes",
+                    ),
+                    timeout=14.0,
+                )
+                m_start, m_end = raw.find("{"), raw.rfind("}")
+                if m_start != -1 and m_end > m_start:
+                    parsed = _json.loads(raw[m_start : m_end + 1])
+                    if parsed.get("hermes_score") is not None:
+                        hermes_score = float(max(0.0, min(100.0, float(parsed["hermes_score"]))))
+            except Exception as h_err:
+                logger.debug(f"[XAUService] Hermes RL enrichment fallback to quant: {h_err}")
+
+        if hermes_score is not None:
+            clamped_h = max(max(0.0, quant_score - 15.0), min(min(100.0, quant_score + 15.0), hermes_score))
+            blended_score = round((1.0 - weight) * quant_score + weight * clamped_h, 2)
+        else:
+            clamped_h = None
+            blended_score = round(quant_score, 2)
+
+        spot_px = (res.historical_context or {}).get("spot_xau_usd")
+        recorded_tickets = 0
+        if not request.is_simulation and spot_px and float(spot_px) > 0:
+            lesson_ids = [int(getattr(l, "id", 0) or 0) for l in lessons[:5] if getattr(l, "id", None)]
+            action_tok = res.xau_verdict.split(":")[-1].strip() if ":" in res.xau_verdict else res.xau_verdict
+            recorded_tickets = await RLCalibrationService.record_prediction_tickets(
+                scope="GOLD_ANALYSIS",
+                asset_or_ticker=f"XAU_{res.catalyst_id}",
+                benchmark_symbol="XAU",
+                macro_regime=res.macro_regime,
+                action=action_tok,
+                quant_score=quant_score,
+                hermes_score=clamped_h,
+                blended_score=blended_score,
+                applied_weight=weight,
+                entry_price=float(spot_px),
+                active_lesson_ids=lesson_ids,
+                catalyst_summary=res.institutional_summary,
+                horizons=("1D", "5D"),
+            )
+
+        res.rl_calibration = {
+            "scope": "GOLD_ANALYSIS",
+            "applied_weight": weight,
+            "quant_score": quant_score,
+            "hermes_score": clamped_h,
+            "blended_score": blended_score,
+            "n_eff": int(cal.get("n_eff", 0) or 0),
+            "status": cal.get("status", "COLD_START_PRIOR"),
+            "recorded_tickets": recorded_tickets,
+            "active_lessons_count": len(lessons),
+        }
+        return res
 
     def _build_cross_asset_impact_matrix(
         self,

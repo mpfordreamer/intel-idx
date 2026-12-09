@@ -24,6 +24,8 @@ from app.routers import (
     broadcast_router,
     news_router,
     broker_router,
+    auth_router,
+    admin_router,
 )
 from app.routers.api_keys import extract_api_token, render_swagger_docs_with_keygen
 from app.routers.websocket_router import router as websocket_router
@@ -67,7 +69,24 @@ async def lifespan(app: FastAPI):
             await conn.execute(text("ALTER TABLE IF EXISTS realtime_market_quotes ADD COLUMN IF NOT EXISTS custom_metrics JSONB DEFAULT '[]'::jsonb;"))
             await conn.execute(text("ALTER TABLE IF EXISTS realtime_market_quotes ALTER COLUMN market_cap TYPE VARCHAR(100);"))
             await conn.execute(text("ALTER TABLE IF EXISTS market_intelligence_snapshots ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();"))
-        logger.info("Database schema patches verified (realtime_market_quotes & market_intelligence_snapshots).")
+            await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS phone_number VARCHAR(25);"))
+            await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE;"))
+            await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS verification_token_hash VARCHAR(64);"))
+            await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS verification_expires_at TIMESTAMP WITH TIME ZONE;"))
+            await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS reset_token_hash VARCHAR(64);"))
+            await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS reset_expires_at TIMESTAMP WITH TIME ZONE;"))
+            await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS auth_email_sent_at TIMESTAMP WITH TIME ZONE;"))
+        logger.info("Database schema patches verified (realtime_market_quotes, market_intelligence_snapshots, auth_accounts).")
+        try:
+            from app.services.auth_service import AuthService
+            await AuthService.ensure_seed_accounts()
+        except Exception as seed_exc:
+            logger.warning(f"Auth seed check skipped: {seed_exc}")
+        try:
+            from app.services.admin_service import load_persisted_ai_setup
+            await load_persisted_ai_setup()
+        except Exception as ai_exc:
+            logger.warning(f"Persisted AI setup load skipped: {ai_exc}")
     except Exception as dbe:
         logger.warning(f"Database schema patch check: {dbe}")
 
@@ -129,7 +148,10 @@ async def lifespan(app: FastAPI):
                     if advisor_file.exists():
                         try:
                             existing_adv = await read_json_async(advisor_file)
-                            needs_advisor_warmup = not MacroAdvisorService._is_valid_cached(existing_adv)
+                            needs_advisor_warmup = (
+                                not MacroAdvisorService._is_valid_cached(existing_adv)
+                                or not MacroAdvisorService._has_hermes_scores(existing_adv)
+                            )
                         except Exception:
                             needs_advisor_warmup = True
                     if needs_advisor_warmup:
@@ -139,6 +161,9 @@ async def lifespan(app: FastAPI):
                                 wait_for_llm=False,
                             )
                         )
+                    from app.services.sector_recap_service import SectorRecapService
+                    if SectorRecapService.needs_rollover_sync():
+                        tasks.append(SectorRecapService.build_and_sync_to_qdrant(backfill_years=True))
 
                     if tasks:
                         logger.info(f"Pre-warming {len(tasks)} missing macro intelligence cache files on startup...")
@@ -197,6 +222,7 @@ async def lifespan(app: FastAPI):
 
 
 OPENAPI_TAGS = [
+    {"name": "Authentication & Account Portal", "description": "Web portal login, member registration, role-based profile & password editing, and session token verification."},
     {"name": "Developer API Keys", "description": "Self-service public API key creation, token verification, and revocation."},
     {"name": "Health", "description": "Service liveness, PostgreSQL connectivity, Redis queues, and runtime metrics."},
     {"name": "IDX Intelligence", "description": "Indonesia Stock Exchange (BEI) macro analysis, commodity proxies, conglomerates, and equity forensics."},
@@ -221,6 +247,13 @@ NO_CACHE_HEADERS = {
 }
 
 FRONTEND_PAGE_ROUTES: dict[str, tuple[str, ...]] = {
+    "/login": ("login",),
+    "/register": ("register",),
+    "/forgot-password": ("forgot-password",),
+    "/reset-password": ("reset-password",),
+    "/verify-email": ("verify-email",),
+    "/account": ("account",),
+    "/account/password": ("account/password",),
     "/chat": ("chat",),
     "/demo": ("demo",),
     "/stocks": ("stocks", "market-system"),
@@ -230,6 +263,7 @@ FRONTEND_PAGE_ROUTES: dict[str, tuple[str, ...]] = {
     "/broker-analysis": ("broker-analysis",),
     "/news": ("news",),
     "/api-docs": ("docs",),
+    "/admin": ("admin",),
 }
 
 _ARTICLE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -347,7 +381,13 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
             return await call_next(request)
 
         import time
-        from app.utils.activity_logger import log_activity
+        from app.services.auth_service import decode_access_token, extract_bearer_or_cookie_token
+        from app.utils.activity_logger import (
+            log_activity,
+            record_user_request_telemetry,
+            reset_current_actor_username,
+            set_current_actor_username,
+        )
 
         start_time = time.perf_counter()
         # Detect real client IP taking into account reverse proxies & Cloudflare
@@ -363,12 +403,34 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
         method = request.method
         api_key_headers: dict[str, str] = {}
 
-        if path.startswith("/api/v1/") and not path.startswith("/api/v1/developer/"):
+        actor_username: str | None = None
+        try:
+            raw_web_tok = extract_bearer_or_cookie_token(request)
+            if raw_web_tok and raw_web_tok.count(".") == 2:
+                web_claims = decode_access_token(raw_web_tok)
+                if web_claims and web_claims.get("username"):
+                    actor_username = str(web_claims["username"]).strip().lower()
+        except Exception:
+            actor_username = None
+        actor_ctx = set_current_actor_username(actor_username)
+
+        if path.startswith("/api/v1/") and not path.startswith(("/api/v1/developer/", "/api/v1/auth/")):
+            raw_x_api_key = request.headers.get("x-api-key")
             supplied_token = extract_api_token(
                 authorization=request.headers.get("authorization"),
-                x_api_key=request.headers.get("x-api-key"),
+                x_api_key=raw_x_api_key,
             )
-            if supplied_token or settings.REQUIRE_PUBLIC_API_KEY:
+            is_valid_web_jwt = False
+            looks_like_jwt = bool(supplied_token and not raw_x_api_key and supplied_token.count(".") == 2)
+            if looks_like_jwt:
+                from app.services.auth_service import decode_access_token
+                is_valid_web_jwt = decode_access_token(supplied_token or "") is not None
+
+            should_check_api_key = (
+                bool(raw_x_api_key)
+                or (not is_valid_web_jwt and (settings.REQUIRE_PUBLIC_API_KEY or (bool(supplied_token) and not looks_like_jwt)))
+            )
+            if should_check_api_key:
                 from app.services.api_key_service import ApiKeyService
                 auth_result = await ApiKeyService().verify_and_track(supplied_token or "")
                 if not auth_result.get("valid"):
@@ -402,6 +464,7 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
                 error=str(exc),
                 exc_info=True,
             )
+            reset_current_actor_username(actor_ctx)
             return JSONResponse(
                 status_code=500,
                 content={
@@ -418,6 +481,7 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
             path.startswith(("/assets", "/_app", "/_next"))
             or path.endswith((".ico", ".png", ".webp", ".svg", ".woff2", ".css", ".js"))
         ):
+            reset_current_actor_username(actor_ctx)
             return response
 
         log_activity(
@@ -429,8 +493,21 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
                 "path": path,
                 "status": response.status_code,
                 "latency": f"{duration_ms}ms",
+                "user": actor_username,
             },
         )
+        if actor_username and path.startswith("/api/v1/") and not path.startswith("/api/v1/admin/"):
+            asyncio.create_task(
+                record_user_request_telemetry(
+                    username=actor_username,
+                    ip_address=client_ip,
+                    method=method,
+                    path=path,
+                    status_code=response.status_code,
+                    latency_ms=duration_ms,
+                )
+            )
+        reset_current_actor_username(actor_ctx)
         return response
 
     # CORS Middleware as outermost wrapper (handles OPTIONS preflight cleanly)
@@ -461,6 +538,8 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
     application.include_router(broadcast_router)
     application.include_router(news_router)
     application.include_router(broker_router)
+    application.include_router(auth_router)
+    application.include_router(admin_router)
     application.include_router(websocket_router)
 
     resolved_frontend_dir = _resolve_frontend_dir(frontend_dir)

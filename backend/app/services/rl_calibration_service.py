@@ -15,24 +15,45 @@ from app.utils.logger import get_logger
 
 logger = get_logger("services.rl_calibration")
 
-DEFAULT_PRIOR_WEIGHT = 0.30
-MIN_HERMES_WEIGHT = 0.15
-MAX_HERMES_WEIGHT = 0.40
+DEFAULT_PRIOR_WEIGHT = 0.45
+MIN_HERMES_WEIGHT = 0.30
+MAX_HERMES_WEIGHT = 0.65
 BAYESIAN_PRIOR_STRENGTH = 20.0
 HEDGE_DISCOUNT_GAMMA = 0.94
 HEDGE_LEARNING_RATE = 1.0
 HORIZON_DAYS: Dict[str, int] = {"1D": 1, "5D": 5, "20D": 20}
 
+# Case-Aware RL Judge policies: fee hurdle (roundtrip BEI ~0.40%), drawdown penalty threshold, & neutral deadband
+RL_OUTCOME_CASE_POLICIES: Dict[Tuple[str, str], Dict[str, float]] = {
+    ("MACRO_ADVISOR", "*"): {"fee_hurdle": 0.0, "dd_threshold": 0.030, "dd_weight": 0.50, "neutral_band": 0.002},
+    ("GOLD_ANALYSIS", "*"): {"fee_hurdle": 0.002, "dd_threshold": 0.025, "dd_weight": 0.65, "neutral_band": 0.0025},
+    ("IDX_STOCK_PICKS", "DAILY_TRADE"): {"fee_hurdle": 0.004, "dd_threshold": 0.025, "dd_weight": 0.85, "neutral_band": 0.004},
+    ("IDX_STOCK_PICKS", "SWING_TRADE"): {"fee_hurdle": 0.004, "dd_threshold": 0.040, "dd_weight": 0.60, "neutral_band": 0.005},
+    ("IDX_STOCK_PICKS", "INVESTING"): {"fee_hurdle": 0.004, "dd_threshold": 0.080, "dd_weight": 0.35, "neutral_band": 0.010},
+    ("COMMODITY_RADAR", "*"): {"fee_hurdle": 0.004, "dd_threshold": 0.045, "dd_weight": 0.55, "neutral_band": 0.005},
+    ("DAILY_TRADE", "*"): {"fee_hurdle": 0.004, "dd_threshold": 0.025, "dd_weight": 0.85, "neutral_band": 0.004},
+}
 
-def _clip(val: float, low: float, high: float) -> float:
-    return max(low, min(high, val))
+
+def resolve_rl_case_policy(scope: str = "MACRO_ADVISOR", macro_regime: str = "") -> Dict[str, float]:
+    """Select outcome-judging policy (fee hurdle, drawdown tolerance, deadband) per RL scope & style."""
+    sc = (scope or "MACRO_ADVISOR").upper().strip()
+    reg = (macro_regime or "").upper()
+    if sc == "DAILY_TRADE":
+        return RL_OUTCOME_CASE_POLICIES[("DAILY_TRADE", "*")]
+    if sc == "IDX_STOCK_PICKS":
+        for style in ("DAILY_TRADE", "SWING_TRADE", "INVESTING"):
+            if style in reg:
+                return RL_OUTCOME_CASE_POLICIES[("IDX_STOCK_PICKS", style)]
+        return RL_OUTCOME_CASE_POLICIES[("IDX_STOCK_PICKS", "SWING_TRADE")]
+    return RL_OUTCOME_CASE_POLICIES.get((sc, "*"), RL_OUTCOME_CASE_POLICIES[("MACRO_ADVISOR", "*")])
 
 
 def _action_direction(action: str, score: float) -> float:
     act = (action or "").upper().strip()
-    if act in ("BUY", "ACCUMULATION", "INVEST"):
+    if act in ("BUY", "ACCUMULATION", "INVEST", "STRONG BUY AKUMULASI", "STRONG_BUY_AKUMULASI"):
         return 1.0
-    if act in ("HOLD", "SELL", "BE_CAREFUL"):
+    if act in ("HOLD", "HOLD WATCH", "HOLD_WATCH", "SELL", "BE_CAREFUL", "AVOID"):
         return -1.0
     return 1.0 if score >= 51.0 else -1.0
 
@@ -53,6 +74,10 @@ def compute_non_overlapping_block_key(
     return f"{scope.upper()}:{asset_or_ticker.upper()}:{h_key}:B{bucket_idx}"
 
 
+def _clip(val: float, low: float, high: float) -> float:
+    return max(low, min(high, val))
+
+
 def compute_proper_outcome_metrics(
     quant_score: float,
     hermes_score: Optional[float],
@@ -62,13 +87,21 @@ def compute_proper_outcome_metrics(
     exit_price: float,
     sigma_20d: float,
     max_drawdown_pct: float = 0.0,
+    scope: str = "MACRO_ADVISOR",
+    macro_regime: str = "",
 ) -> Dict[str, float]:
     """
-    Compute Proper Scoring (Brier Score) and volatility-normalized Risk-Adjusted Reward R_t
-    for Blended, Baseline (0.30), Pure Quant, and Pure Hermes evaluations.
+    Compute Case-Aware Proper Scoring (Brier Score) and volatility-normalized Risk-Adjusted Reward R_t
+    with scope/style-specific fee hurdles, drawdown thresholds, and neutral deadbands.
     """
     if entry_price <= 0 or exit_price <= 0:
         raise ValueError("entry_price and exit_price must be positive")
+
+    policy = resolve_rl_case_policy(scope=scope, macro_regime=macro_regime)
+    fee_hurdle = policy["fee_hurdle"]
+    dd_threshold = policy["dd_threshold"]
+    dd_weight = policy["dd_weight"]
+    neutral_band = policy["neutral_band"]
 
     raw_ret = (exit_price - entry_price) / entry_price
     vol_floor = max(float(sigma_20d or 0.015), 0.004)
@@ -80,19 +113,27 @@ def compute_proper_outcome_metrics(
     blended_score = (1.0 - applied_weight) * quant_score + applied_weight * clamped_hermes
     baseline_score = (1.0 - DEFAULT_PRIOR_WEIGHT) * quant_score + DEFAULT_PRIOR_WEIGHT * clamped_hermes
 
-    # Binary direction target: up move matches bullish forecast (probabilistic p_hat = score/100)
-    realized_up = 1.0 if raw_ret > 0.0 else (0.5 if raw_ret == 0.0 else 0.0)
+    # Neutral deadband & fee-hurdle aware probability outcome
+    up_hurdle = max(neutral_band, fee_hurdle)
+    if raw_ret > up_hurdle:
+        realized_up = 1.0
+    elif abs(raw_ret) <= neutral_band:
+        realized_up = 0.5
+    else:
+        realized_up = 0.0
+
     p_blended = _clip(blended_score / 100.0, 0.05, 0.95)
     p_baseline = _clip(baseline_score / 100.0, 0.05, 0.95)
     brier_blended = (p_blended - realized_up) ** 2
     brier_baseline = (p_baseline - realized_up) ** 2
 
     tail_dd = abs(min(0.0, float(max_drawdown_pct)))
-    dd_penalty = 0.5 * max(0.0, tail_dd - 0.03)
+    dd_penalty = dd_weight * max(0.0, tail_dd - dd_threshold)
 
     def _score_reward(s_val: float, act_label: str) -> float:
         d = _action_direction(act_label, s_val)
-        return round(_clip((raw_ret / vol_floor) * d, -2.0, 2.0) - dd_penalty, 4)
+        effective_ret = (raw_ret - fee_hurdle) if d > 0 else raw_ret
+        return round(_clip((effective_ret / vol_floor) * d, -2.0, 2.0) - dd_penalty, 4)
 
     return {
         "realized_return_pct": round(raw_ret * 100.0, 4),
@@ -478,7 +519,9 @@ class RLCalibrationService:
                     price_cache: Dict[str, Tuple[float, float]] = {}
 
                     for row in due_rows:
-                        sym = row.benchmark_symbol
+                        sym = str(row.benchmark_symbol or row.asset_or_ticker).upper().strip()
+                        if row.scope in ("IDX_STOCK_PICKS", "DAILY_TRADE", "COMMODITY_RADAR") and sym.isalpha() and len(sym) == 4:
+                            sym = f"{sym}.JK"
                         if sym not in price_cache:
                             try:
                                 chart = await MarketDataService.get_chart_data(sym, "1M" if row.horizon == "20D" else "1W")
@@ -503,6 +546,8 @@ class RLCalibrationService:
                             exit_price=exit_px,
                             sigma_20d=row.sigma_20d,
                             max_drawdown_pct=max_dd,
+                            scope=row.scope,
+                            macro_regime=row.macro_regime,
                         )
                         row.settled_at = now_dt
                         row.exit_price = exit_px
@@ -522,8 +567,11 @@ class RLCalibrationService:
                     retired_count = await repo.retire_stale_lessons(ttl_days=90)
 
                     if run_llm_critic and settled_count > 0:
-                        recent_settled = await repo.get_recent_settled_for_critic("MACRO_ADVISOR", limit=30)
-                        critic_rules_added = await cls._run_batch_contrastive_critic(repo, recent_settled)
+                        for active_scope in ("MACRO_ADVISOR", "IDX_STOCK_PICKS", "COMMODITY_RADAR", "GOLD_ANALYSIS"):
+                            recent_settled = await repo.get_recent_settled_for_critic(active_scope, limit=30)
+                            critic_rules_added += await cls._run_batch_contrastive_critic(
+                                repo, recent_settled, scope=active_scope
+                            )
 
             return {
                 "status": "ok",
@@ -540,6 +588,7 @@ class RLCalibrationService:
         cls,
         repo: RLRepository,
         settled_rows: Sequence[RLPredictionOutcome],
+        scope: str = "MACRO_ADVISOR",
     ) -> int:
         """Training-Free GRPO style Batch Contrastive Critic comparing Top Winners vs Worst Losers."""
         winners = [r for r in settled_rows if (r.reward_blended or 0.0) >= 0.40]
@@ -560,11 +609,11 @@ class RLCalibrationService:
         ]
 
         prompt = (
-            "Bandungkan batch prediksi pasar yang SUKSES vs GAGAL berikut (Training-Free GRPO Batch Contrastive Critic).\n"
+            f"Bandingkan batch prediksi pasar scope {scope} yang SUKSES vs GAGAL berikut (Training-Free GRPO Batch Contrastive Critic).\n"
             "WINNERS:\n" + "\n".join(w_desc) + "\n\nLOSERS:\n" + "\n".join(l_desc) + "\n\n"
             "Ekstrak MAKSIMAL 2 aturan pemisah konkret (1 kalimat bahasa Indonesia bersih tanpa underscore '_') "
             "tentang kondisi apa yang membedakan WINNER vs LOSER. "
-            'Kembalikan STRICT JSON array: [{"asset":"ALL|IDX_EQUITIES|US_EQUITIES|GOLD_SILVER|BONDS|BTC_CRYPTO","regime":"...","pattern":"...","rule":"...","contrast":"..."}]'
+            'Kembalikan STRICT JSON array: [{"asset":"ALL|TICKER","regime":"...","pattern":"...","rule":"...","contrast":"..."}]'
         )
         try:
             from langchain_core.messages import HumanMessage, SystemMessage
@@ -594,7 +643,7 @@ class RLCalibrationService:
                     continue
                 rule_clean = str(it["rule"]).replace("_", " ").strip()
                 await repo.upsert_lesson(
-                    scope="MACRO_ADVISOR",
+                    scope=scope,
                     asset_or_ticker=str(it.get("asset") or "ALL").upper()[:32],
                     macro_regime=str(it.get("regime") or "ALL").upper()[:64],
                     trap_pattern=str(it.get("pattern") or "CONTRASTIVE_RULE").upper()[:64],

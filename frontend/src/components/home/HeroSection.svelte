@@ -1,6 +1,9 @@
 <script lang="ts">
   import { t } from "../../lib/i18n";
   import { Users } from "phosphor-svelte";
+  import { authState, getProtectedHref } from "../../controllers/authController";
+
+  $: terminalHref = getProtectedHref("/market-system?market=home", $authState.authenticated);
 </script>
 
 <section
@@ -44,7 +47,7 @@
       class="flex flex-col sm:flex-row items-center justify-center gap-4 animate-fly-in-up delay-400"
     >
       <a
-        href="/market-system?market=home"
+        href={terminalHref}
         class="btn-patriot text-sm md:text-base py-3 px-8 w-full sm:w-auto"
       >
         {$t("hero.btn.primary")}

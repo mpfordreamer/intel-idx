@@ -14,6 +14,8 @@ from app.routers.waha import router as waha_router
 from app.routers.broadcast import router as broadcast_router
 from app.routers.news import router as news_router
 from app.routers.broker import router as broker_router
+from app.routers.auth import router as auth_router
+from app.routers.admin import router as admin_router
 
 __all__ = [
     "health_router",
@@ -32,5 +34,7 @@ __all__ = [
     "broadcast_router",
     "news_router",
     "broker_router",
+    "auth_router",
+    "admin_router",
 ]
 

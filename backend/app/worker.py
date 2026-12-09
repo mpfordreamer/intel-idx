@@ -51,11 +51,18 @@ async def _initial_sync_and_warmup() -> None:
         if advisor_file.exists():
             try:
                 existing_adv = await read_json_async(advisor_file)
-                needs_advisor_warmup = not MacroAdvisorService._is_valid_cached(existing_adv)
+                needs_advisor_warmup = (
+                    not MacroAdvisorService._is_valid_cached(existing_adv)
+                    or not MacroAdvisorService._has_hermes_scores(existing_adv)
+                )
             except Exception:
                 needs_advisor_warmup = True
         if needs_advisor_warmup:
-            tasks.append(MacroAdvisorService().get_advisor_recommendation(force_refresh=True))
+            tasks.append(MacroAdvisorService().get_advisor_recommendation(force_refresh=True, wait_for_llm=True))
+
+        from app.services.sector_recap_service import SectorRecapService
+        if SectorRecapService.needs_rollover_sync():
+            tasks.append(SectorRecapService.build_and_sync_to_qdrant(backfill_years=True))
 
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
@@ -83,10 +90,19 @@ async def _startup_catchup() -> None:
         logger.error(f"Worker startup catch-up failed: {exc}")
 
 
+async def _sync_ai_setup_loop() -> None:
+    from app.services.admin_service import sync_ai_setup_from_redis
+    while True:
+        await asyncio.sleep(10)
+        await sync_ai_setup_from_redis()
+
+
 async def run_worker() -> None:
     """Initialize pools, start APScheduler and Redis stream workers, and wait for shutdown."""
     logger.info("Starting IDX-Intel AI dedicated worker container...")
     await init_http_client()
+    from app.services.admin_service import load_persisted_ai_setup
+    await load_persisted_ai_setup()
 
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -99,6 +115,7 @@ async def run_worker() -> None:
     warmup_task = asyncio.create_task(_initial_sync_and_warmup())
     catchup_task = asyncio.create_task(_startup_catchup())
     queue_task = asyncio.create_task(_document_queue_worker())
+    ai_sync_task = asyncio.create_task(_sync_ai_setup_loop())
     scheduler.start()
     logger.info("Worker scheduler started.")
 
@@ -110,7 +127,7 @@ async def run_worker() -> None:
             scheduler.shutdown(wait=False)
         except Exception:
             pass
-        for t in (warmup_task, catchup_task, queue_task):
+        for t in (warmup_task, catchup_task, queue_task, ai_sync_task):
             t.cancel()
         await close_http_client()
         await close_redis_pool()

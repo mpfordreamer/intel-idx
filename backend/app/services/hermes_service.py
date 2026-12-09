@@ -6,6 +6,7 @@ with graceful fallback to LLMFactory if Hermes Gateway is temporarily unreachabl
 """
 
 import asyncio
+import hashlib
 import json
 import math
 import os
@@ -1515,17 +1516,19 @@ Sistematika Laporan Audit:
             )
             macro_meta[ticker] = {"score": sec_macro_score, "tags": sec_macro_tags}
 
-            # 1. DAILY_TRADE: volume spike + intraday move + breaking IDX news
-            if rel_vol >= 1.25 or abs(chg) >= 1.8 or (has_news and mcap >= 5e11):
-                d_score = (rel_vol * 2.5) + abs(chg) * 1.2 + (4.0 if has_news else 0.0) + (1.0 if mcap >= 5e12 else 0.0)
+            # 1. DAILY_TRADE: positive intraday volume spike + positive momentum + breaking IDX news (anti-falling-knife)
+            if (chg > 0.0 and rel_vol >= 1.25) or (chg >= 1.8) or (has_news and mcap >= 5e11 and chg >= 0.0):
+                d_score = (rel_vol * 2.5) + max(0.0, chg) * 1.4 + (4.0 if has_news else 0.0) + (1.0 if mcap >= 5e12 else 0.0)
+                if ema20 is not None and price > ema20:
+                    d_score += 1.5
                 # Reinforcement Learning Adaptive Rejection: penalize tickers with active failed trap history
                 if failed_trap_tickers and ticker in failed_trap_tickers:
                     d_score -= 8.0
                 if d_score > 0:
                     daily_pool.append((d_score, row))
 
-            # 2. SWING_TRADE (1 minggu - 3 bulan): Perf.W/1M/3M + EMA20/50/200 + Sektor & Makro
-            if mcap >= 1e12:
+            # 2. SWING_TRADE (1 minggu - 3 bulan): Perf.W/1M/3M + EMA20/50/200 + Sektor & Makro (constructive trend)
+            if mcap >= 1e12 and chg >= -1.5 and (perf_w is None or perf_w > -2.0) and (ema20 is None or price >= ema20 * 0.99):
                 s_score = sec_macro_score
                 if perf_w is not None:
                     s_score += max(-5.0, min(15.0, perf_w)) * 0.4
@@ -1547,7 +1550,9 @@ Sistematika Laporan Audit:
                     s_score += 1.5
                 if has_news:
                     s_score += 1.5
-                if s_score > 3.0:
+                if failed_trap_tickers and ticker in failed_trap_tickers:
+                    s_score -= 6.0
+                if s_score > 4.0:
                     swing_pool.append((s_score, row))
 
             # 3. INVESTING (long term): Valuasi + ROE/FCF/Growth/DER/JumboDividend + Sektor & Makro jangka panjang
@@ -2284,9 +2289,24 @@ Keluarkan format JSON murni:
         except Exception as rle:
             logger.warning(f"[RL Daily Trade] Evaluation loop failed: {rle}")
 
-        # Reinforcement Learning: Load active corrective lessons
+        # Reinforcement Learning: Load active corrective lessons (JSONL Daily Trade + PostgreSQL Hybrid Dual-Layer)
         active_lessons = self._load_daily_trade_lessons(limit=6)
         failed_trap_tickers = {les["ticker"].upper() for les in active_lessons if les.get("ticker")}
+
+        rl_idx_ctx: Dict[str, Any] = {"calibration": {"weight": 0.30, "n_eff": 0, "status": "COLD_START_PRIOR"}, "lessons": []}
+        try:
+            from app.services.rl_calibration_service import RLCalibrationService
+            rl_idx_ctx = await RLCalibrationService.get_calibration_context(
+                scope="IDX_STOCK_PICKS",
+                asset_or_ticker="ALL",
+                macro_regime=macro_regime_label or "ALL",
+            )
+            for pg_les in rl_idx_ctx.get("lessons") or []:
+                tk_les = str(getattr(pg_les, "asset_or_ticker", "") or "").upper()
+                if tk_les and tk_les != "ALL" and float(getattr(pg_les, "utility_score", 0.0) or 0.0) < 0:
+                    failed_trap_tickers.add(tk_les)
+        except Exception as rl_ctx_err:
+            logger.debug(f"[synthesize_ai_recommended_stocks] RL context load fallback: {rl_ctx_err}")
 
         try:
             shortlists = self._build_candidate_shortlists(
@@ -2377,15 +2397,15 @@ HIERARKI ANALISIS WAJIB (TOP-DOWN APPROACH & 7 VARIABEL MAKRO INDONESIA LIVE):
    - Rekam jejak manajemen dan integritas tata kelola.
 
 KRITERIA GAYA TRADING:
-- DAILY_TRADE (intraday): pilih emiten dengan lonjakan relative volume (`RelVol >= 1.25`), gerak harga harian kuat, posisi di atas/uji `EMA20`, atau katalis headline berita langsung dari 4 portal berita IDX hari ini. (Catatan: jika pre-market < 10:00 WITA, otomatis dikonversi ke SWING_TRADE).
-- SWING_TRADE (horizon 1 minggu - 3 bulan): pilih kandidat lintas sektor (termasuk mid-to-large cap alpha movers) dengan struktur `EMA20/EMA50/EMA200` + `Perf.W/1M/3M` + `RSI` konstruktif, kaitkan ke angka makro domestik RI & makro global spesifik.
-- INVESTING (horizon > 3 bulan): gunakan prinsip internal Warren Buffett (economic moat, margin of safety vs 52W High, FCF positif, ROE >= 12%, DER sehat, PER/PBV/PEG atraktif, dan minimal 2 emiten Jumbo Dividen dengan `dividend_yield_pct > 5.0%` lintas sektor — jangan menumpuk di bank yang sama saja).
+- DAILY_TRADE (intraday): pilih emiten dengan lonjakan relative volume (`RelVol >= 1.25`), gerak harga harian POSITIF, posisi di atas `EMA20`, atau katalis headline berita langsung. JIKA tidak ada momentum positif yang memenuhi syarat, BOLEH mengembalikan 0 emiten DAILY_TRADE (jangan paksa saham yang sedang anjlok). (Catatan: jika pre-market < 10:00 WITA, otomatis dikonversi ke SWING_TRADE).
+- SWING_TRADE (horizon 1 minggu - 3 bulan): pilih kandidat lintas sektor dengan struktur `EMA20/EMA50/EMA200` + `Perf.W/1M/3M` positif/konstruktif. JIKA tren melemah menyeluruh, BOLEH mengembalikan 0 emiten SWING_TRADE.
+- INVESTING (horizon > 3 bulan): gunakan prinsip internal margin of safety vs 52W High, FCF positif, ROE >= 12%, DER sehat, PER/PBV/PEG atraktif, dan minimal 2 emiten Jumbo Dividen dengan `dividend_yield_pct > 5.0%` lintas sektor.
 
 ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
 1. Persona Warren Buffett HANYA untuk panduan internal Anda. DILARANG KERAS menyebut kata "Warren Buffett" atau "Buffett" di dalam field JSON `primary_catalyst` maupun `hermes_reasoning`!
 2. DILARANG KERAS mencantumkan persentase alokasi portofolio (seperti 'alokasikan ≤ 5%'). Fokuskan rekomendasi pada tindakan kualitatif yang jelas: Akumulasi Bertahap, Pantau Perkembangan, atau Hindari.
 3. HANYA pilih ticker IDX valid yang tercantum pada daftar kandidat live scanner di atas. Jaga diversifikasi: maksimal 2-3 emiten per sektor dalam daftar pilihan agar tidak monoton.
-4. Distribusikan trading_style: ~25% DAILY_TRADE, ~40% SWING_TRADE, ~35% INVESTING (minimal 2 emiten dengan dividend_yield_pct > 5.0).
+4. Target proporsional bila kondisi pasar sehat: ~25% DAILY_TRADE, ~40% SWING_TRADE, ~35% INVESTING; namun kualitas mutlak lebih penting dari kuota — return 0 untuk DAILY_TRADE atau SWING_TRADE jika momentum negatif.
 5. DILARANG menulis narasi umum/basic tanpa angka seperti "mendorong arus modal asing", "prospek cerah", atau "fundamental solid".
 6. `primary_catalyst` (maks 135 karakter): WAJIB spesifik per emiten, sebutkan pemicu angka nyata atau judul berita spesifik (contoh: "RelVol 2.1x breakout +4.2% di atas EMA20 + berita akuisisi smelter Kontan" atau "DivYield 11.4%, PER 6.1x, diskon 18% dari 52W High saat USD/IDR stabil").
 7. `hermes_reasoning`: 2-3 kalimat padat yang WAJIB memuat alur Top-Down konkret: (a) Makro RI & Sektoral (dampak 7 variabel makro RI atau kredit OJK/insentif industri ke emiten ini), (b) Keunggulan Emiten (ROE/Margin, Moat bisnis, atau katalis berita riil), dan (c) Level acuan support teknikal atau kondisi risiko konkret.
@@ -2407,20 +2427,42 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
         )
 
         lessons_prompt_block = ""
-        if active_lessons:
+        pg_lessons = rl_idx_ctx.get("lessons") or []
+        if active_lessons or pg_lessons:
             lesson_items = [
                 f"  {idx+1}. [{les.get('trap_pattern', 'TRAP')}] {les.get('ticker')}: {les.get('distilled_rule')} (Penyebab: {les.get('failure_reason')})"
                 for idx, les in enumerate(active_lessons)
             ]
+            offset = len(lesson_items)
+            for idx, pg_les in enumerate(pg_lessons[:5]):
+                lesson_items.append(
+                    f"  {offset+idx+1}. [{getattr(pg_les, 'trap_pattern', 'RL_CRITIC')}] {getattr(pg_les, 'asset_or_ticker', 'ALL')}: {getattr(pg_les, 'distilled_rule', '')}"
+                )
             lessons_prompt_block = (
-                "\n\n[REINFORCEMENT LEARNING — MEMORI KOREKTIF DAILY TRADE (LESSONS LEARNED)]\n"
-                "Berdasarkan evaluasi auto-critique atas rekomendasi Daily Trade sebelumnya yang tembus support / drop >2.5%:\n"
+                "\n\n[REINFORCEMENT LEARNING — MEMORI KOREKTIF HYBRID DUAL-LAYER (LESSONS LEARNED)]\n"
+                "Berdasarkan evaluasi batch contrastive critic atas rekomendasi saham BEI sebelumnya:\n"
                 + "\n".join(lesson_items)
                 + "\nAI WAJIB menginternalisasi memori korektif ini dan secara adaptif MENOLAK emiten atau pola jebakan serupa!"
             )
 
+        qdrant_recap_block = ""
+        try:
+            from app.services.rag_knowledge_service import RAGKnowledgeService
+            recap_hits = await RAGKnowledgeService.query_sector_recap_context(
+                "idx equity commodity macro cash invest vs hold cash 1W 1M",
+                top_k=6,
+            )
+            if recap_hits:
+                qdrant_recap_block = (
+                    "\n\n[QDRANT SECTOR RECAP MEMORY (1W & 1M CACHE -> VECTOR RAG)]\n"
+                    + "\n".join(f"- {h[:220]}" for h in recap_hits)
+                    + "\nGunakan tren 1 minggu & 1 bulan ini sebagai referensi keputusan INVEST vs HOLD CASH."
+                )
+        except Exception:
+            qdrant_recap_block = ""
+
         messages = [
-            {"role": "system", "content": system_prompt + lessons_prompt_block},
+            {"role": "system", "content": system_prompt + qdrant_recap_block + lessons_prompt_block},
             {"role": "user", "content": user_prompt},
         ]
 
@@ -2504,8 +2546,8 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
                     self._hydrate_stock_from_scanner(item, scanner_map, ticker_to_conglo)
                 )
 
-            if len(stock_items) < 8:
-                raise ValueError(f"Insufficient validated IDX items ({len(stock_items)}) after scanner filtering")
+            if not parsed:
+                raise ValueError("Empty LLM stock array returned")
 
         except Exception as pe:
             parse_error = str(pe) or type(pe).__name__
@@ -2527,6 +2569,25 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
             )
 
         stock_items = await self._enrich_missing_dividends_from_yahoo(stock_items, scanner_map)
+
+        # Sticky INVESTING DB reconciliation + Hybrid Dual-Layer RL Calibration
+        rl_cal_meta = rl_idx_ctx.get("calibration") or {}
+        applied_rl_weight = float(rl_cal_meta.get("weight", 0.30))
+        rl_sample_count = int(rl_cal_meta.get("n_eff", 0) or 0)
+        rl_lessons_count = len(rl_idx_ctx.get("lessons") or [])
+        news_hits_map = shortlists.get("news_hits") or {}
+        macro_meta_map = shortlists.get("macro_meta") or {}
+
+        stock_items, sticky_investing_count = await self._reconcile_sticky_and_calibrate_rl(
+            stock_items=stock_items,
+            scanner_map=scanner_map,
+            ticker_to_conglo=ticker_to_conglo,
+            news_hits=news_hits_map,
+            macro_meta=macro_meta_map,
+            applied_weight=applied_rl_weight,
+            rl_lessons_count=rl_lessons_count,
+        )
+
         stock_items = self.sort_ai_recommended_stocks(stock_items)
 
         duration = round(time.perf_counter() - start_time, 2)
@@ -2534,11 +2595,11 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
         cognitive_block = (
             think_block
             + (f"\n\n[FALLBACK TRIGGER] {parse_error}" if parse_error else "")
-            + f"\n\n[LATENCY] {duration}s | Stocks synthesized: {len(stock_items)} | Scanner universe: {fundamental_scanner_count}"
+            + f"\n\n[HYBRID RL] weight={applied_rl_weight:.2f} | samples={rl_sample_count} | sticky_investing={sticky_investing_count} | Stocks synthesized: {len(stock_items)}"
         )
 
         resp = HermesAIStocksResponse(
-            success=bool(stock_items),
+            success=bool(stock_items) or bool(scanner_map),
             is_pre_market=is_pre_market,
             pre_market_note=pre_market_note,
             total_recommended=len(stock_items),
@@ -2548,6 +2609,9 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
             idx_news_sources=idx_news_sources,
             idx_news_headlines=idx_news_headlines[:10],
             fundamental_scanner_count=fundamental_scanner_count,
+            rl_applied_weight=round(applied_rl_weight, 4),
+            rl_sample_count=rl_sample_count,
+            sticky_investing_count=sticky_investing_count,
             stocks=stock_items,
             cognitive_reasoning=cognitive_block,
             latency_seconds=duration,
@@ -2555,9 +2619,14 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
             model="gemini-3.8-flash",
         )
 
-        # Reinforcement Learning: Log active BUY Daily Trade recommendations to JSONL
+        # Reinforcement Learning: Record PostgreSQL prediction tickets for all 3 trading styles (+ JSONL for DAILY_TRADE)
         try:
             wib_now_str = datetime.now(_WIB_TZ).strftime("%Y-%m-%d %H:%M:%S WIB")
+            active_lesson_ids = [
+                int(getattr(l, "id")) for l in (rl_idx_ctx.get("lessons") or []) if getattr(l, "id", None) is not None
+            ]
+            from app.services.rl_calibration_service import RLCalibrationService
+
             for st_item in stock_items:
                 if st_item.trading_style == "DAILY_TRADE" and st_item.recommendation in ("BUY", "STRONG BUY AKUMULASI"):
                     s_row = scanner_map.get(st_item.ticker, {})
@@ -2576,26 +2645,31 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
                         relative_volume=self._safe_opt_float(s_row.get("relative_volume_10d")),
                         change_24h=st_item.change_24h_pct,
                     )
-                    try:
-                        from app.services.rl_calibration_service import RLCalibrationService
-                        await RLCalibrationService.record_prediction_tickets(
-                            scope="DAILY_TRADE",
-                            asset_or_ticker=st_item.ticker,
-                            benchmark_symbol=st_item.ticker,
-                            macro_regime=macro_regime_label or "IDX_DAILY_TRADE",
-                            action="BUY",
-                            quant_score=70.0,
-                            hermes_score=72.0,
-                            blended_score=71.0,
-                            applied_weight=0.30,
-                            entry_price=st_item.price,
-                            catalyst_summary=st_item.primary_catalyst,
-                            horizons=("1D", "5D"),
-                        )
-                    except Exception:
-                        pass
+
+                if st_item.price > 0 and st_item.recommendation in ("BUY", "STRONG BUY AKUMULASI", "HOLD", "HOLD WATCH"):
+                    horizons_map = {
+                        "DAILY_TRADE": ("1D", "5D"),
+                        "SWING_TRADE": ("5D", "20D"),
+                        "INVESTING": ("20D",),
+                    }
+                    act_label = "BUY" if st_item.recommendation in ("BUY", "STRONG BUY AKUMULASI") else "HOLD"
+                    await RLCalibrationService.record_prediction_tickets(
+                        scope="IDX_STOCK_PICKS",
+                        asset_or_ticker=st_item.ticker,
+                        benchmark_symbol=f"{st_item.ticker}.JK",
+                        macro_regime=f"{macro_regime_label or 'IDX'}:{st_item.trading_style}",
+                        action=act_label,
+                        quant_score=float(st_item.quant_score or 65.0),
+                        hermes_score=st_item.hermes_score,
+                        blended_score=float(st_item.rl_calibrated_score or 65.0),
+                        applied_weight=applied_rl_weight,
+                        entry_price=st_item.price,
+                        active_lesson_ids=active_lesson_ids,
+                        catalyst_summary=st_item.primary_catalyst,
+                        horizons=horizons_map.get(st_item.trading_style, ("5D",)),
+                    )
         except Exception as log_rle:
-            logger.warning(f"[RL Daily Trade] Error logging recommendations: {log_rle}")
+            logger.warning(f"[RL Stock Picks] Error recording RL tickets: {log_rle}")
 
         # Multi-Tier Cache Update: Atomically persist to disk JSON and memory
         try:
@@ -2773,22 +2847,20 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
         swing_top: List[Dict[str, Any]] = list(shortlists.get("swing_top") or [])
         investing_top: List[Dict[str, Any]] = list(shortlists.get("investing_top") or [])
 
-        # Dynamic Target Count Selection: flexibly 8 to 20 stocks based on universe depth
+        # Dynamic Target Count Selection (honest gating: allow 0 DAILY_TRADE / SWING_TRADE when no momentum qualifies)
         candidate_count = len(daily_top) + len(swing_top) + len(investing_top)
         if candidate_count >= 25:
-            target_count = 14 + (len(scanner_data) % 5)  # 14 - 18
+            target_count = 14 + (len(scanner_data) % 5)
         elif candidate_count >= 15:
-            target_count = 12 + (len(scanner_data) % 3)  # 12 - 14
-        elif candidate_count >= 8:
-            target_count = min(12, max(8, candidate_count))
+            target_count = 12 + (len(scanner_data) % 3)
         else:
-            target_count = max(8, min(20, len(scanner_data))) if scanner_data else 8
-        target_count = max(8, min(20, target_count))
+            target_count = max(len(investing_top), candidate_count)
+        target_count = max(0, min(20, target_count))
 
-        # Dynamic style targets (~25% Daily, ~40% Swing, ~35% Investing)
-        daily_target = max(2, int(round(target_count * 0.25)))
-        investing_target = max(3, int(round(target_count * 0.35)))
-        swing_target = max(3, target_count - (daily_target + investing_target))
+        # Style budgets strictly capped by qualified pool sizes (never pad missing momentum with falling knives)
+        daily_target = min(len(daily_top), int(round(max(8, target_count) * 0.25)))
+        investing_target = min(len(investing_top), max(1 if investing_top else 0, int(round(max(8, target_count) * 0.35))))
+        swing_target = min(len(swing_top), int(round(max(8, target_count) * 0.40)))
 
         # Weighted scoring helper for dynamic curated ranking
         def _score_row(r: Dict[str, Any], style: str) -> float:
@@ -2860,13 +2932,6 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
         _take_weighted(swing_sorted, swing_target, "SWING_TRADE")
         _take_weighted(investing_sorted, investing_target, "INVESTING")
 
-        # Top up to target_count from remaining quality rows if needed
-        if len(selected) < target_count:
-            combined_pool = daily_sorted + swing_sorted + investing_sorted + [
-                r for r in scanner_data.values() if (self._safe_opt_float(r.get("price")) or 0.0) > 0
-            ]
-            _take_weighted(combined_pool, target_count - len(selected), "SWING_TRADE")
-
         items: List[AIRecommendedStockItem] = []
         for row, eff_style, raw_style in selected[:target_count]:
             tk = str(row["ticker"]).upper()
@@ -2929,6 +2994,209 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
             items.append(self._hydrate_stock_from_scanner(item, scanner_data, ticker_to_conglo))
         items = self.sort_ai_recommended_stocks(items)
         return items
+
+    @classmethod
+    def _compute_idx_quant_score(
+        cls,
+        item: AIRecommendedStockItem,
+        scanner_row: Dict[str, Any],
+        macro_score: float,
+        has_conglo: bool,
+        has_news: bool,
+    ) -> float:
+        """Compute deterministic 0..100 Quant quality score tailored by trading_style."""
+        style = item.trading_style
+        price = cls._safe_opt_float(scanner_row.get("price")) or item.price or 0.0
+        chg = cls._safe_opt_float(scanner_row.get("change_24h_pct")) or item.change_24h_pct or 0.0
+        rel_vol = cls._safe_opt_float(scanner_row.get("relative_volume_10d")) or 1.0
+        ema20 = cls._safe_opt_float(scanner_row.get("ema20"))
+        ema50 = cls._safe_opt_float(scanner_row.get("ema50"))
+        ema200 = cls._safe_opt_float(scanner_row.get("ema200"))
+        roe = cls._safe_opt_float(scanner_row.get("roe_pct")) if item.roe_pct is None else item.roe_pct
+        pe = cls._safe_opt_float(scanner_row.get("pe_ratio")) if item.pe_ratio is None else item.pe_ratio
+        der = cls._safe_opt_float(scanner_row.get("der_ratio")) if item.der_ratio is None else item.der_ratio
+        div_y = item.dividend_yield_pct or 0.0
+
+        score = 52.0 + max(-6.0, min(8.0, macro_score))
+        if style == "DAILY_TRADE":
+            score += min(16.0, max(-10.0, chg * 2.5))
+            score += min(12.0, max(0.0, (rel_vol - 1.0) * 6.0))
+            if ema20 and price > ema20:
+                score += 6.0
+        elif style == "SWING_TRADE":
+            if ema20 and price > ema20:
+                score += 5.0
+            if ema50 and price > ema50:
+                score += 5.0
+            if ema200 and price > ema200:
+                score += 4.0
+            if item.perf_1m_pct is not None:
+                score += max(-8.0, min(10.0, item.perf_1m_pct * 0.4))
+            score += max(-6.0, min(6.0, chg * 1.2))
+        else:  # INVESTING
+            if roe is not None:
+                score += 10.0 if roe >= 18.0 else (6.0 if roe >= 12.0 else (-8.0 if roe < 5.0 else 0.0))
+            if pe is not None and 0 < pe <= 20.0:
+                score += 8.0 if pe <= 12.0 else 4.0
+            if der is not None and der <= 1.2:
+                score += 4.0
+            if div_y > 5.0:
+                score += 8.0
+            elif div_y >= 2.5:
+                score += 3.0
+        if has_conglo:
+            score += 4.0
+        if has_news:
+            score += 3.0
+        return round(max(20.0, min(95.0, score)), 2)
+
+    @classmethod
+    def _check_sticky_investing_invalidation(
+        cls,
+        ticker: str,
+        scanner_row: Optional[Dict[str, Any]],
+        news_hits: Dict[str, List[str]],
+    ) -> Optional[str]:
+        """Return concrete invalidation reason if an ACTIVE sticky INVESTING thesis broke."""
+        red_flags = ("suspensi", "pkpu", "pailit", "gagal bayar", "delisting", "fraud")
+        for hl in news_hits.get(ticker, []):
+            low_hl = hl.lower()
+            for flag in red_flags:
+                if flag in low_hl:
+                    return f"Negative catalyst red flag detected: {flag}"
+        if not scanner_row:
+            return None
+        px = cls._safe_opt_float(scanner_row.get("price")) or 0.0
+        if px <= 0:
+            return "Live scanner price missing or zero"
+        der = cls._safe_opt_float(scanner_row.get("der_ratio"))
+        if der is not None and der > 2.8:
+            return f"Leverage spike: DER={der:.2f} (>2.8)"
+        roe = cls._safe_opt_float(scanner_row.get("roe_pct"))
+        fcf = cls._safe_opt_float(scanner_row.get("fcf_ttm"))
+        pe = cls._safe_opt_float(scanner_row.get("pe_ratio"))
+        if roe is not None and roe < 5.0 and (fcf is not None and fcf < 0):
+            return f"Fundamental erosion: ROE={roe:.1f}% with negative FCF"
+        if pe is not None and pe > 45.0 and (roe is None or roe < 8.0):
+            return f"Valuation/profitability mismatch: PER={pe:.1f}x with weak ROE"
+        ema200 = cls._safe_opt_float(scanner_row.get("ema200"))
+        if ema200 is not None and ema200 > 0 and px < ema200 * 0.85:
+            return f"Long-term technical breakdown (>15% below EMA200: {px:,.0f} < {ema200:,.0f})"
+        return None
+
+    async def _reconcile_sticky_and_calibrate_rl(
+        self,
+        *,
+        stock_items: List[AIRecommendedStockItem],
+        scanner_map: Dict[str, Dict[str, Any]],
+        ticker_to_conglo: Dict[str, str],
+        news_hits: Dict[str, List[str]],
+        macro_meta: Dict[str, Dict[str, Any]],
+        applied_weight: float,
+        rl_lessons_count: int,
+    ) -> tuple[List[AIRecommendedStockItem], int]:
+        """Retain valid Sticky INVESTING picks from PostgreSQL, retire broken ones, and compute RL blends."""
+        from app.repositories.sticky_investing_repository import StickyInvestingRepository
+        from app.utils.db_session import async_session_factory
+
+        sticky_retained_items: Dict[str, AIRecommendedStockItem] = {}
+        try:
+            async with async_session_factory() as session:
+                async with session.begin():
+                    s_repo = StickyInvestingRepository(session)
+                    active_rows = await s_repo.get_active_picks(limit=10)
+                    for row in active_rows:
+                        tk = row.ticker.upper()
+                        s_row = scanner_map.get(tk)
+                        reason = self._check_sticky_investing_invalidation(tk, s_row, news_hits)
+                        if reason:
+                            await s_repo.retire_pick(tk, reason)
+                            continue
+                        try:
+                            cached_item = AIRecommendedStockItem.model_validate(row.payload_json)
+                            cached_item.trading_style = "INVESTING"
+                            cached_item.sticky_retained = True
+                            if s_row:
+                                cached_item = self._hydrate_stock_from_scanner(cached_item, scanner_map, ticker_to_conglo)
+                            sticky_retained_items[tk] = cached_item
+                        except Exception:
+                            continue
+        except Exception as st_err:
+            logger.debug(f"[StickyInvesting] Load/validate fallback: {st_err}")
+
+        # Merge retained sticky INVESTING items into working roster without duplicates
+        merged: List[AIRecommendedStockItem] = []
+        seen_tickers: set[str] = set()
+        for tk, retained_item in sticky_retained_items.items():
+            seen_tickers.add(tk)
+            merged.append(retained_item)
+
+        for item in stock_items:
+            if item.ticker in seen_tickers:
+                continue
+            seen_tickers.add(item.ticker)
+            merged.append(item)
+
+        # Compute deterministic Quant score + bounded RL blend on every stock
+        calibrated_to_persist: List[AIRecommendedStockItem] = []
+        for item in merged:
+            s_row = scanner_map.get(item.ticker, {})
+            macro_score = float((macro_meta.get(item.ticker) or {}).get("score") or 0.0)
+            has_conglo = bool(item.conglomerate or ticker_to_conglo.get(item.ticker))
+            has_news = bool(news_hits.get(item.ticker))
+
+            q_score = self._compute_idx_quant_score(item, s_row, macro_score, has_conglo, has_news)
+            raw_conf = item.confidence_score
+            if raw_conf is None:
+                h_raw = q_score + (4.0 if item.recommendation in ("BUY", "STRONG BUY AKUMULASI") else 0.0)
+            else:
+                h_raw = float(raw_conf) * 100.0 if float(raw_conf) <= 1.5 else float(raw_conf)
+            clamped_h = max(max(0.0, q_score - 15.0), min(min(100.0, q_score + 15.0), h_raw))
+            blended = round((1.0 - applied_weight) * q_score + applied_weight * clamped_h, 2)
+
+            item.quant_score = round(q_score, 2)
+            item.hermes_score = round(clamped_h, 2)
+            item.rl_calibrated_score = blended
+            item.applied_rl_weight = round(applied_weight, 4)
+            item.active_rl_lessons_count = rl_lessons_count
+            item.confidence_score = round(blended / 100.0, 2)
+            prev_rec = str(item.recommendation or "").upper().strip()
+            if blended >= 78.0 or (prev_rec == "STRONG BUY AKUMULASI" and blended >= 74.0):
+                item.recommendation = "STRONG BUY AKUMULASI" if (has_conglo or has_news) else "BUY"
+            elif blended >= 62.0 or (prev_rec in ("BUY", "STRONG BUY AKUMULASI") and blended >= 58.0):
+                item.recommendation = "BUY"
+            else:
+                item.recommendation = "HOLD WATCH"
+            if item.trading_style == "INVESTING":
+                calibrated_to_persist.append(item)
+
+        # Persist active / newly admitted INVESTING picks into Sticky DB cache
+        try:
+            async with async_session_factory() as session:
+                async with session.begin():
+                    s_repo = StickyInvestingRepository(session)
+                    active_count = len(sticky_retained_items)
+                    for inv_item in calibrated_to_persist:
+                        if inv_item.ticker not in sticky_retained_items and active_count >= 8:
+                            continue
+                        fund_sig = hashlib.sha256(
+                            f"{inv_item.ticker}|{inv_item.pe_ratio}|{inv_item.pbv_ratio}|{inv_item.roe_pct}|{inv_item.dividend_yield_pct}|{inv_item.moat}".encode("utf-8")
+                        ).hexdigest()
+                        await s_repo.upsert_pick(
+                            ticker=inv_item.ticker,
+                            payload_json=inv_item.model_dump(mode="json"),
+                            fundamental_hash=fund_sig,
+                            entry_price=float(inv_item.price or 0.0),
+                            quant_score=float(inv_item.quant_score or 65.0),
+                            hermes_score=float(inv_item.hermes_score or 65.0),
+                            applied_weight=applied_weight,
+                        )
+                        if inv_item.ticker not in sticky_retained_items:
+                            active_count += 1
+        except Exception as persist_err:
+            logger.debug(f"[StickyInvesting] Upsert skipped: {persist_err}")
+
+        return merged, len(sticky_retained_items)
 
     def _build_fallback_idx_stocks(
         self,
@@ -3732,7 +4000,9 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
 
         return payload
 
-    async def get_commodity_equity_proxies(self, force_refresh: bool = False) -> Dict[str, Any]:
+    async def get_commodity_equity_proxies(
+        self, force_refresh: bool = False, persist_cache: bool = True
+    ) -> Dict[str, Any]:
         """
         Retrieves physical benchmark commodity price rallies and maps them to tradable BEI equity proxies.
         Connects:
@@ -3771,22 +4041,36 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
             except Exception as e:
                 logger.debug(f"[get_commodity_equity_proxies] Redis lookup error: {e}")
 
-            # Tier 3: Disk JSON
+            # Tier 3: Disk JSON (validate freshness against _COMMODITY_PROXIES_TTL_SECONDS)
             if _COMMODITY_PROXIES_DISK_CACHE_PATH.exists() and _COMMODITY_PROXIES_DISK_CACHE_PATH.is_file():
                 try:
                     disk_data = await read_json_async(_COMMODITY_PROXIES_DISK_CACHE_PATH)
                     if isinstance(disk_data, dict) and disk_data.get("commodities"):
-                        _COMMODITY_PROXIES_IN_MEMORY_CACHE = disk_data
-                        _COMMODITY_PROXIES_IN_MEMORY_TS = now
-                        return disk_data
+                        is_fresh = False
+                        raw_upd = disk_data.get("updated_at")
+                        if isinstance(raw_upd, str) and raw_upd:
+                            try:
+                                upd_dt = datetime.fromisoformat(raw_upd.replace("Z", "+00:00"))
+                                if upd_dt.tzinfo is None:
+                                    upd_dt = upd_dt.replace(tzinfo=timezone.utc)
+                                age_sec = (datetime.now(timezone.utc) - upd_dt).total_seconds()
+                                is_fresh = age_sec <= float(_COMMODITY_PROXIES_TTL_SECONDS)
+                            except Exception:
+                                is_fresh = False
+                        if is_fresh:
+                            _COMMODITY_PROXIES_IN_MEMORY_CACHE = disk_data
+                            _COMMODITY_PROXIES_IN_MEMORY_TS = now
+                            return disk_data
                 except Exception as e:
                     logger.debug(f"[get_commodity_equity_proxies] Disk cache read error: {e}")
 
-        # Live calculation
+        # Live calculation (Zero Dummy Data Invariant: source strictly from live quotes & live TradingView IDX scanner)
         from app.services.macro_service import MacroService
+        from app.services.rl_calibration_service import RLCalibrationService
+
         macro_svc = MacroService()
 
-        # Ingest live commodity quotes
+        # 1. Ingest live commodity quotes
         live_quotes_map: Dict[str, Dict[str, Any]] = {}
         try:
             charts_data = await macro_svc.get_commodities_charts("1D")
@@ -3798,179 +4082,284 @@ ATURAN MUTLAK KUALITAS & ANTI-GENERIK:
         except Exception as e:
             logger.debug(f"[get_commodity_equity_proxies] Error fetching commodities charts: {e}")
 
-        # Ingest live XAU/USD
-        gold_price = 2648.50
-        gold_change = 1.45
+        # 2. Ingest live XAU/USD
+        gold_price: Optional[float] = None
+        gold_change: float = 0.0
         try:
             currencies = await macro_svc.get_currency_quotes_data()
             if isinstance(currencies, list):
                 for c in currencies:
                     if c.get("code") in ("XAU/USD", "XAU"):
-                        p = c.get("price")
-                        chg = c.get("change_pct")
-                        if p:
-                            gold_price = float(p)
+                        p = self._safe_opt_float(c.get("price"))
+                        chg = self._safe_opt_float(c.get("change_pct"))
+                        if p and p > 0:
+                            gold_price = p
                         if chg is not None:
-                            gold_change = float(chg)
+                            gold_change = chg
         except Exception as e:
             logger.debug(f"[get_commodity_equity_proxies] Error fetching gold currency: {e}")
 
-        # Helper to extract quote with fallback
-        def _get_q(symbol: str, def_price: float, def_change: float) -> tuple[float, float]:
-            if symbol in live_quotes_map:
-                it = live_quotes_map[symbol]
-                try:
-                    p = float(it.get("price", def_price))
-                    c = float(it.get("change_pct", def_change))
-                    return (p if p > 0 else def_price, c)
-                except Exception:
-                    pass
-            return (def_price, def_change)
+        def _get_live_q(symbol: str) -> Optional[tuple[float, float]]:
+            it = live_quotes_map.get(symbol)
+            if not isinstance(it, dict):
+                return None
+            p = self._safe_opt_float(it.get("price"))
+            c = self._safe_opt_float(it.get("change_pct"))
+            if p is not None and p > 0:
+                return (p, c if c is not None else 0.0)
+            return None
 
-        copper_price, copper_change = _get_q("HG=F", 4.18, 2.10)
-        nickel_price, nickel_change = _get_q("NI=F", 15920.0, 0.85)
-        coal_price, coal_change = _get_q("MTF=F", 142.50, 1.12)
-        cpo_price, cpo_change = _get_q("FCPO.KL", 4820.0, 1.75)
-        oil_price, oil_change = _get_q("CL=F", 71.20, -0.45)
-        tin_price, tin_change = _get_q("TIN", 28950.0, 1.90)
+        # 3. Hydrate live IDX scanner prices + Load COMMODITY_RADAR RL calibration
+        from app.services.fundamental_scraper import FundamentalScraperService
+        scanner_map: Dict[str, Dict[str, Any]] = {}
+        try:
+            scanner_map = await FundamentalScraperService.fetch_all_idx_fundamentals_scanner()
+        except Exception as sc_err:
+            logger.debug(f"[get_commodity_equity_proxies] Scanner hydration skipped: {sc_err}")
 
-        commodity_items = [
+        rl_ctx = {"calibration": {"weight": 0.30, "n_eff": 0}, "lessons": []}
+        try:
+            rl_ctx = await RLCalibrationService.get_calibration_context(
+                scope="COMMODITY_RADAR",
+                asset_or_ticker="ALL",
+                macro_regime="COMMODITY",
+            )
+        except Exception as rl_err:
+            logger.debug(f"[get_commodity_equity_proxies] RL context fallback: {rl_err}")
+
+        rl_cal = rl_ctx.get("calibration") or {}
+        applied_rl_weight = float(rl_cal.get("weight", 0.30))
+        rl_sample_count = int(rl_cal.get("n_eff", 0) or 0)
+        trap_tickers = {
+            str(getattr(les, "asset_or_ticker", "")).upper()
+            for les in (rl_ctx.get("lessons") or [])
+            if float(getattr(les, "utility_score", 0.0) or 0.0) < 0
+        }
+
+        commodity_specs = [
             {
                 "commodity_id": "gold",
+                "quote": (gold_price, gold_change) if gold_price is not None else _get_live_q("GC=F"),
                 "commodity_name": "Emas Fisik XAU/USD",
                 "commodity_name_en": "Physical Gold XAU/USD",
-                "current_price": gold_price,
                 "price_unit": "USD/oz",
-                "change_pct": gold_change,
                 "catalyst_badge": "Gold Catalyst",
-                "is_rallying": gold_change >= 0,
-                "tradable_stocks": [
+                "proxies": [
                     {"ticker": "ARCI", "company_name": "PT Archi Indonesia Tbk", "relevance_reason": "Produsen murni tambang emas dengan leverage operasi tinggi terhadap kenaikan harga emas dunia.", "relevance_reason_en": "Pure-play gold miner with high operating leverage to global gold price rallies."},
                     {"ticker": "ANTM", "company_name": "PT Aneka Tambang Tbk", "relevance_reason": "BUMN tambang terintegrasi pemilik cadangan emas dan jaringan butik emas logam mulia terbesar.", "relevance_reason_en": "State-owned integrated miner holding major gold reserves and retail bullion network."},
                     {"ticker": "HRTA", "company_name": "PT Hartadinata Abadi Tbk", "relevance_reason": "Manufaktur perhiasan dan emas batangan dengan perputaran penjualan retail emas sensitif momentum.", "relevance_reason_en": "Gold jewelry and bullion manufacturer sensitive to retail bullion demand momentum."},
                     {"ticker": "MDKA", "company_name": "PT Merdeka Copper Gold Tbk", "relevance_reason": "Konglomerasi tambang modern pengekspor emas dari proyek Tujuh Bukit dan Pani Gold Project.", "relevance_reason_en": "Modern mining conglomerate exporting gold from Tujuh Bukit and Pani Gold Project."},
-                    {"ticker": "PSAB", "company_name": "PT J Resources Asia Pasifik Tbk", "relevance_reason": "Emiten penambang emas dengan margin laba bersih yang terdongkrak langsung saat harga XAU/USD menguat.", "relevance_reason_en": "Gold producer whose net margin expands directly when XAU/USD rallies."}
-                ]
+                    {"ticker": "PSAB", "company_name": "PT J Resources Asia Pasifik Tbk", "relevance_reason": "Emiten penambang emas dengan margin laba bersih yang terdongkrak langsung saat harga XAU/USD menguat.", "relevance_reason_en": "Gold producer whose net margin expands directly when XAU/USD rallies."},
+                ],
             },
             {
                 "commodity_id": "copper",
+                "quote": _get_live_q("HG=F"),
                 "commodity_name": "Tembaga Copper HG",
                 "commodity_name_en": "Copper HG",
-                "current_price": copper_price,
                 "price_unit": "USD/lb",
-                "change_pct": copper_change,
                 "catalyst_badge": "Copper Catalyst",
-                "is_rallying": copper_change >= 0,
-                "tradable_stocks": [
+                "proxies": [
                     {"ticker": "AMMN", "company_name": "PT Amman Mineral Internasional Tbk", "relevance_reason": "Operator tambang tembaga-emas Batu Hijau dan smelter tembaga modern berkapasitas raksasa.", "relevance_reason_en": "Operator of Batu Hijau copper-gold mine and large-scale modern copper smelter."},
                     {"ticker": "BRMS", "company_name": "PT Bumi Resources Minerals Tbk", "relevance_reason": "Ekspansi tambang tembaga dan emas di Palu serta Gorontalo dengan pertumbuhan volume cepat.", "relevance_reason_en": "Rapidly expanding copper and gold operations across Palu and Gorontalo concessions."},
-                    {"ticker": "MDKA", "company_name": "PT Merdeka Copper Gold Tbk", "relevance_reason": "Pengembangan proyek tembaga bawah tanah Tujuh Bukit berskala dunia.", "relevance_reason_en": "Developing the world-class Tujuh Bukit underground copper project."}
-                ]
+                    {"ticker": "MDKA", "company_name": "PT Merdeka Copper Gold Tbk", "relevance_reason": "Pengembangan proyek tembaga bawah tanah Tujuh Bukit berskala dunia.", "relevance_reason_en": "Developing the world-class Tujuh Bukit underground copper project."},
+                ],
             },
             {
                 "commodity_id": "nickel",
+                "quote": _get_live_q("NI=F"),
                 "commodity_name": "Nikel LME",
                 "commodity_name_en": "LME Nickel",
-                "current_price": nickel_price,
                 "price_unit": "USD/ton",
-                "change_pct": nickel_change,
                 "catalyst_badge": "Nickel Catalyst",
-                "is_rallying": nickel_change >= 0,
-                "tradable_stocks": [
+                "proxies": [
                     {"ticker": "INCO", "company_name": "PT Vale Indonesia Tbk", "relevance_reason": "Produsen nikel matte berbiaya terendah global dengan pembangkit listrik tenaga air mandiri.", "relevance_reason_en": "Low-cost global nickel matte producer backed by captive hydroelectric power."},
                     {"ticker": "MBMA", "company_name": "PT Merdeka Battery Materials Tbk", "relevance_reason": "Rantai pasok hilirisasi nikel terintegrasi smelter RKEF dan proyek HPAL baterai EV.", "relevance_reason_en": "Integrated EV battery nickel supply chain across RKEF smelters and HPAL assets."},
                     {"ticker": "NCKL", "company_name": "PT Trimegah Bangun Persada Tbk", "relevance_reason": "Pelopor teknologi HPAL nikel sulfat dan MHP di Pulau Obi dengan volume ekspor masif.", "relevance_reason_en": "Pioneer of Obi Island HPAL nickel sulfate and MHP refining with high export volume."},
                     {"ticker": "ANTM", "company_name": "PT Aneka Tambang Tbk", "relevance_reason": "Penambang bijih nikel saprolit dan limonit untuk pasokan smelter domestik.", "relevance_reason_en": "Major saprolite and limonite nickel ore supplier for domestic smelters."},
-                    {"ticker": "HRUM", "company_name": "PT Harum Energy Tbk", "relevance_reason": "Diversifikasi agresif ke smelter nikel dan pertambangan bijih nikel bernilai tambah tinggi.", "relevance_reason_en": "Diversifying rapidly into value-added nickel smelters and mining."}
-                ]
+                    {"ticker": "HRUM", "company_name": "PT Harum Energy Tbk", "relevance_reason": "Diversifikasi agresif ke smelter nikel dan pertambangan bijih nikel bernilai tambah tinggi.", "relevance_reason_en": "Diversifying rapidly into value-added nickel smelters and mining."},
+                ],
             },
             {
                 "commodity_id": "coal",
+                "quote": _get_live_q("MTF=F"),
                 "commodity_name": "Batubara Newcastle",
                 "commodity_name_en": "Newcastle Coal",
-                "current_price": coal_price,
                 "price_unit": "USD/ton",
-                "change_pct": coal_change,
                 "catalyst_badge": "Coal Catalyst",
-                "is_rallying": coal_change >= 0,
-                "tradable_stocks": [
+                "proxies": [
                     {"ticker": "ADRO", "company_name": "PT Adaro Energy Indonesia Tbk", "relevance_reason": "Raksasa batubara termal dan metalurgi dengan neraca kas jumbo dan efisiensi operasional tinggi.", "relevance_reason_en": "Thermal and metallurgical coal leader with strong cash reserves and cost efficiency."},
                     {"ticker": "PTBA", "company_name": "PT Bukit Asam Tbk", "relevance_reason": "BUMN tambang batubara dengan dividen jumbo dan jalur logistik kereta api terintegrasi.", "relevance_reason_en": "State coal miner delivering high dividend yields and integrated rail logistics."},
                     {"ticker": "ITMG", "company_name": "PT Indo Tambangraya Megah Tbk", "relevance_reason": "Produsen batubara kalori tinggi premium dengan eksposur pasar ekspor Jepang dan Eropa.", "relevance_reason_en": "Premium high-CV coal exporter serving Japan and European utilities."},
                     {"ticker": "BUMI", "company_name": "PT Bumi Resources Tbk", "relevance_reason": "Volume produksi batubara terbesar nasional di bawah konsorsium Grup Bakrie dan Salim.", "relevance_reason_en": "Indonesia's largest thermal coal production volume under Bakrie-Salim stewardship."},
-                    {"ticker": "INDY", "company_name": "PT Indika Energy Tbk", "relevance_reason": "Diversifikasi bisnis energi terintegrasi dan logistik batubara nasional.", "relevance_reason_en": "Integrated energy transition and coal logistics operator."}
-                ]
+                    {"ticker": "INDY", "company_name": "PT Indika Energy Tbk", "relevance_reason": "Diversifikasi bisnis energi terintegrasi dan logistik batubara nasional.", "relevance_reason_en": "Integrated energy transition and coal logistics operator."},
+                ],
             },
             {
                 "commodity_id": "cpo",
+                "quote": _get_live_q("FCPO.KL"),
                 "commodity_name": "Kelapa Sawit CPO MDEX",
                 "commodity_name_en": "Crude Palm Oil CPO MDEX",
-                "current_price": cpo_price,
                 "price_unit": "RM/ton",
-                "change_pct": cpo_change,
                 "catalyst_badge": "CPO Catalyst",
-                "is_rallying": cpo_change >= 0,
-                "tradable_stocks": [
+                "proxies": [
                     {"ticker": "TAPG", "company_name": "PT Triputra Agro Persada Tbk", "relevance_reason": "Perkebunan kelapa sawit usia prima dengan produktivitas tandan buah segar tertinggi di kelasnya.", "relevance_reason_en": "Prime-age palm plantations delivering industry-leading FFB yield per hectare."},
                     {"ticker": "LSIP", "company_name": "PT PP London Sumatra Indonesia Tbk", "relevance_reason": "Neraca keuangan bebas utang dengan cadangan kas kuat saat harga CPO melambung.", "relevance_reason_en": "Zero-debt balance sheet with high net cash sensitivity to CPO rallies."},
                     {"ticker": "AALI", "company_name": "PT Astra Agro Lestari Tbk", "relevance_reason": "Grup Astra di sektor agribisnis dengan tata kelola perkebunan modern dan jaringan pabrik kelapa sawit merata.", "relevance_reason_en": "Astra Group agribusiness flagship with modern estate governance and wide mill network."},
                     {"ticker": "DSNG", "company_name": "PT Dharma Satya Nusantara Tbk", "relevance_reason": "Pertumbuhan volume CPO stabil didukung pemanfaatan energi terbarukan biomassa sawit.", "relevance_reason_en": "Steady CPO output supported by palm biomass renewable energy integration."},
-                    {"ticker": "SIMP", "company_name": "PT Salim Ivomas Pratama Tbk", "relevance_reason": "Produsen CPO dan minyak goreng terintegrasi dalam ekosistem Grup Indofood.", "relevance_reason_en": "Integrated upstream-to-cooking-oil producer within the Indofood ecosystem."}
-                ]
+                    {"ticker": "SIMP", "company_name": "PT Salim Ivomas Pratama Tbk", "relevance_reason": "Produsen CPO dan minyak goreng terintegrasi dalam ekosistem Grup Indofood.", "relevance_reason_en": "Integrated upstream-to-cooking-oil producer within the Indofood ecosystem."},
+                ],
             },
             {
                 "commodity_id": "crude_oil",
+                "quote": _get_live_q("CL=F"),
                 "commodity_name": "Minyak Mentah WTI",
                 "commodity_name_en": "WTI Crude Oil",
-                "current_price": oil_price,
                 "price_unit": "USD/bbl",
-                "change_pct": oil_change,
                 "catalyst_badge": "Oil Catalyst",
-                "is_rallying": oil_change >= 0,
-                "tradable_stocks": [
+                "proxies": [
                     {"ticker": "MEDC", "company_name": "PT Medco Energi Internasional Tbk", "relevance_reason": "Konglomerasi migas swasta terbesar Indonesia dengan aset lifting minyak lepas pantai dan eksposur global.", "relevance_reason_en": "Indonesia's largest private oil and gas E&P with global offshore lifting exposure."},
                     {"ticker": "ELSA", "company_name": "PT Elnusa Tbk", "relevance_reason": "Penyedia jasa hulu dan hilir migas terintegrasi yang menikmati lonjakan belanja modal eksplorasi.", "relevance_reason_en": "Integrated oilfield services beneficiary of upstream exploration capex cycles."},
                     {"ticker": "ENRG", "company_name": "PT Energi Mega Persada Tbk", "relevance_reason": "Eksplorasi dan produksi blok migas produktif dengan kontrak jangka panjang.", "relevance_reason_en": "Oil and gas block operator backed by long-term domestic offtake contracts."},
-                    {"ticker": "AKRA", "company_name": "PT AKR Corporindo Tbk", "relevance_reason": "Distribusi logistik BBM industri dan kimia dasar dengan marjin keuntungan terlindungi formula harga.", "relevance_reason_en": "Industrial fuel and chemical logistics distributor with pass-through margin formulas."}
-                ]
+                    {"ticker": "AKRA", "company_name": "PT AKR Corporindo Tbk", "relevance_reason": "Distribusi logistik BBM industri dan kimia dasar dengan marjin keuntungan terlindungi formula harga.", "relevance_reason_en": "Industrial fuel and chemical logistics distributor with pass-through margin formulas."},
+                ],
             },
             {
                 "commodity_id": "tin",
+                "quote": _get_live_q("TIN"),
                 "commodity_name": "Timah LME",
                 "commodity_name_en": "LME Tin",
-                "current_price": tin_price,
                 "price_unit": "USD/ton",
-                "change_pct": tin_change,
                 "catalyst_badge": "Tin Catalyst",
-                "is_rallying": tin_change >= 0,
-                "tradable_stocks": [
-                    {"ticker": "TINS", "company_name": "PT Timah Tbk", "relevance_reason": "Produsen timah murni batangan terbesar kedua di dunia dan satu-satunya emiten murni penambang timah di BEI.", "relevance_reason_en": "World's second-largest refined tin producer and sole pure-play tin proxy on IDX."}
-                ]
-            }
+                "proxies": [
+                    {"ticker": "TINS", "company_name": "PT Timah Tbk", "relevance_reason": "Produsen timah murni batangan terbesar kedua di dunia dan satu-satunya emiten murni penambang timah di BEI.", "relevance_reason_en": "World's second-largest refined tin producer and sole pure-play tin proxy on IDX."},
+                ],
+            },
         ]
 
+        commodity_items: List[Dict[str, Any]] = []
+        tickets_to_record: List[Dict[str, Any]] = []
+
+        for spec in commodity_specs:
+            q_tuple = spec.get("quote")
+            if not q_tuple:
+                # Zero Dummy Data: omit commodities whose live scraper quote is currently unavailable
+                continue
+            comm_px, comm_chg = q_tuple
+            scored_proxies: List[Dict[str, Any]] = []
+            for p_item in spec["proxies"]:
+                tk = p_item["ticker"].upper()
+                s_row = scanner_map.get(tk, {})
+                live_px = self._safe_opt_float(s_row.get("price"))
+                live_chg = self._safe_opt_float(s_row.get("change_24h_pct"))
+                rel_vol = self._safe_opt_float(s_row.get("relative_volume_10d")) or 1.0
+                roe = self._safe_opt_float(s_row.get("roe_pct")) or 0.0
+                pe = self._safe_opt_float(s_row.get("pe_ratio")) or 0.0
+
+                q_score = 52.0 + max(-12.0, min(14.0, comm_chg * 3.5))
+                if live_chg is not None:
+                    q_score += max(-10.0, min(12.0, live_chg * 2.2))
+                q_score += max(0.0, min(8.0, (rel_vol - 1.0) * 4.0))
+                if roe >= 12.0:
+                    q_score += 5.0
+                if 0 < pe <= 16.0:
+                    q_score += 4.0
+                if tk in trap_tickers:
+                    q_score -= 10.0
+                q_score = round(max(20.0, min(95.0, q_score)), 2)
+
+                h_score = max(max(0.0, q_score - 15.0), min(min(100.0, q_score + 15.0), 56.0 + comm_chg * 3.0))
+                blended_score = round((1.0 - applied_rl_weight) * q_score + applied_rl_weight * h_score, 2)
+
+                scored_proxies.append({
+                    **p_item,
+                    "current_price": live_px,
+                    "change_pct": live_chg,
+                    "quant_score": q_score,
+                    "rl_calibrated_score": blended_score,
+                    "applied_rl_weight": round(applied_rl_weight, 4),
+                })
+
+            scored_proxies.sort(
+                key=lambda x: (float(x.get("rl_calibrated_score") or 0.0), float(x.get("change_pct") or -99.0)),
+                reverse=True,
+            )
+
+            if scored_proxies and abs(comm_chg) >= 0.8:
+                top_p = scored_proxies[0]
+                if top_p.get("current_price") and float(top_p["current_price"]) > 0:
+                    tickets_to_record.append({
+                        "ticker": top_p["ticker"],
+                        "regime": f"COMMODITY:{spec['commodity_id'].upper()}",
+                        "action": "BUY" if comm_chg > 0 else "HOLD",
+                        "quant_score": float(top_p["quant_score"]),
+                        "hermes_score": float(top_p["rl_calibrated_score"]),
+                        "blended_score": float(top_p["rl_calibrated_score"]),
+                        "entry_price": float(top_p["current_price"]),
+                        "catalyst": f"{spec['commodity_name']} {comm_chg:+.2f}%",
+                    })
+
+            commodity_items.append({
+                "commodity_id": spec["commodity_id"],
+                "commodity_name": spec["commodity_name"],
+                "commodity_name_en": spec["commodity_name_en"],
+                "current_price": round(float(comm_px), 4),
+                "price_unit": spec["price_unit"],
+                "change_pct": round(float(comm_chg), 2),
+                "catalyst_badge": spec["catalyst_badge"],
+                "is_rallying": comm_chg >= 0,
+                "applied_rl_weight": round(applied_rl_weight, 4),
+                "tradable_stocks": scored_proxies,
+            })
+
+        try:
+            active_lesson_ids = [
+                int(getattr(l, "id")) for l in (rl_ctx.get("lessons") or []) if getattr(l, "id", None) is not None
+            ]
+            for tk_row in tickets_to_record:
+                await RLCalibrationService.record_prediction_tickets(
+                    scope="COMMODITY_RADAR",
+                    asset_or_ticker=tk_row["ticker"],
+                    benchmark_symbol=f"{tk_row['ticker']}.JK",
+                    macro_regime=tk_row["regime"],
+                    action=tk_row["action"],
+                    quant_score=tk_row["quant_score"],
+                    hermes_score=tk_row["hermes_score"],
+                    blended_score=tk_row["blended_score"],
+                    applied_weight=applied_rl_weight,
+                    entry_price=tk_row["entry_price"],
+                    active_lesson_ids=active_lesson_ids,
+                    catalyst_summary=tk_row["catalyst"],
+                    horizons=("1D", "5D"),
+                )
+        except Exception as rec_err:
+            logger.debug(f"[get_commodity_equity_proxies] Ticket recording skipped: {rec_err}")
+
         payload = {
-            "success": True,
+            "success": bool(commodity_items),
             "commodities": commodity_items,
-            "updated_at": datetime.now(timezone.utc).isoformat()
+            "rl_applied_weight": round(applied_rl_weight, 4),
+            "rl_sample_count": rl_sample_count,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
         }
 
-        # Cache persistence
-        _COMMODITY_PROXIES_IN_MEMORY_CACHE = payload
-        _COMMODITY_PROXIES_IN_MEMORY_TS = now
+        # Cache persistence (skip when persist_cache=False or empty payload so tests/outages never poison caches)
+        if persist_cache and commodity_items:
+            _COMMODITY_PROXIES_IN_MEMORY_CACHE = payload
+            _COMMODITY_PROXIES_IN_MEMORY_TS = now
 
-        try:
-            await write_json_atomic_async(_COMMODITY_PROXIES_DISK_CACHE_PATH, payload)
-        except Exception as e:
-            logger.debug(f"[get_commodity_equity_proxies] Disk cache write error: {e}")
+            try:
+                await write_json_atomic_async(_COMMODITY_PROXIES_DISK_CACHE_PATH, payload)
+            except Exception as e:
+                logger.debug(f"[get_commodity_equity_proxies] Disk cache write error: {e}")
 
-        try:
-            from app.database import get_redis
-            r = await get_redis()
-            if r:
-                await r.set(_COMMODITY_PROXIES_REDIS_KEY, json.dumps(payload), ex=_COMMODITY_PROXIES_TTL_SECONDS)
-        except Exception:
-            pass
+            try:
+                from app.database import get_redis
+                r = await get_redis()
+                if r:
+                    await r.set(_COMMODITY_PROXIES_REDIS_KEY, json.dumps(payload), ex=_COMMODITY_PROXIES_TTL_SECONDS)
+            except Exception:
+                pass
 
         return payload
 

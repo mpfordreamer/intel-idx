@@ -134,6 +134,9 @@ class TradableStockProxy(BaseModel):
     relevance_reason_en: Optional[str] = None
     current_price: Optional[float] = None
     change_pct: Optional[float] = None
+    quant_score: Optional[float] = None
+    rl_calibrated_score: Optional[float] = None
+    applied_rl_weight: Optional[float] = None
 
 
 class CommodityProxyItem(BaseModel):
@@ -148,6 +151,7 @@ class CommodityProxyItem(BaseModel):
     change_pct: float
     catalyst_badge: str = Field(description="Label badge terbaik contoh: 'Gold Catalyst'")
     is_rallying: bool = Field(description="True jika pergerakan positif")
+    applied_rl_weight: Optional[float] = None
     tradable_stocks: List[TradableStockProxy]
 
 
@@ -157,6 +161,8 @@ class CommodityProxyRadarResponse(BaseModel):
     """
     success: bool = True
     commodities: List[CommodityProxyItem]
+    rl_applied_weight: Optional[float] = None
+    rl_sample_count: Optional[int] = None
     updated_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
