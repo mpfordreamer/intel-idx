@@ -66,14 +66,14 @@
   async function saveSimulationEdit() {
     isEditingSimulation = false;
     editableMetrics = editableMetrics.map((m: any) => ({ ...m }));
-    await evaluateArbitrage();
+    await evaluateArbitrage(true);
   }
 
   async function resetSimulationToScraped() {
     if (originalScrapedMetrics.length > 0) {
       editableMetrics = originalScrapedMetrics.map((m: any) => ({ ...m }));
       isEditingSimulation = false;
-      await evaluateArbitrage();
+      await evaluateArbitrage(false);
     }
   }
 
@@ -302,7 +302,7 @@
     }
   }
 
-  async function evaluateArbitrage() {
+  async function evaluateArbitrage(isSimulation: boolean = false) {
     if (!editableMetrics || editableMetrics.length !== 4) return;
     isArbitrageLoading = true;
     arbitrageError = null;
@@ -314,6 +314,7 @@
         body: JSON.stringify({
           catalyst_id: selectedCatalystId,
           lang: $language,
+          is_simulation: isSimulation === true,
           metrics: editableMetrics,
         }),
       });
@@ -544,15 +545,15 @@
   </div>
 
   <!-- Live Spot XAU/USD, DXY & US 10Y Multi-Horizon Telemetry Strip (1D / 1Q / 1Y) -->
-  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-5 sm:mb-6">
-    <div class="rounded bg-[#0B101B] border border-white/5 px-4 py-3 flex items-center justify-between gap-3">
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
+    <div class="rounded-xl bg-[#0B101B] border border-white/5 px-5 py-4 flex items-center justify-between gap-3">
       <div>
-        <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 block">{$language === 'en' ? 'Spot Gold (XAU/USD)' : 'Emas Spot (XAU/USD)'}</span>
-        <div class="text-base sm:text-lg font-extrabold font-outfit text-white mt-0.5">
+        <span class="text-xs font-mono uppercase tracking-[0.04em] text-slate-400 block">{$language === 'en' ? 'Spot Gold · XAU/USD' : 'Emas Spot · XAU/USD'}</span>
+        <div class="text-lg sm:text-xl font-bold text-white mt-1">
           {goldIntel?.price_usd ? `$${Number(goldIntel.price_usd).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "-"}
         </div>
       </div>
-      <div class="text-right font-mono text-[10px] space-y-0.5">
+      <div class="text-right font-mono text-xs space-y-1">
         <div class={goldIntel?.change_24h_pct >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
           1D: {goldIntel?.change_24h_pct != null ? `${goldIntel.change_24h_pct >= 0 ? '+' : ''}${Number(goldIntel.change_24h_pct).toFixed(2)}%` : "-"}
         </div>
@@ -562,14 +563,14 @@
       </div>
     </div>
 
-    <div class="rounded bg-[#0B101B] border border-white/5 px-4 py-3 flex items-center justify-between gap-3">
+    <div class="rounded-xl bg-[#0B101B] border border-white/5 px-5 py-4 flex items-center justify-between gap-3">
       <div>
-        <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 block">{$language === 'en' ? 'US Dollar Index (DXY)' : 'Indeks Dolar AS (DXY)'}</span>
-        <div class="text-base sm:text-lg font-extrabold font-outfit text-white mt-0.5">
+        <span class="text-xs font-mono uppercase tracking-[0.04em] text-slate-400 block">{$language === 'en' ? 'Dollar Index · DXY' : 'Indeks Dolar · DXY'}</span>
+        <div class="text-lg sm:text-xl font-bold text-white mt-1">
           {goldIntel?.macro_drivers?.dxy_dollar_index != null ? Number(goldIntel.macro_drivers.dxy_dollar_index).toFixed(2) : "-"}
         </div>
       </div>
-      <div class="text-right font-mono text-[10px] space-y-0.5">
+      <div class="text-right font-mono text-xs space-y-1">
         <div class="text-slate-300 font-bold">
           1D: {goldIntel?.historical_trends?.dxy?.pct_1d != null ? `${goldIntel.historical_trends.dxy.pct_1d >= 0 ? '+' : ''}${goldIntel.historical_trends.dxy.pct_1d}%` : "-"}
         </div>
@@ -579,16 +580,16 @@
       </div>
     </div>
 
-    <div class="rounded bg-[#0B101B] border border-white/5 px-4 py-3 flex items-center justify-between gap-3 sm:col-span-2 lg:col-span-1">
+    <div class="rounded-xl bg-[#0B101B] border border-white/5 px-5 py-4 flex items-center justify-between gap-3 sm:col-span-2 lg:col-span-1">
       <div>
-        <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 block">{$language === 'en' ? 'US 10Y Real Yield / Rate' : 'Imbal Hasil Riil US 10Y'}</span>
-        <div class="text-base sm:text-lg font-extrabold font-outfit text-white mt-0.5">
+        <span class="text-xs font-mono uppercase tracking-[0.04em] text-slate-400 block">{$language === 'en' ? 'US 10Y Real Yield' : 'Yield Riil US 10Y'}</span>
+        <div class="text-lg sm:text-xl font-bold text-white mt-1">
           {goldIntel?.macro_drivers?.us_10y_tips_real_yield_pct != null ? `${Number(goldIntel.macro_drivers.us_10y_tips_real_yield_pct).toFixed(2)}%` : "-"}
         </div>
       </div>
-      <div class="text-right font-mono text-[10px] space-y-0.5">
+      <div class="text-right font-mono text-xs space-y-1">
         <div class="text-slate-300 font-bold">
-          1D (10Y): {goldIntel?.historical_trends?.us10y?.pct_1d != null ? `${goldIntel.historical_trends.us10y.pct_1d >= 0 ? '+' : ''}${goldIntel.historical_trends.us10y.pct_1d}%` : "-"}
+          1D: {goldIntel?.historical_trends?.us10y?.pct_1d != null ? `${goldIntel.historical_trends.us10y.pct_1d >= 0 ? '+' : ''}${goldIntel.historical_trends.us10y.pct_1d}%` : "-"}
         </div>
         <div class="text-slate-400">
           1Q: {goldIntel?.historical_trends?.us10y?.pct_1q != null ? `${goldIntel.historical_trends.us10y.pct_1q >= 0 ? '+' : ''}${goldIntel.historical_trends.us10y.pct_1q}%` : "-"} · 1Y: {goldIntel?.historical_trends?.us10y?.pct_1y != null ? `${goldIntel.historical_trends.us10y.pct_1y >= 0 ? '+' : ''}${goldIntel.historical_trends.us10y.pct_1y}%` : "-"}
@@ -598,31 +599,31 @@
   </div>
 
   <!-- Suite Tab Navigation (Mobile >= 44px Tap Targets) -->
-  <div class="flex items-center gap-2 border-b border-white/5 mb-5 sm:mb-6 pb-2.5 text-xs font-semibold overflow-x-auto no-scrollbar">
+  <div class="flex items-center gap-2 border-b border-white/5 mb-6 pb-3 text-sm font-semibold overflow-x-auto no-scrollbar">
     <button
       type="button"
       on:click={() => (activeTab = 'arbitrage')}
-      class="px-4 min-h-[44px] sm:min-h-[38px] rounded transition-all cursor-pointer shrink-0 flex items-center gap-1.5 {activeTab === 'arbitrage' ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 font-bold' : 'bg-slate-900/60 text-slate-300 hover:text-white hover:bg-slate-800'}"
+      class="px-4 min-h-[44px] sm:min-h-[40px] rounded-lg transition-all cursor-pointer shrink-0 flex items-center gap-2 {activeTab === 'arbitrage' ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 font-bold' : 'bg-slate-900/60 text-slate-300 hover:text-white hover:bg-slate-800'}"
     >
       <Scales size={15} aria-hidden="true" />
       <span>{$language === 'en' ? 'Data Arbitrage' : 'Arbitrase Data'}</span>
-      <span class="text-[9px] px-1.5 py-0.2 rounded-full font-bold {activeTab === 'arbitrage' ? 'bg-slate-950 text-amber-300' : 'bg-amber-500/20 text-amber-300'}">XAU</span>
+      <span class="text-xs px-1.5 py-0.5 rounded font-bold {activeTab === 'arbitrage' ? 'bg-slate-950 text-amber-300' : 'bg-amber-500/20 text-amber-300'}">XAU</span>
     </button>
 
     <button
       type="button"
       on:click={() => (activeTab = 'council')}
-      class="px-4 min-h-[44px] sm:min-h-[38px] rounded transition-all cursor-pointer shrink-0 flex items-center gap-1.5 {activeTab === 'council' ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 font-bold' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
+      class="px-4 min-h-[44px] sm:min-h-[40px] rounded-lg transition-all cursor-pointer shrink-0 flex items-center gap-2 {activeTab === 'council' ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20 font-bold' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
     >
       <Buildings size={15} aria-hidden="true" />
       <span>{$t("macro.council.tab") || "Expert AI Agent"}</span>
-      <span class="text-[9px] px-1.5 py-0.2 rounded-full font-bold {activeTab === 'council' ? 'bg-slate-950 text-amber-300' : 'bg-amber-500/20 text-amber-300'}">{selectedCatalystId}</span>
+      <span class="text-xs px-1.5 py-0.5 rounded font-bold {activeTab === 'council' ? 'bg-slate-950 text-amber-300' : 'bg-amber-500/20 text-amber-300'}">{selectedCatalystId}</span>
     </button>
 
     <button
       type="button"
       on:click={() => (activeTab = 'calendar')}
-      class="px-4 min-h-[44px] sm:min-h-[38px] rounded transition-all cursor-pointer shrink-0 flex items-center gap-1.5 {activeTab === 'calendar' ? 'bg-[#E1242E] text-white shadow-lg shadow-[#E1242E]/20' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
+      class="px-4 min-h-[44px] sm:min-h-[40px] rounded-lg transition-all cursor-pointer shrink-0 flex items-center gap-2 {activeTab === 'calendar' ? 'bg-[#E1242E] text-white shadow-lg shadow-[#E1242E]/20' : 'bg-slate-900/60 text-slate-400 hover:text-white hover:bg-slate-800'}"
     >
       <CalendarBlank size={15} aria-hidden="true" />
       <span>{$t("macro.calendar.tab")}</span>
@@ -631,7 +632,7 @@
 
   <!-- Tab 0: Mesin Arbitrase Data Rilis Simultan (High-Impact PPI, CPI, NFP, FOMC) -->
   {#if activeTab === 'arbitrage'}
-    <div class="bg-gradient-to-br from-[#0B101B] via-[#0D1322] to-slate-950 rounded p-4 sm:p-6 md:p-8 shadow-2xl relative overflow-hidden mb-8">
+    <div class="bg-gradient-to-br from-[#0B101B] via-[#0D1322] to-slate-950 rounded-xl p-5 sm:p-6 shadow-2xl relative overflow-hidden mb-8 border border-white/5">
       <div class="absolute -top-24 -right-24 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
 
       <!-- Header & Catalyst Selector -->
@@ -639,10 +640,10 @@
         <div>
           <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 text-amber-300 text-xs font-semibold tracking-wide uppercase mb-2">
             <Scales size={14} aria-hidden="true" class="text-amber-400" />
-            <span>{$language === 'en' ? 'Simultaneous Data Arbitrage Engine' : 'Mesin Arbitrase Data Rilis Simultan'}</span>
+            <span>{$language === 'en' ? 'Data Arbitrage' : 'Arbitrase Data'}</span>
           </div>
           <h2 class="section-title-dashboard">
-            {activeArbitrageTemplate ? activeArbitrageTemplate.catalyst_name : ($language === 'en' ? "Simultaneous Release Arbitrage Evaluation" : "Evaluasi Arbitrase Data Rilis")}
+            {activeArbitrageTemplate ? activeArbitrageTemplate.catalyst_name : ($language === 'en' ? "Release Arbitrage" : "Arbitrase Rilis Data")}
           </h2>
         </div>
 
@@ -1142,62 +1143,62 @@
 
               <!-- Desktop & Tablet Wire Table (>= md) -->
               <div class="hidden md:block overflow-x-auto no-scrollbar">
-                <table class="w-full text-left text-xs font-inter border-collapse">
+                <table class="w-full text-left text-[13px] leading-[18px] border-collapse">
                   <thead>
-                    <tr class="text-[10px] font-mono text-slate-400 border-b border-slate-800/60 uppercase">
-                      <th class="py-2 px-4 w-20">{$language === 'en' ? 'Time' : 'Waktu'}</th>
-                      <th class="py-2 px-3 w-16">{$language === 'en' ? 'Country' : 'Negara'}</th>
-                      <th class="py-2 px-3 w-16">{$language === 'en' ? 'Impact' : 'Dampak'}</th>
-                      <th class="py-2 px-4">{$language === 'en' ? 'Release Event Name' : 'Nama Peristiwa Rilis'}</th>
-                      <th class="py-2 px-3 text-right w-24">{$t("macro.calendar.prev")}</th>
-                      <th class="py-2 px-3 text-right w-24">{$t("macro.calendar.forecast")}</th>
-                      <th class="py-2 px-4 text-right w-28">{$t("macro.calendar.actual")}</th>
+                    <tr class="text-xs font-mono text-slate-400 border-b border-slate-800/60 uppercase tracking-[0.04em]">
+                      <th class="py-3 px-4 w-24">{$language === 'en' ? 'Time' : 'Waktu'}</th>
+                      <th class="py-3 px-3.5 w-20">{$language === 'en' ? 'Country' : 'Negara'}</th>
+                      <th class="py-3 px-3.5 w-20">{$language === 'en' ? 'Impact' : 'Dampak'}</th>
+                      <th class="py-3 px-4">{$language === 'en' ? 'Event' : 'Peristiwa'}</th>
+                      <th class="py-3 px-3.5 text-right w-24">{$t("macro.calendar.prev")}</th>
+                      <th class="py-3 px-3.5 text-right w-24">{$t("macro.calendar.forecast")}</th>
+                      <th class="py-3 px-4 text-right w-28">{$t("macro.calendar.actual")}</th>
                     </tr>
                   </thead>
-                  <tbody class="divide-y divide-slate-800/40 font-mono text-xs">
+                  <tbody class="divide-y divide-slate-800/40 font-mono text-[13px] leading-[18px]">
                     {#each group.events as ev}
                       {@const isTier1 = isTier1ArbitrageEvent(ev.title)}
                       <tr class="hover:bg-slate-900/60 transition-colors {isTier1 ? 'bg-amber-500/[0.03]' : ''}">
-                        <td class="py-3 px-4 text-slate-400 text-[11px] whitespace-nowrap">
+                        <td class="py-3.5 px-4 text-slate-400 text-xs whitespace-nowrap">
                           {ev.time || ($language === 'en' ? "All Day" : "Sepanjang Hari")}
                         </td>
-                        <td class="py-3 px-3 whitespace-nowrap">
-                          <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 font-bold text-slate-300 text-[10px]">
+                        <td class="py-3.5 px-3.5 whitespace-nowrap">
+                          <span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 font-bold text-slate-300 text-xs">
                             {ev.country || "US"}
                           </span>
                         </td>
-                        <td class="py-3 px-3 whitespace-nowrap">
+                        <td class="py-3.5 px-3.5 whitespace-nowrap">
                           {#if ev.impact === 3}
-                            <span class="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[9px] font-bold">
+                            <span class="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 text-xs font-bold">
                               {$language === 'en' ? 'HIGH' : 'TINGGI'}
                             </span>
                           {:else if ev.impact === 2}
-                            <span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[9px] font-bold">
+                            <span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-xs font-bold">
                               {$language === 'en' ? 'MED' : 'SEDANG'}
                             </span>
                           {:else}
-                            <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[9px] font-bold">
+                            <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-xs font-bold">
                               {$language === 'en' ? 'LOW' : 'RENDAH'}
                             </span>
                           {/if}
                         </td>
-                        <td class="py-3 px-4 font-inter text-slate-200">
+                        <td class="py-3.5 px-4 text-slate-200">
                           <div class="flex items-center gap-2">
                             <span class="font-medium {isTier1 ? 'text-amber-200 font-semibold' : ''}">{ev.title || ev.event}</span>
                             {#if isTier1}
-                              <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold shrink-0">
-                                {$language === 'en' ? 'DATA ARBITRAGE' : 'ARBITRASE DATA'}
+                              <span class="text-xs font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold shrink-0">
+                                {$language === 'en' ? 'ARBITRAGE' : 'ARBITRASE'}
                               </span>
                             {/if}
                           </div>
                         </td>
-                        <td class="py-3 px-3 text-right text-slate-400 text-[11px] whitespace-nowrap">
+                        <td class="py-3.5 px-3.5 text-right text-slate-400 text-xs whitespace-nowrap">
                           {ev.previous || "-"}
                         </td>
-                        <td class="py-3 px-3 text-right text-slate-300 font-semibold text-[11px] whitespace-nowrap">
+                        <td class="py-3.5 px-3.5 text-right text-slate-300 font-semibold text-xs whitespace-nowrap">
                           {ev.forecast || "-"}
                         </td>
-                        <td class="py-3 px-4 text-right font-bold text-[11px] whitespace-nowrap">
+                        <td class="py-3.5 px-4 text-right font-bold text-xs whitespace-nowrap">
                           {#if !ev.actual || ev.actual === '—' || ev.actual === '-' || ev.actual === ''}
                             <span class="text-slate-600 font-mono">-</span>
                           {:else}
@@ -1247,7 +1248,7 @@
         <div class="text-rose-200">{arbitrageError}</div>
         <button
           type="button"
-          on:click={evaluateArbitrage}
+          on:click={() => evaluateArbitrage(false)}
           class="px-3.5 py-1.5 rounded bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 font-semibold transition-all cursor-pointer shrink-0"
         >
           {$language === 'en' ? 'Retry Evaluation' : 'Coba Lagi'}
@@ -1255,52 +1256,52 @@
       </div>
     {/if}
 
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4 mb-8">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
       {#each specialistDesks as desk}
-        <div class="bg-slate-900/60 rounded p-5 flex flex-col justify-between transition-all shadow-md">
+        <div class="bg-slate-900/60 rounded-xl border border-white/5 p-5 sm:p-6 flex flex-col justify-between transition-all shadow-md">
           <div>
             <div class="flex items-center justify-between gap-2 mb-2">
-              <span class="font-outfit font-bold text-sm text-white">{desk.name}</span>
+              <span class="font-bold text-sm text-white">{desk.name}</span>
               {#if !desk.thesis || desk.bias === 'PROCESSING'}
-                <span class="text-[10px] font-bold px-2 py-0.5 rounded border {arbitrageError ? 'bg-rose-500/10 text-rose-300 border-rose-500/30' : 'bg-amber-500/10 text-amber-300 border-amber-500/30'} flex items-center gap-1">
+                <span class="text-xs font-bold px-2.5 py-0.5 rounded border {arbitrageError ? 'bg-rose-500/10 text-rose-300 border-rose-500/30' : 'bg-amber-500/10 text-amber-300 border-amber-500/30'} flex items-center gap-1">
                   <span class="w-1.5 h-1.5 rounded-full {arbitrageError ? 'bg-rose-400' : 'bg-amber-400 animate-pulse'}"></span>
                   {arbitrageError ? ($language === 'en' ? 'UNAVAILABLE' : 'TERTUNDA') : 'PROCESSING'}
                 </span>
               {:else}
-                <span class="text-[10px] font-bold px-2 py-0.5 rounded border {desk.bias === 'BULLISH' ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' : (desk.bias === 'BEARISH' ? 'bg-rose-500/15 text-rose-400 border-rose-500/30' : 'bg-amber-500/15 text-amber-400 border-amber-500/30')}">
+                <span class="text-xs font-bold px-2.5 py-0.5 rounded border {desk.bias === 'BULLISH' ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' : (desk.bias === 'BEARISH' ? 'bg-rose-500/15 text-rose-400 border-rose-500/30' : 'bg-amber-500/15 text-amber-400 border-amber-500/30')}">
                   {formatCleanSignal(desk.bias)}
                 </span>
               {/if}
             </div>
-            <div class="text-[11px] text-purple-400 font-medium mb-3">{desk.title}</div>
+            <div class="text-xs text-purple-400 font-medium mb-3">{desk.title}</div>
             {#if !desk.thesis || desk.bias === 'PROCESSING'}
-              <div class="py-5 px-3 flex flex-col items-center justify-center text-center space-y-1.5 rounded bg-slate-950/40 border border-white/5 my-2">
+              <div class="py-5 px-4 flex flex-col items-center justify-center text-center space-y-1.5 rounded-lg bg-slate-950/40 border border-white/5 my-2">
                 <div class="flex items-center gap-1.5 {arbitrageError ? 'text-rose-300' : 'text-amber-400'} text-xs font-mono font-medium">
                   <span class="w-2 h-2 rounded-full {arbitrageError ? 'bg-rose-400' : 'bg-amber-400 animate-pulse'}"></span>
                   <span>
                     {arbitrageError
                       ? ($language === 'en' ? 'Evaluation Unavailable' : 'Evaluasi Belum Tersedia')
-                      : ($language === 'en' ? 'Evaluating Catalyst Data...' : 'Sedang Memproses Analisis...')}
+                      : ($language === 'en' ? 'Evaluating Data...' : 'Memproses Analisis...')}
                   </span>
                 </div>
-                <p class="text-[11px] text-slate-400 max-w-xs leading-relaxed">
+                <p class="text-xs text-slate-400 max-w-xs leading-relaxed">
                   {arbitrageError
                     ? arbitrageError
-                    : ($language === 'en' ? `Specialist desk evaluating simultaneous release of ${selectedCatalystId}.` : `Meja spesialis sedang mengevaluasi rilis data simultan ${selectedCatalystId}.`)}
+                    : ($language === 'en' ? `Evaluating ${selectedCatalystId} data.` : `Mengevaluasi rilis ${selectedCatalystId}.`)}
                 </p>
               </div>
             {:else}
-              <p class="text-xs text-slate-300 leading-relaxed mb-4">{desk.thesis}</p>
+              <p class="text-[13px] leading-relaxed text-slate-300 mb-4">{desk.thesis}</p>
             {/if}
           </div>
 
           {#if !desk.thesis || desk.bias === 'PROCESSING'}
-            <div class="pt-3 border-t border-white/5 flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <div class="pt-3 border-t border-white/5 flex items-center justify-between text-xs font-mono text-slate-400">
               <span>{$t("macro.council.conviction")}: <span class="text-slate-300">-</span></span>
               <span>{$t("macro.council.impactPips")}: <span class="text-slate-300">-</span></span>
             </div>
           {:else}
-            <div class="pt-3 border-t border-white/5 flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <div class="pt-3 border-t border-white/5 flex items-center justify-between text-xs font-mono text-slate-400">
               <span>{$t("macro.council.conviction")}: <strong class="text-white">{desk.conviction}%</strong></span>
               <span>{$t("macro.council.impactPips")}: <strong class="{desk.pips && desk.pips.startsWith('-') ? 'text-rose-400' : 'text-emerald-400'}">{desk.pips}</strong></span>
             </div>

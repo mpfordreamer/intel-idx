@@ -20,7 +20,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from app.config import get_settings
-from app.utils.activity_logger import log_activity
+from app.utils.activity_logger import log_activity, record_ai_model_usage
 from app.utils.errors import is_token_or_quota_error
 from app.utils.llm_circuit_breaker import LLMCircuitBreaker
 from app.utils.logger import get_logger
@@ -40,7 +40,7 @@ def is_bifrost_endpoint(base_url: Optional[str], tier_name: Optional[str] = None
     clean_url = (base_url or "").strip().rstrip("/")
     if not clean_url:
         return False
-    bifrost_url = (getattr(settings, "BIFROST_BASE_URL", None) or "").strip().rstrip("/")
+    bifrost_url = (getattr(get_settings(), "BIFROST_BASE_URL", None) or "").strip().rstrip("/")
     return bool(bifrost_url and clean_url == bifrost_url)
 
 
@@ -48,7 +48,7 @@ def _is_disallowed_model(model_name: Optional[str], purpose: str = "default") ->
     low = str(model_name or "").strip().lower()
     if not low:
         return True
-    if "deepseek" in low and (purpose == "broadcast" or not getattr(settings, "ALLOW_DEEPSEEK_MODELS", False)):
+    if "deepseek" in low and (purpose == "broadcast" or not getattr(get_settings(), "ALLOW_DEEPSEEK_MODELS", False)):
         return True
     return False
 
@@ -87,19 +87,20 @@ class LLMFactory:
 
     @classmethod
     def _build_9router_tier(cls) -> Optional[Dict[str, Any]]:
+        cfg = get_settings()
         nine_url = (
-            getattr(settings, "NINE_ROUTER_EFFECTIVE_URL", None)
-            or getattr(settings, "NINE_ROUTER_BASE_URL", None)
+            getattr(cfg, "NINE_ROUTER_EFFECTIVE_URL", None)
+            or getattr(cfg, "NINE_ROUTER_BASE_URL", None)
             or ""
         ).strip().rstrip("/")
         nine_key = (
-            getattr(settings, "NINE_ROUTER_EFFECTIVE_KEY", None)
-            or getattr(settings, "NINE_ROUTER_API_KEY", None)
+            getattr(cfg, "NINE_ROUTER_EFFECTIVE_KEY", None)
+            or getattr(cfg, "NINE_ROUTER_API_KEY", None)
             or ""
         ).strip()
         nine_model = (
-            getattr(settings, "NINE_ROUTER_EFFECTIVE_MODEL", None)
-            or getattr(settings, "NINE_ROUTER_MODEL", None)
+            getattr(cfg, "NINE_ROUTER_EFFECTIVE_MODEL", None)
+            or getattr(cfg, "NINE_ROUTER_MODEL", None)
             or "free-model-combo"
         ).strip()
         if not (nine_url and nine_key):
@@ -116,14 +117,15 @@ class LLMFactory:
 
     @classmethod
     def _build_bifrost_tier(cls) -> Optional[Dict[str, Any]]:
-        bifrost_url = (getattr(settings, "BIFROST_BASE_URL", None) or "").strip().rstrip("/")
-        bifrost_key = (getattr(settings, "BIFROST_API_KEY", None) or "").strip()
+        cfg = get_settings()
+        bifrost_url = (getattr(cfg, "BIFROST_BASE_URL", None) or "").strip().rstrip("/")
+        bifrost_key = (getattr(cfg, "BIFROST_API_KEY", None) or "").strip()
         if not (bifrost_url and bifrost_key):
             return None
         return {
             "tier": 0,
             "name": "Bifrost Gateway",
-            "model": (getattr(settings, "LLM_MODEL_NAME", None) or "default").strip(),
+            "model": (getattr(cfg, "LLM_MODEL_NAME", None) or "default").strip(),
             "base_url": bifrost_url,
             "api_key": bifrost_key,
             "timeout": 60.0,
@@ -133,12 +135,13 @@ class LLMFactory:
     @classmethod
     def get_tier_configs(cls, purpose: str = "default") -> List[Dict[str, Any]]:
         """Return ordered provider tiers according to domain/purpose routing policy."""
+        cfg = get_settings()
         norm_purpose = (purpose or "default").strip().lower()
         candidates: List[Dict[str, Any]] = []
 
         bifrost_tier = cls._build_bifrost_tier()
         nine_tier = cls._build_9router_tier()
-        ai_mode = str(getattr(settings, "AI_ROUTER_MODE", "default") or "default").strip().lower()
+        ai_mode = str(getattr(cfg, "AI_ROUTER_MODE", "default") or "default").strip().lower()
 
         # Only IHSG macro & Gold XAU put Bifrost first; Broadcast, Landing, Stocks, Terminal & Global prefer 9Router.
         if norm_purpose in ("xau", "gold", "ihsg", "idx", "bifrost_first"):
@@ -385,10 +388,22 @@ class LLMFactory:
                 if len(clean_text) < 400 and is_token_or_quota_error(clean_text):
                     raise ValueError(f"Provider returned token error payload: {clean_text[:60]}")
 
+                meta = getattr(response, "response_metadata", None) or {}
+                actual_model = str(meta.get("model_name") or meta.get("model") or cfg["model"])
+                router_tag = "bifrost" if "bifrost" in tier_name.lower() else ("9router" if "9router" in tier_name.lower() else tier_name.lower())
+                record_ai_model_usage(
+                    domain=purpose,
+                    router=router_tag,
+                    configured_model=str(cfg["model"]),
+                    actual_model=actual_model,
+                    latency_ms=elapsed_ms,
+                    success=True,
+                )
+
                 log_activity(
                     label="[PROCESS_AI]",
                     summary=f"Inference succeeded on Tier {tier_num} ({tier_name})",
-                    details={"tier": tier_num, "latency_ms": elapsed_ms, "chars": len(clean_text)},
+                    details={"tier": tier_num, "model": actual_model, "latency_ms": elapsed_ms, "chars": len(clean_text)},
                 )
                 LLMCircuitBreaker.record_tier_success(breaker_key)
                 return clean_text
@@ -397,6 +412,15 @@ class LLMFactory:
                 err_str = str(e)
                 last_error = err_str
                 low_err = err_str.lower()
+                router_tag = "bifrost" if "bifrost" in tier_name.lower() else ("9router" if "9router" in tier_name.lower() else tier_name.lower())
+                record_ai_model_usage(
+                    domain=purpose,
+                    router=router_tag,
+                    configured_model=str(cfg["model"]),
+                    actual_model=str(cfg["model"]),
+                    latency_ms=0.0,
+                    success=False,
+                )
 
                 is_budget_402 = any(w in low_err for w in ("402", "budget_exceeded", "budget exceeded", "payment required"))
                 is_quota = is_budget_402 or is_token_or_quota_error(err_str) or any(

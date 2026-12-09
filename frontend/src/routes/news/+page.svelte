@@ -49,10 +49,10 @@
   <title>{$language === 'en' ? 'Market News & Analysis' : 'Berita & Analisis Pasar'} - IDX & US Intel AI</title>
 </svelte:head>
 
-<div class="min-h-screen bg-[#06090F] text-white flex flex-col font-inter">
+<div class="min-h-screen bg-[#06090F] text-white flex flex-col tv-terminal">
   <DashboardNavbar currentMarket="home" />
 
-  <main class="flex-1 max-w-[1400px] w-full mx-auto px-4 md:px-8 py-6 space-y-4">
+  <main class="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8 space-y-5">
     <div class="flex items-center justify-between gap-3">
       <a
         href="/market-system?market=home"

@@ -12,17 +12,17 @@
   <title>IDX Broker Analysis Suite - IDX & US Intel AI</title>
 </svelte:head>
 
-<div class="min-h-screen bg-[#090D16] text-white flex flex-col font-inter">
+<div class="min-h-screen bg-[#090D16] text-white flex flex-col tv-terminal">
   <DashboardNavbar currentMarket="idx" />
 
-  <main class="flex-1 max-w-[1400px] w-full mx-auto px-4 md:px-8 py-6 md:py-10">
+  <main class="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8">
     <div class="mb-6 flex items-center justify-between gap-3">
       <a
         href="/market-system?market=idx"
-        class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-300 hover:text-white transition-all no-underline shadow-sm"
+        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-sm font-semibold text-slate-300 hover:text-white transition-all no-underline shadow-sm"
       >
-        <CaretLeft size={14} class="text-sky-400" />
-        <span>{$language === 'en' ? 'Back to IDX Market Intelligence' : 'Kembali ke Pasar IDX (BEI)'}</span>
+        <CaretLeft size={15} class="text-sky-400" />
+        <span>{$language === 'en' ? 'Back to IDX Market' : 'Kembali ke Pasar IDX'}</span>
       </a>
 
       <GlobalLayoutDrawer showAssetColumns={true} showNewsColumns={false} />

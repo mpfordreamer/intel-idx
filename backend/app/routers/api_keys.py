@@ -22,10 +22,13 @@ class CreateApiKeyRequest(BaseModel):
 def _extract_client_ip(request: Request) -> str:
     cf_ip = request.headers.get("cf-connecting-ip")
     x_fwd = request.headers.get("x-forwarded-for")
+    x_real = request.headers.get("x-real-ip")
     if cf_ip:
         return cf_ip.strip()
     if x_fwd:
         return x_fwd.split(",")[0].strip()
+    if x_real:
+        return x_real.strip()
     return request.client.host if request.client else "127.0.0.1"
 
 

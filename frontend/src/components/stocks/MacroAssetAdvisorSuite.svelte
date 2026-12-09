@@ -53,7 +53,7 @@
     IDX_EQUITIES: "/market-system?market=idx",
     US_EQUITIES: "/market-system?market=us",
     GOLD_SILVER: "/market-system?market=xau",
-    BONDS: "/market-system?market=macro",
+    // BONDS: "/market-system?market=macro",
     BTC_CRYPTO: "/market-system?market=btc",
     // COMMODITIES: '/market-system?market=all',
     CASH_USD: "/market-system?market=macro",
@@ -195,7 +195,7 @@
 
   $: allReports = Array.isArray(advisorData?.sub_agent_reports)
     ? advisorData.sub_agent_reports.filter(
-        (r: any) => r.asset_class !== "COMMODITIES",
+        (r: any) => r.asset_class !== "COMMODITIES" && r.asset_class !== "BONDS",
       )
     : [];
   $: primaryFocus = advisorData?.primary_focus_decision;
@@ -222,7 +222,7 @@
     IDX_EQUITIES: "IHSG",
     US_EQUITIES: "SPX",
     GOLD_SILVER: "XAU",
-    BONDS: "US10Y",
+    // BONDS: "US10Y",
     BTC_CRYPTO: "BTC",
     CASH_USD: "USD/IDR",
     CASH_IDR: "USD/IDR",
@@ -247,15 +247,23 @@
       ? winnerReport?.display_name_en || winnerReport?.asset_class || "Market"
       : winnerReport?.display_name_id || winnerReport?.asset_class || "Pasar";
 
-  $: assetsSellCount = allAssetGroupReports.filter((r: any) => (getWinningScore(r) ?? 50) <= 50).length;
-  $: assetsNeutralCount = allAssetGroupReports.filter((r: any) => {
-    const s = getWinningScore(r) ?? 50;
-    return s > 50 && s < 62;
+  $: assetsSellCount = allAssetGroupReports.filter((r: any) => {
+    const d = String(getWinningDecision(r) || "").toUpperCase();
+    return d === "WAIT_AND_SEE" || d === "BE_CAREFUL" || d === "SELL";
   }).length;
-  $: assetsBuyCount = allAssetGroupReports.filter((r: any) => (getWinningScore(r) ?? 50) >= 62).length;
+  $: assetsNeutralCount = allAssetGroupReports.filter(
+    (r: any) => String(getWinningDecision(r) || "").toUpperCase() === "ACCUMULATION",
+  ).length;
+  $: assetsBuyCount = allAssetGroupReports.filter(
+    (r: any) => String(getWinningDecision(r) || "").toUpperCase() === "BUY",
+  ).length;
 
-  $: fiatInvestCount = allFiatGroupReports.filter((r: any) => (getWinningScore(r) ?? 50) < 52).length;
-  $: fiatHoldCount = allFiatGroupReports.filter((r: any) => (getWinningScore(r) ?? 50) >= 52).length;
+  $: fiatInvestCount = allFiatGroupReports.filter(
+    (r: any) => String(getWinningDecision(r) || "").toUpperCase() === "INVEST",
+  ).length;
+  $: fiatHoldCount = allFiatGroupReports.filter(
+    (r: any) => String(getWinningDecision(r) || "").toUpperCase() === "HOLD",
+  ).length;
 
   $: activeHomeChartTicker =
     ASSET_CLASS_CHART_TICKER[winnerReport?.asset_class || ""] || "IHSG";

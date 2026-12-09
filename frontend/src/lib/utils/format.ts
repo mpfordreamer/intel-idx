@@ -73,20 +73,21 @@ export function formatRelativeTime(publishedAt?: string | null, lang: 'id' | 'en
 export function getFearGreedBadgeClass(zone?: string | null): string {
   switch (zone) {
     case 'extreme_fear':
-      return 'bg-rose-950/70 text-rose-300 border-rose-500/45 shadow-[0_0_12px_rgba(244,63,94,0.12)]';
     case 'fear':
-      return 'bg-amber-950/60 text-amber-300 border-amber-500/40';
+      return 'bg-rose-950/60 text-rose-300 border-rose-500/40';
+    case 'extreme_greed':
     case 'greed':
       return 'bg-emerald-950/60 text-emerald-300 border-emerald-500/40';
-    case 'extreme_greed':
-      return 'bg-teal-950/70 text-teal-200 border-teal-400/50 shadow-[0_0_12px_rgba(45,212,191,0.14)]';
     default:
       return 'bg-slate-900/80 text-slate-300 border-white/10';
   }
 }
 
 export function formatFearGreedText(
-  fg: { label_en?: string } | null | undefined
+  fg: { zone?: string | null; label_en?: string } | null | undefined
 ): string {
-  return fg?.label_en || '';
+  if (!fg) return '';
+  if (fg.zone === 'extreme_fear' || fg.label_en === 'Extreme Fear') return 'Fear';
+  if (fg.zone === 'extreme_greed' || fg.label_en === 'Extreme Greed') return 'Greed';
+  return fg.label_en || '';
 }

@@ -174,7 +174,7 @@ async def evaluate_arbitrage_4_news(request: ArbitrageEvaluateRequest):
     Menghasilkan rasio konsensus, peringatan jebakan headline (fakeout), vonis arah XAU, dan panduan pips.
     """
     try:
-        return xau_service.evaluate_arbitrage_4_news(request)
+        return await xau_service.evaluate_arbitrage_4_news_async(request)
     except Exception as e:
         logger.error(f"Failed to evaluate arbitrage data: {e}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))

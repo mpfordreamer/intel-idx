@@ -77,11 +77,11 @@
     </nav>
 
     <!-- Mobile Hamburger Button -->
-    <div class="flex md:hidden items-center gap-3">
+    <div class="flex md:hidden items-center gap-2">
       <button
         on:click={toggleLanguage}
         type="button"
-        class="text-xs font-bold px-2 py-0.5 rounded border border-slate-700 bg-slate-800 text-white"
+        class="text-xs font-bold px-2 py-1 rounded-lg border border-slate-700 bg-slate-800 text-white"
       >
         {$language === "id" ? "ID" : "EN"}
       </button>
