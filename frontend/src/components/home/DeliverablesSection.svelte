@@ -1,7 +1,10 @@
 <script lang="ts">
   import { t } from '../../lib/i18n';
-  import { WhatsappLogo, FileText } from 'phosphor-svelte';
+  import { WhatsappLogo, FileText, ArrowRight } from 'phosphor-svelte';
   import { reveal } from '../../lib/actions/reveal';
+  import { authState, getProtectedHref } from '../../controllers/authController';
+
+  $: terminalHref = getProtectedHref('/market-system?market=home', $authState.authenticated);
 </script>
 
 <section id="deliverables" class="py-20 md:py-28 px-6 relative z-10 border-t border-white/5 bg-[#090D16]">
@@ -49,6 +52,26 @@
           </p>
         </div>
       </div>
+    </div>
+
+    <!-- Landing Auth Gate CTA Below Fitur Utama -->
+    <div
+      class="mt-10 max-w-2xl mx-auto text-center rounded-2xl border border-white/10 bg-[#0A0E17] p-6 sm:p-8 shadow-sm"
+      use:reveal={{ delay: 420 }}
+    >
+      <h3 class="font-outfit font-bold text-lg sm:text-xl text-white mb-2">
+        {$t("deliv.cta.title")}
+      </h3>
+      <p class="text-slate-400 text-sm mb-5 leading-relaxed">
+        {$t("deliv.cta.desc")}
+      </p>
+      <a
+        href={terminalHref}
+        class="btn-patriot inline-flex items-center justify-center gap-2 text-sm py-3 px-7 min-h-[44px]"
+      >
+        <span>{$t("deliv.cta.btn")}</span>
+        <ArrowRight size={16} />
+      </a>
     </div>
   </div>
 </section>

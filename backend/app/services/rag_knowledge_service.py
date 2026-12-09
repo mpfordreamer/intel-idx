@@ -246,7 +246,14 @@ class RAGKnowledgeService:
                         return False
 
                     # Create payload indexes for fast filtered lookups
-                    for field, schema in [("ticker", "keyword"), ("category", "keyword"), ("source", "keyword"), ("published_ts", "integer")]:
+                    for field, schema in [
+                        ("ticker", "keyword"),
+                        ("category", "keyword"),
+                        ("source", "keyword"),
+                        ("sector", "keyword"),
+                        ("window", "keyword"),
+                        ("published_ts", "integer"),
+                    ]:
                         try:
                             client.put(
                                 f"{qdrant_url}/collections/{COLLECTION_NAME}/index",
@@ -255,13 +262,14 @@ class RAGKnowledgeService:
                         except Exception:
                             pass
                 else:
-                    try:
-                        client.put(
-                            f"{qdrant_url}/collections/{COLLECTION_NAME}/index",
-                            json={"field_name": "published_ts", "field_schema": "integer"},
-                        )
-                    except Exception:
-                        pass
+                    for field, schema in [("published_ts", "integer"), ("sector", "keyword"), ("window", "keyword")]:
+                        try:
+                            client.put(
+                                f"{qdrant_url}/collections/{COLLECTION_NAME}/index",
+                                json={"field_name": field, "field_schema": schema},
+                            )
+                        except Exception:
+                            pass
                 return True
         except Exception as e:
             logger.warning(f"Error communicating with Qdrant collection API: {e}")
@@ -793,6 +801,118 @@ class RAGKnowledgeService:
             return cls._search_local_platform_docs(query_text, top_k)
 
         return results_docs[: top_k + (2 if not is_landing else 0)]
+
+    @classmethod
+    async def upsert_sector_recaps(cls, recaps: List[Dict[str, Any]]) -> int:
+        """Upsert 1W and 1M sector recaps into Qdrant under category='sector_recap'."""
+        qdrant_url = cls._find_active_qdrant_url()
+        if not qdrant_url or not recaps:
+            return 0
+        await asyncio.to_thread(cls._ensure_collection_exists, qdrant_url)
+        points: List[Dict[str, Any]] = []
+        for item in recaps:
+            doc_id = str(item.get("doc_id") or "").strip()
+            body = str(item.get("content") or item.get("summary") or "").strip()
+            ai_stmt = str(item.get("ai_statement") or "").strip()
+            full_text = f"{body} {ai_stmt}".strip() if ai_stmt else body
+            if not doc_id or len(full_text) < 16:
+                continue
+            points.append({
+                "id": cls._doc_id_to_uuid(doc_id),
+                "vector": cls._compute_deterministic_embedding(full_text),
+                "payload": {
+                    "doc_id": doc_id,
+                    "category": "sector_recap",
+                    "sector": str(item.get("sector") or "macro").lower(),
+                    "window": str(item.get("window") or "1W").upper(),
+                    "year": int(item.get("year") or 2026),
+                    "month": str(item.get("month") or ""),
+                    "week": str(item.get("week") or ""),
+                    "period_key": str(item.get("period_key") or ""),
+                    "decision_hint": str(item.get("decision_hint") or "HOLD_CASH"),
+                    "return_pct": item.get("return_pct"),
+                    "ai_statement": ai_stmt[:600],
+                    "source": "sector_recap_cache",
+                    "title": str(item.get("title") or doc_id)[:180],
+                    "published_ts": cls._parse_epoch_ts(item.get("published_ts")),
+                    "content": full_text[:1800],
+                },
+            })
+        if not points:
+            return 0
+        upserted = 0
+        client = get_http_client()
+        for i in range(0, len(points), 120):
+            batch = points[i : i + 120]
+            try:
+                resp = await client.put(
+                    f"{qdrant_url}/collections/{COLLECTION_NAME}/points",
+                    json={"points": batch},
+                    timeout=httpx.Timeout(10.0, connect=2.0),
+                )
+                if resp.status_code in (200, 201):
+                    upserted += len(batch)
+            except Exception as exc:
+                logger.debug(f"Sector recap Qdrant batch upsert skipped: {exc}")
+        return upserted
+
+    @classmethod
+    async def query_sector_recap_context(
+        cls,
+        query_text: str,
+        sector: Optional[str] = None,
+        window: Optional[str] = None,
+        top_k: int = 6,
+    ) -> List[str]:
+        """Retrieve relevant 1W/1M sector recaps from Qdrant, falling back to local cache index."""
+        qdrant_url = cls._find_active_qdrant_url()
+        if qdrant_url:
+            client = get_http_client()
+            q_vec = cls._compute_deterministic_embedding(query_text or "weekly monthly sector recap invest hold cash")
+            must_filters: List[Dict[str, Any]] = [{"key": "category", "match": {"value": "sector_recap"}}]
+            if sector and sector.lower() != "all":
+                must_filters.append({"key": "sector", "match": {"value": sector.lower().strip()}})
+            if window and window.upper() in ("1W", "1M"):
+                must_filters.append({"key": "window", "match": {"value": window.upper()}})
+            try:
+                resp = await client.post(
+                    f"{qdrant_url}/collections/{COLLECTION_NAME}/points/search",
+                    json={"vector": q_vec, "limit": top_k, "with_payload": True, "filter": {"must": must_filters}},
+                    timeout=httpx.Timeout(4.0, connect=1.0),
+                )
+                if resp.status_code == 200:
+                    hits = resp.json().get("result", [])
+                    out = [
+                        f"[Qdrant Recap {h['payload'].get('window','1W')} · {h['payload'].get('sector','').upper()}]: {h['payload'].get('content','')}"
+                        for h in hits
+                        if isinstance(h.get("payload"), dict) and h["payload"].get("content")
+                    ]
+                    if out:
+                        return out[:top_k]
+            except Exception as exc:
+                logger.debug(f"Sector recap Qdrant search fallback to local cache: {exc}")
+
+        from app.services.sector_recap_service import SectorRecapService
+        return SectorRecapService.read_local_recap_snippets(sector=sector, window=window, limit=top_k)
+
+    @classmethod
+    async def count_sector_recap_points(cls) -> int:
+        """Count indexed category='sector_recap' points in Qdrant."""
+        qdrant_url = cls._find_active_qdrant_url()
+        if not qdrant_url:
+            return 0
+        try:
+            client = get_http_client()
+            resp = await client.post(
+                f"{qdrant_url}/collections/{COLLECTION_NAME}/points/count",
+                json={"filter": {"must": [{"key": "category", "match": {"value": "sector_recap"}}]}, "exact": True},
+                timeout=httpx.Timeout(4.0, connect=1.0),
+            )
+            if resp.status_code == 200:
+                return int(((resp.json() or {}).get("result") or {}).get("count") or 0)
+        except Exception as exc:
+            logger.debug(f"Qdrant count_sector_recap_points error: {exc}")
+        return 0
 
     @classmethod
     def get_status(cls) -> Dict[str, Any]:

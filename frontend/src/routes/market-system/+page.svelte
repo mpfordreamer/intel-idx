@@ -158,16 +158,16 @@
   });
 </script>
 
-<div class="min-h-screen bg-[#090D16] text-white flex flex-col font-inter">
+<div class="min-h-screen bg-[#090D16] text-white flex flex-col tv-terminal">
   <!-- Dedicated Navbar for Market System -->
   <DashboardNavbar currentMarket={$currentMarket} />
 
-  <main class="flex-1 max-w-[1400px] w-full mx-auto px-4 md:px-8 py-6 md:py-10">
+  <main class="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8">
     <!-- Page Header -->
-    <div class="mb-8">
+    <div class="mb-6 sm:mb-8">
       <div class="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 class="font-outfit font-extrabold text-2xl sm:text-3xl md:text-4xl text-white tracking-tight">
+          <h1 class="font-bold text-2xl sm:text-[28px] leading-8 text-white tracking-tight">
             {$t("stocks.title")}
           </h1>
         </div>

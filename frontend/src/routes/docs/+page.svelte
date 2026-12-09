@@ -205,8 +205,8 @@
   />
 </svelte:head>
 
-<div class="min-h-screen bg-[#090D16] text-white flex flex-col font-inter">
-  <header class="sticky top-0 z-50 backdrop-blur-md bg-[#090D16]/95 border-b border-white/5 px-4 md:px-8 py-3.5">
+<div class="min-h-screen bg-[#090D16] text-white flex flex-col tv-terminal">
+  <header class="sticky top-0 z-50 backdrop-blur-md bg-[#090D16]/95 border-b border-white/5 px-4 sm:px-6 lg:px-8 py-3">
     <div class="max-w-7xl w-full mx-auto flex items-center justify-between gap-4">
       <div class="flex items-center gap-3">
         <button

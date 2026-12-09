@@ -103,6 +103,13 @@ class AIRecommendedStockItem(BaseModel):
     primary_catalyst: str = ""
     hermes_reasoning: str = ""
     confidence_score: Optional[float] = None
+    # === Hybrid Dual-Layer RL & Sticky Cache Telemetry ===
+    quant_score: Optional[float] = None
+    hermes_score: Optional[float] = None
+    rl_calibrated_score: Optional[float] = None
+    applied_rl_weight: Optional[float] = None
+    sticky_retained: bool = False
+    active_rl_lessons_count: int = 0
 
 
 class HermesAIStocksResponse(BaseModel):
@@ -118,6 +125,9 @@ class HermesAIStocksResponse(BaseModel):
     idx_news_sources: List[str] = Field(default_factory=list)
     idx_news_headlines: List[str] = Field(default_factory=list)
     fundamental_scanner_count: int = 0
+    rl_applied_weight: Optional[float] = None
+    rl_sample_count: Optional[int] = None
+    sticky_investing_count: int = 0
     stocks: List[AIRecommendedStockItem]
     cognitive_reasoning: str = ""
     latency_seconds: float

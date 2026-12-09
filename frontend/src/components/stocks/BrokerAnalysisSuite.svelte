@@ -326,7 +326,7 @@
 </script>
 
 <section class="space-y-5 text-slate-100">
-  <div class="bg-[#0A0E17] border border-white/10 rounded-xl p-4 md:p-5 space-y-4">
+  <div class="bg-[#0A0E17] border border-white/10 rounded-xl p-5 sm:p-6 space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-3 min-w-0 flex-1">
         <div class="flex items-center gap-2.5 shrink-0">
@@ -338,14 +338,14 @@
             class="w-7 h-7 rounded-full object-contain bg-white/95 p-0.5 shrink-0"
           />
           <div>
-            <h1 class="text-base md:text-lg font-bold tracking-tight text-white m-0">
-              IDX Broker Analysis Suite
+            <h1 class="text-lg md:text-xl font-bold tracking-tight text-white m-0">
+              IDX Broker Analysis
             </h1>
-            <p class="text-[11px] text-slate-400 m-0">
+            <p class="text-xs text-slate-400 m-0">
               {#if data?.source}
                 Source: <span class="text-sky-400 font-mono">{data.source}</span>
               {:else}
-                Stockbit Terminal Architecture • Delayed BEI Public + Saved Archive
+                IDX Public Feed
               {/if}
             </p>
           </div>
@@ -928,7 +928,7 @@
           <div class="bg-[#0A0E17] border border-white/10 rounded-xl p-4 md:p-5 space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 class="text-sm font-bold text-white m-0">Bandar Detector — {symbol}</h2>
+                <h2 class="text-sm font-bold text-white m-0">Bandar Detector · {symbol}</h2>
                 <p class="text-[11px] text-slate-400 m-0">Konsentrasi Top Broker, Rasio BCR, & Aliran Dana Asing/Domestik</p>
               </div>
               <span class={`px-3 py-1 rounded-lg border text-xs font-bold ${statusBadgeColor(bd.overall_status)}`}>

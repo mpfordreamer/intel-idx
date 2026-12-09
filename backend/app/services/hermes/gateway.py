@@ -280,15 +280,18 @@ async def invoke_hermes_gateway(
             "Content-Type": "application/json",
         }
         try:
+            t_start = time.perf_counter()
             if use_bifrost_stream:
                 async with client.stream(
                     "POST", router_ep, json=router_payload, headers=router_headers, timeout=gateway_timeout
                 ) as r_resp:
                     if r_resp.status_code == 200:
+                        actual_model_name: Optional[str] = None
                         ctype = (r_resp.headers.get("content-type") or "").lower()
                         if "application/json" in ctype:
                             raw_bytes = await r_resp.aread()
                             r_data = json.loads(raw_bytes.decode("utf-8"))
+                            actual_model_name = r_data.get("model")
                             r_choices = r_data.get("choices") or []
                             r_content = (r_choices[0]["message"].get("content") or "") if r_choices else ""
                             finish_reason = r_choices[0].get("finish_reason") if r_choices else None
@@ -297,6 +300,15 @@ async def invoke_hermes_gateway(
                             r_content, finish_reason, r_usage = await _read_bifrost_sse_stream(r_resp)
 
                         if r_content and "HTTP 400" not in r_content and not _is_hermes_soft_error(r_content):
+                            from app.utils.activity_logger import record_ai_model_usage
+                            record_ai_model_usage(
+                                domain=router_domain,
+                                router=active_router,
+                                configured_model=str(router_cfg["model"]),
+                                actual_model=str(actual_model_name or router_cfg["model"]),
+                                latency_ms=(time.perf_counter() - t_start) * 1000,
+                                success=True,
+                            )
                             return r_content
 
                         if _is_hermes_soft_error(r_content) and is_token_or_quota_error(r_content or ""):
@@ -326,18 +338,29 @@ async def invoke_hermes_gateway(
             else:
                 r_resp = await client.post(router_ep, json=router_payload, headers=router_headers, timeout=gateway_timeout)
                 if r_resp.status_code == 200:
+                    actual_model_name = None
                     ctype = (r_resp.headers.get("content-type") or "").lower()
                     raw_text = r_resp.text or ""
                     if "text/event-stream" in ctype or raw_text.lstrip().startswith("data:"):
                         r_content, finish_reason, r_usage = _parse_sse_text(raw_text)
                     else:
                         r_data = r_resp.json()
+                        actual_model_name = r_data.get("model")
                         r_choices = r_data.get("choices", [])
                         r_content = (r_choices[0]["message"].get("content") or "") if r_choices else ""
                         finish_reason = r_choices[0].get("finish_reason") if r_choices else None
                         r_usage = r_data.get("usage") or {}
 
                     if r_content and "HTTP 400" not in r_content and not _is_hermes_soft_error(r_content):
+                        from app.utils.activity_logger import record_ai_model_usage
+                        record_ai_model_usage(
+                            domain=router_domain,
+                            router=active_router,
+                            configured_model=str(router_cfg["model"]),
+                            actual_model=str(actual_model_name or router_cfg["model"]),
+                            latency_ms=(time.perf_counter() - t_start) * 1000,
+                            success=True,
+                        )
                         return r_content
 
                     reasoning_tokens = (
@@ -402,6 +425,14 @@ async def invoke_hermes_gateway(
                         content = choices[0]["message"].get("content")
                         if not _is_hermes_soft_error(content):
                             _HERMES_FAILURE_COOLDOWN_UNTIL = 0.0
+                            from app.utils.activity_logger import record_ai_model_usage
+                            record_ai_model_usage(
+                                domain=router_domain,
+                                router="hermes",
+                                configured_model=str(model),
+                                actual_model=str(data.get("model") or model),
+                                success=True,
+                            )
                             return content
                         last_err = f"Hermes internal error banner: {str(content)[:80]}"
                         logger.warning(f"Hermes Gateway returned internal agent error ({str(content)[:80]}), falling back to LLMFactory.")

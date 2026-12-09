@@ -257,18 +257,14 @@ class MarketDataService:
 
     @staticmethod
     def _score_to_fear_greed(score: int, source: str) -> Dict[str, Any]:
-        """Maps 0-100 score using institutional Fear & Greed noun terminology."""
+        """Maps 0-100 score using clean 3-zone Fear & Greed terminology (no Extreme tier)."""
         clamped = max(0, min(100, int(round(score))))
-        if clamped <= 24:
-            zone, en, id_lbl = "extreme_fear", "Extreme Fear", "Sangat Takut"
-        elif clamped <= 44:
+        if clamped <= 44:
             zone, en, id_lbl = "fear", "Fear", "Takut"
         elif clamped <= 55:
             zone, en, id_lbl = "neutral", "Neutral", "Netral"
-        elif clamped <= 74:
-            zone, en, id_lbl = "greed", "Greed", "Serakah"
         else:
-            zone, en, id_lbl = "extreme_greed", "Extreme Greed", "Sangat Serakah"
+            zone, en, id_lbl = "greed", "Greed", "Serakah"
         return {
             "score": clamped,
             "zone": zone,

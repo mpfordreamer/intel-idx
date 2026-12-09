@@ -145,34 +145,74 @@ export async function apiFetchSWR<T>(
   return requestPromise;
 }
 
+export const AUTH_TOKEN_STORAGE_KEY = "ternak_auth_token";
+
+export function getStoredAuthToken(): string | null {
+  if (typeof window === "undefined" || !window.localStorage) return null;
+  try {
+    return window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredAuthToken(token: string | null): void {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  try {
+    if (token && token.trim()) {
+      window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token.trim());
+    } else {
+      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export async function apiFetch<T>(
   endpoint: string,
   options?: RequestInit
 ): Promise<T> {
   const url = resolveApiUrl(endpoint);
-  const defaultHeaders = {
+  const token = getStoredAuthToken();
+  const defaultHeaders: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 
   try {
     const res = await fetch(url, {
+      credentials: "include",
       ...options,
       headers: {
         ...defaultHeaders,
-        ...options?.headers,
+        ...(options?.headers as Record<string, string> | undefined),
       },
     });
 
     if (!res.ok) {
       const errBody = await res.text();
-      throw new Error(`API Error ${res.status}: ${errBody}`);
+      let detail = errBody;
+      try {
+        const parsed = JSON.parse(errBody);
+        if (parsed?.detail) {
+          detail = typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed.detail);
+        }
+      } catch {
+        // Keep raw body text
+      }
+      const err = new Error(detail || `API Error ${res.status}`) as Error & { status?: number };
+      err.status = res.status;
+      throw err;
     }
 
     return (await res.json()) as T;
   } catch (error: any) {
     if (error?.name === "TypeError" && (error?.message === "Failed to fetch" || error?.message?.includes("fetch"))) {
       console.warn(`[API Client] Backend belum aktif atau sedang booting pada ${url}.`);
+    } else if (typeof error?.status === "number" && error.status >= 400 && error.status < 500) {
+      // Expected 4xx validation / credential rejection surfaced cleanly via UI alerts
     } else {
       console.error(`Fetch failed on ${url}:`, error);
     }

@@ -34,8 +34,8 @@ from app.utils.logger import get_logger
 
 logger = get_logger("services.macro_advisor")
 
-_SCHEMA_VERSION = 8
-_HERMES_SCORE_WEIGHT = 0.30
+_SCHEMA_VERSION = 9
+_HERMES_SCORE_WEIGHT = 0.50
 _ADVISOR_CACHE_KEY = "macro:advisor:latest"
 _ADVISOR_TTL_SECONDS = 1800
 _ADVISOR_REDIS_TTL_SECONDS = 14400
@@ -62,7 +62,7 @@ _VALID_ASSETS: Tuple[str, ...] = (
     "IDX_EQUITIES",
     "US_EQUITIES",
     "GOLD_SILVER",
-    "BONDS",
+    # "BONDS",
     "BTC_CRYPTO",
     # "COMMODITIES",
     "CASH_USD",
@@ -72,7 +72,7 @@ _ASSET_GROUP_MAP: Dict[str, AssetGroupType] = {
     "IDX_EQUITIES": "ASSETS",
     "US_EQUITIES": "ASSETS",
     "GOLD_SILVER": "ASSETS",
-    "BONDS": "ASSETS",
+    # "BONDS": "ASSETS",
     "BTC_CRYPTO": "ASSETS",
     # "COMMODITIES": "ASSETS",
     "CASH_USD": "FIAT",
@@ -82,7 +82,7 @@ _TARGET_ROUTE_MAP: Dict[str, str] = {
     "IDX_EQUITIES": "/market-system?market=idx",
     "US_EQUITIES": "/market-system?market=us",
     "GOLD_SILVER": "/market-system?market=xau",
-    "BONDS": "/market-system?market=macro",
+    # "BONDS": "/market-system?market=macro",
     "BTC_CRYPTO": "/market-system?market=btc",
     # "COMMODITIES": "/market-system?market=all",
     "CASH_USD": "/market-system?market=macro",
@@ -105,6 +105,11 @@ _PCT_ALLOC_PATTERN = re.compile(
 )
 _SELF_REF_PATTERN = re.compile(r"\bhermes(?:\s+thinking|\s+ai)?\b", re.IGNORECASE)
 _THINK_BLOCK_PATTERN = re.compile(r"<(?:think|reasoning)>[\s\S]*?</(?:think|reasoning)>", re.IGNORECASE)
+
+
+def _clamp_delta_1d(val: float, limit: float = 6.0) -> float:
+    """Cap 1-day spot move contribution so intraday noise never bypasses the EMA shock threshold."""
+    return max(-limit, min(limit, float(val)))
 
 
 def _clamp_score(val: float, low: float = 0.0, high: float = 100.0) -> int:
@@ -162,6 +167,47 @@ def _cash_score_to_health_and_action(score: int) -> Tuple[str, DecisionAction]:
     return "BELANJAKAN", "INVEST"
 
 
+def _stabilize_action_with_hysteresis(
+    asset_group: AssetGroupType,
+    score: int,
+    prev_action: Optional[str],
+) -> Tuple[str, DecisionAction]:
+    """Apply Schmitt-trigger hysteresis deadbands around cutoffs so minor noise never flips decisions."""
+    mapper = _cash_score_to_health_and_action if asset_group == "FIAT" else _score_to_health_and_action
+    raw_health, raw_action = mapper(score)
+    if not prev_action:
+        return raw_health, raw_action
+
+    prev = str(prev_action).upper().strip()
+    if asset_group == "FIAT":
+        # Keep HOLD down to 49 and keep INVEST up to 55 (6-point deadband around 52).
+        if prev == "HOLD" and score >= 49:
+            return ("KUAT" if score >= 68 else "SEHAT"), "HOLD"
+        if prev == "INVEST" and score < 55:
+            return ("ALIHKAN" if score >= 35 else "BELANJAKAN"), "INVEST"
+        return raw_health, raw_action
+
+    # Non-fiat ASSETS: BUY stays until < 58, ACCUMULATION upgrades at >= 64 and downgrades < 47.
+    if prev == "BUY":
+        if score >= 58:
+            return ("PRIMA" if score >= 78 else "SEHAT"), "BUY"
+        return raw_health, raw_action
+    if prev == "ACCUMULATION":
+        if score >= 64:
+            return ("PRIMA" if score >= 78 else "SEHAT"), "BUY"
+        if score >= 47:
+            return "MODERAT", "ACCUMULATION"
+        return raw_health, raw_action
+    if prev in ("WAIT_AND_SEE", "BE_CAREFUL", "SELL"):
+        if score >= 64:
+            return ("PRIMA" if score >= 78 else "SEHAT"), "BUY"
+        if score >= 53:
+            return "MODERAT", "ACCUMULATION"
+        if prev == "SELL" and score < 39:
+            return "KRITIS", "SELL"
+    return raw_health, raw_action
+
+
 def _extract_json_block(raw: str) -> Optional[Dict[str, Any]]:
     """Strip <think>/<reasoning> tags first, then extract JSON payload cleanly."""
     if not raw:
@@ -182,7 +228,7 @@ def _extract_json_block(raw: str) -> Optional[Dict[str, Any]]:
 def _coerce_asset_list(raw_list: Any) -> List[AssetClassType]:
     if not isinstance(raw_list, list):
         return []
-    alias = {"GOLD_BULLION": "GOLD_SILVER", "BONDS_CASH": "BONDS"}
+    alias = {"GOLD_BULLION": "GOLD_SILVER"}  # "BONDS_CASH": "BONDS"
     out: List[AssetClassType] = []
     for item in raw_list:
         key = alias.get(str(item or "").strip().upper(), str(item or "").strip().upper())
@@ -203,12 +249,23 @@ class MacroAdvisorService:
         reports = data.get("sub_agent_reports") or []
         focus = data.get("primary_focus_decision") or {}
         return (
-            len(reports) >= 7
+            len(reports) >= 6
             and all(r.get("asset_class") in _VALID_ASSETS and "best_horizon" in r for r in reports)
             and any(r.get("asset_class") == "BTC_CRYPTO" for r in reports)
             and isinstance(focus.get("priority_1_group_decision"), dict)
             and isinstance(focus.get("priority_2_subclass_selection"), dict)
             and all("tier_1_score" in r and "upside_opportunity_score" in r for r in reports)
+        )
+
+    @staticmethod
+    def _has_hermes_scores(data: Any) -> bool:
+        """Verify at least one sub-agent carries non-zero Hermes weight and score."""
+        if not isinstance(data, dict):
+            return False
+        return any(
+            r.get("hermes_ai_score") is not None and int(r.get("hermes_weight_pct") or 0) > 0
+            for r in (data.get("sub_agent_reports") or [])
+            if isinstance(r, dict)
         )
 
     @staticmethod
@@ -237,8 +294,8 @@ class MacroAdvisorService:
             return _IN_MEM_ADVISOR
 
         try:
-            from app.database import get_redis
-            r = await get_redis()
+            from app.utils.redis import get_redis_client
+            r = await get_redis_client()
             if r:
                 raw = await r.get(_ADVISOR_CACHE_KEY)
                 if raw:
@@ -305,9 +362,11 @@ class MacroAdvisorService:
             cached = await self._load_cached_advisor()
             if cached is not None:
                 age = self._extract_age_seconds(cached, now)
-                if age >= _ADVISOR_TELEMETRY_STALE_SECONDS:
+                missing_hermes = not self._has_hermes_scores(cached)
+                if age >= _ADVISOR_TELEMETRY_STALE_SECONDS or missing_hermes:
                     need_llm = (
                         age >= _ADVISOR_LLM_MAX_AGE_SECONDS
+                        or missing_hermes
                         or (
                             cached.get("engine_used") != "hermes-thinking-caveman"
                             and (now - _LAST_HERMES_SYNTHESIS_TS) >= _ADVISOR_LLM_MAX_AGE_SECONDS
@@ -357,8 +416,8 @@ class MacroAdvisorService:
             _LAST_HERMES_SYNTHESIS_TS = now
 
         try:
-            from app.database import get_redis
-            r = await get_redis()
+            from app.utils.redis import get_redis_client
+            r = await get_redis_client()
             if r:
                 await r.set(_ADVISOR_CACHE_KEY, json.dumps(serialized), ex=_ADVISOR_REDIS_TTL_SECONDS)
         except Exception as exc:
@@ -504,7 +563,20 @@ class MacroAdvisorService:
         except Exception as rl_err:
             logger.debug(f"[MacroAdvisorService] RL calibration context lookup skipped: {rl_err}")
 
-        used_hermes = False
+        prev_snapshot = await self._load_cached_advisor()
+        qdrant_recaps: List[str] = []
+        try:
+            from app.services.rag_knowledge_service import RAGKnowledgeService
+            qdrant_recaps = await RAGKnowledgeService.query_sector_recap_context(
+                "weekly monthly sector performance invest vs hold cash",
+                top_k=8,
+            )
+        except Exception as rec_err:
+            logger.debug(f"[MacroAdvisorService] Qdrant recap query skipped: {rec_err}")
+
+        used_hermes_verdict = False
+        carried_hermes = False
+        hermes_verdict_res: Any = None
         if not skip_llm:
             hermes_news_res, hermes_verdict_res = await asyncio.gather(
                 self._invoke_hermes_news_classifier(hermes_svc, news_buckets, current_vs_forecast),
@@ -518,12 +590,12 @@ class MacroAdvisorService:
                     baseline_fx_verdict,
                     news_buckets,
                     rl_lessons=active_lessons[:5],
+                    qdrant_recaps=qdrant_recaps,
                 ),
                 return_exceptions=True,
             )
 
             if isinstance(hermes_news_res, dict) and hermes_news_res:
-                used_hermes = True
                 self._merge_hermes_news_digests(baseline_digests, hermes_news_res)
                 if hermes_news_res.get("macro_news_synthesis_id"):
                     news_syn_id = _sanitize_text(hermes_news_res["macro_news_synthesis_id"])
@@ -531,9 +603,7 @@ class MacroAdvisorService:
                     news_syn_en = _sanitize_text(hermes_news_res["macro_news_synthesis_en"])
 
             if isinstance(hermes_verdict_res, dict) and hermes_verdict_res:
-                used_hermes = True
-                if hermes_verdict_res.get("macro_regime"):
-                    macro_regime = _clean_label(hermes_verdict_res["macro_regime"]).upper()
+                used_hermes_verdict = True
                 if hermes_verdict_res.get("macro_regime_label_id"):
                     regime_id = _sanitize_text(hermes_verdict_res["macro_regime_label_id"])
                 if hermes_verdict_res.get("macro_regime_label_en"):
@@ -544,22 +614,74 @@ class MacroAdvisorService:
                     baseline_reports, hermes_override=hermes_verdict_res.get("primary_focus_decision")
                 )
                 baseline_fx_verdict = self._merge_fx_verdict(baseline_fx_verdict, hermes_verdict_res.get("fx_saving_verdict"))
-                baseline_st, baseline_lt = self._derive_baseline_horizons(baseline_reports, current_vs_forecast)
-                baseline_st = self._merge_horizon(baseline_st, hermes_verdict_res.get("short_term_decision"))
-                baseline_lt = self._merge_horizon(baseline_lt, hermes_verdict_res.get("long_term_decision"))
+        elif (
+            prev_snapshot
+            and self._has_hermes_scores(prev_snapshot)
+            and self._extract_age_seconds(prev_snapshot, time.time()) < _ADVISOR_LLM_MAX_AGE_SECONDS
+        ):
+            # Carry forward recent Hermes scores & thesis on 30m telemetry runs so 50/50 weights never flip to 100/0.
+            prev_by_cls = {
+                str(r.get("asset_class")): r
+                for r in (prev_snapshot.get("sub_agent_reports") or [])
+                if isinstance(r, dict) and r.get("asset_class")
+            }
+            for rep in baseline_reports:
+                pr = prev_by_cls.get(rep.asset_class)
+                if pr and pr.get("hermes_ai_score") is not None:
+                    rep.hermes_ai_score = _clamp_score(float(pr["hermes_ai_score"]))
+                    if pr.get("forecast_outlook_id"):
+                        rep.forecast_outlook_id = _sanitize_text(pr["forecast_outlook_id"])
+                    if pr.get("forecast_outlook_en"):
+                        rep.forecast_outlook_en = _sanitize_text(pr["forecast_outlook_en"])
+            if prev_snapshot.get("macro_news_synthesis_id"):
+                news_syn_id = _sanitize_text(prev_snapshot["macro_news_synthesis_id"])
+            if prev_snapshot.get("macro_news_synthesis_en"):
+                news_syn_en = _sanitize_text(prev_snapshot["macro_news_synthesis_en"])
+            if isinstance(prev_snapshot.get("fx_saving_verdict"), dict):
+                baseline_fx_verdict = self._merge_fx_verdict(baseline_fx_verdict, prev_snapshot["fx_saving_verdict"])
+            carried_hermes = True
 
         self._sync_decisions_with_scores(baseline_reports, calibrated_weights=asset_cal_weights)
-        if not used_hermes:
-            baseline_focus = self._derive_primary_focus_decision(baseline_reports)
+        hermes_focus_payload = (
+            hermes_verdict_res.get("primary_focus_decision")
+            if isinstance(hermes_verdict_res, dict)
+            else (prev_snapshot.get("primary_focus_decision") if carried_hermes and isinstance(prev_snapshot, dict) else None)
+        )
+        if not used_hermes_verdict:
+            baseline_focus = self._derive_primary_focus_decision(
+                baseline_reports, hermes_override=hermes_focus_payload
+            )
 
-        if used_hermes:
+        baseline_focus, stability_state = self._apply_home_stability(
+            baseline_reports,
+            baseline_focus,
+            prev_snapshot=prev_snapshot,
+            calibrated_weights=asset_cal_weights,
+            hermes_override=hermes_focus_payload,
+        )
+
+        # Recompute macro regime & horizons strictly from stabilized sub-agents so the full payload agrees.
+        macro_regime = self._derive_regime_code(baseline_reports)
+        if not used_hermes_verdict and not carried_hermes:
+            regime_id, regime_en = self._derive_regime_labels(baseline_reports)
+        elif carried_hermes and isinstance(prev_snapshot, dict):
+            if prev_snapshot.get("macro_regime_label_id"):
+                regime_id = _sanitize_text(prev_snapshot["macro_regime_label_id"])
+            if prev_snapshot.get("macro_regime_label_en"):
+                regime_en = _sanitize_text(prev_snapshot["macro_regime_label_en"])
+        baseline_st, baseline_lt = self._derive_baseline_horizons(baseline_reports, current_vs_forecast)
+        if isinstance(hermes_verdict_res, dict):
+            baseline_st = self._merge_horizon(baseline_st, hermes_verdict_res.get("short_term_decision"))
+            baseline_lt = self._merge_horizon(baseline_lt, hermes_verdict_res.get("long_term_decision"))
+
+        if used_hermes_verdict:
             try:
                 from app.services.rl_calibration_service import RLCalibrationService
                 sym_map = {
                     "IDX_EQUITIES": "IHSG",
                     "US_EQUITIES": "SPX",
                     "GOLD_SILVER": "XAU",
-                    "BONDS": "US10Y",
+                    # "BONDS": "US10Y",
                     "BTC_CRYPTO": "BTC",
                     "CASH_USD": "USDIDR",
                     "CASH_IDR": "USDIDR",
@@ -592,7 +714,7 @@ class MacroAdvisorService:
             key=lambda r: (0 if r.asset_group == chosen_grp else 1, -r.best_horizon_score, -r.upside_opportunity_score, -r.top_down_score)
         )
 
-        if used_hermes:
+        if used_hermes_verdict or (carried_hermes and self._has_hermes_scores({"sub_agent_reports": [r.model_dump() for r in baseline_reports]})):
             engine_used = "hermes-thinking-caveman"
 
         return MacroAssetAdvisorResponse(
@@ -610,6 +732,7 @@ class MacroAdvisorService:
             long_term_decision=baseline_lt,
             sub_agent_reports=baseline_reports,
             categorized_news_digests=baseline_digests,
+            stability_state=stability_state,
             engine_used=engine_used,
             generated_at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         )
@@ -660,8 +783,9 @@ class MacroAdvisorService:
     def _sync_decisions_with_scores(
         reports: List[AssetClassSubAgentReport],
         calibrated_weights: Optional[Dict[str, float]] = None,
+        prev_actions: Optional[Dict[str, Dict[str, str]]] = None,
     ) -> None:
-        """Enforce ASSETS 5-class rules vs FIAT strict HOLD/INVEST binary rules across all horizons."""
+        """Enforce ASSETS vs FIAT decision rules across horizons, applying hysteresis when prior actions exist."""
         for rep in reports:
             rep.asset_group = _ASSET_GROUP_MAP.get(rep.asset_class, "ASSETS")
             rep.target_route = _TARGET_ROUTE_MAP.get(rep.asset_class, "/market-system?market=macro")
@@ -685,7 +809,6 @@ class MacroAdvisorService:
                 rep.technical_summary,
             )
 
-            mapper = _cash_score_to_health_and_action if rep.asset_group == "FIAT" else _score_to_health_and_action
             raw_best = rep.short_term_score if rep.short_term_score >= raw_long_term else raw_long_term
             rep.best_horizon = "SHORT_TERM" if rep.short_term_score >= raw_long_term else "LONG_TERM"
             rep.quant_score = raw_best
@@ -697,10 +820,11 @@ class MacroAdvisorService:
             rep.top_down_score = blended_top
             rep.hermes_weight_pct = weight_pct
 
-            _, idx_act = mapper(rep.top_down_score)
-            _, st_act = mapper(rep.short_term_score)
-            _, lt_act = mapper(rep.long_term_score)
-            best_health, best_act = mapper(rep.best_horizon_score)
+            p_acts = (prev_actions or {}).get(rep.asset_class) or {}
+            _, idx_act = _stabilize_action_with_hysteresis(rep.asset_group, rep.top_down_score, p_acts.get("index"))
+            _, st_act = _stabilize_action_with_hysteresis(rep.asset_group, rep.short_term_score, p_acts.get("short_term"))
+            _, lt_act = _stabilize_action_with_hysteresis(rep.asset_group, rep.long_term_score, p_acts.get("long_term"))
+            best_health, best_act = _stabilize_action_with_hysteresis(rep.asset_group, rep.best_horizon_score, p_acts.get("best"))
             if rep.asset_group == "ASSETS" and rep.tier_3_score < 48 and best_act == "BUY":
                 best_act = "ACCUMULATION"
             if rep.asset_group == "ASSETS" and rep.tier_3_score < 48 and st_act == "BUY":
@@ -727,6 +851,8 @@ class MacroAdvisorService:
     def _derive_primary_focus_decision(
         reports: List[AssetClassSubAgentReport],
         hermes_override: Optional[Dict[str, Any]] = None,
+        forced_group: Optional[AssetGroupType] = None,
+        forced_winner: Optional[str] = None,
     ) -> PrimaryFocusDecision:
         """Stage 1: Decide ASSETS vs FIAT first. Stage 2: Pick best sub-class by highest horizon score."""
         assets = [r for r in reports if r.asset_group == "ASSETS"]
@@ -750,23 +876,28 @@ class MacroAdvisorService:
             else "FIAT"
         )
 
-        # Allow Hermes override ONLY when score gap is tight (within 10 pts) or strictly aligned
-        if isinstance(hermes_override, dict):
+        # Allow Hermes group override up to 8 pts composite margin so Hermes leads close Invest-vs-Hold decisions.
+        if forced_group in ("ASSETS", "FIAT"):
+            chosen_group = forced_group
+        elif isinstance(hermes_override, dict):
             p1 = hermes_override.get("priority_1_group_decision") or hermes_override
             cand_grp = str(p1.get("chosen_group") or "").upper().strip()
-            if cand_grp in ("ASSETS", "FIAT"):
-                if abs(assets_peak - fiat_peak) <= 10 or (cand_grp == "FIAT" and best_asset.best_horizon_score < 62):
-                    chosen_group = cand_grp  # type: ignore[assignment]
+            if cand_grp in ("ASSETS", "FIAT") and abs(assets_peak - fiat_peak) <= 8:
+                chosen_group = cand_grp  # type: ignore[assignment]
 
         # Priority-2 Selection: Pick winner strictly inside chosen_group
         group_pool = assets if chosen_group == "ASSETS" else fiats
         winner = max(group_pool, key=lambda r: (r.best_horizon_score, _composite_rank(r)))
 
-        if isinstance(hermes_override, dict):
+        if forced_winner:
+            forced_rep = next((r for r in group_pool if r.asset_class == forced_winner), None)
+            if forced_rep:
+                winner = forced_rep
+        elif isinstance(hermes_override, dict):
             p2 = hermes_override.get("priority_2_subclass_selection") or hermes_override
             cand_cls = str(p2.get("chosen_asset_class") or "").upper().strip()
             match_rep = next((r for r in group_pool if r.asset_class == cand_cls), None)
-            if match_rep and abs(_composite_rank(match_rep) - _composite_rank(winner)) <= 9.0:
+            if match_rep and abs(_composite_rank(match_rep) - _composite_rank(winner)) <= 8.0:
                 winner = match_rep
 
         macro_align = "SEHAT" if winner.tier_1_score >= 62 else ("MODERAT" if winner.tier_1_score >= 46 else "TERTEKAN")
@@ -783,17 +914,22 @@ class MacroAdvisorService:
         def_sub_id = f"Fokus terbaik pada horizon {win_h_label}: {winner.display_name_id} dengan sinyal aksi {winner.best_horizon_decision.replace('_', ' ')}."
         def_sub_en = f"Strongest {win_h_label} outlook: {winner.display_name_en} with {winner.best_horizon_decision.replace('_', ' ')} signal."
 
+        # Keep Hermes prose only when its selected group/class matches the final stabilized decision.
         if isinstance(hermes_override, dict):
             p1 = hermes_override.get("priority_1_group_decision") or {}
             p2 = hermes_override.get("priority_2_subclass_selection") or {}
-            if p1.get("group_rationale_id"):
-                def_grp_id = _sanitize_text(p1["group_rationale_id"])
-            if p1.get("group_rationale_en"):
-                def_grp_en = _sanitize_text(p1["group_rationale_en"])
-            if p2.get("subclass_rationale_id"):
-                def_sub_id = _sanitize_text(p2["subclass_rationale_id"])
-            if p2.get("subclass_rationale_en"):
-                def_sub_en = _sanitize_text(p2["subclass_rationale_en"])
+            llm_grp = str(p1.get("chosen_group") or "").upper().strip()
+            llm_cls = str(p2.get("chosen_asset_class") or "").upper().strip()
+            if not llm_grp or llm_grp == chosen_group:
+                if p1.get("group_rationale_id"):
+                    def_grp_id = _sanitize_text(p1["group_rationale_id"])
+                if p1.get("group_rationale_en"):
+                    def_grp_en = _sanitize_text(p1["group_rationale_en"])
+            if not llm_cls or llm_cls == winner.asset_class:
+                if p2.get("subclass_rationale_id"):
+                    def_sub_id = _sanitize_text(p2["subclass_rationale_id"])
+                if p2.get("subclass_rationale_en"):
+                    def_sub_en = _sanitize_text(p2["subclass_rationale_en"])
 
         fiat_win_alt: Optional[FiatAssetAlternative] = None
         if chosen_group == "FIAT" and assets:
@@ -853,9 +989,153 @@ class MacroAdvisorService:
         )
 
     @staticmethod
+    def _apply_home_stability(
+        reports: List[AssetClassSubAgentReport],
+        candidate_focus: PrimaryFocusDecision,
+        *,
+        prev_snapshot: Optional[Dict[str, Any]],
+        calibrated_weights: Optional[Dict[str, float]] = None,
+        hermes_override: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[PrimaryFocusDecision, Dict[str, Any]]:
+        """Smooth sub-agent scores with adaptive EMA, apply hysteresis, and guard Priority 1/2 against flip-flops."""
+        if not isinstance(prev_snapshot, dict) or not prev_snapshot.get("sub_agent_reports"):
+            return candidate_focus, {
+                "pending_group": None,
+                "pending_group_streak": 0,
+                "pending_winner": None,
+                "pending_winner_streak": 0,
+            }
+
+        prev_reports: Dict[str, Dict[str, Any]] = {
+            str(r.get("asset_class") or ""): r
+            for r in prev_snapshot.get("sub_agent_reports", [])
+            if isinstance(r, dict) and r.get("asset_class")
+        }
+        prev_actions: Dict[str, Dict[str, str]] = {}
+        pre_sync_actions = {r.asset_class: r.best_horizon_decision for r in reports}
+
+        for rep in reports:
+            prev_r = prev_reports.get(rep.asset_class)
+            if not prev_r:
+                continue
+            for field_name in ("tier_1_score", "tier_2_score", "tier_3_score"):
+                curr_v = int(getattr(rep, field_name))
+                prev_raw = prev_r.get(field_name)
+                if prev_raw is not None:
+                    prev_v = int(prev_raw)
+                    # Dampen sub-10pt micro-noise while bypassing instantly on macro shocks (>= 10 pts).
+                    if abs(curr_v - prev_v) < 10:
+                        setattr(rep, field_name, _clamp_score(round(0.65 * curr_v + 0.35 * prev_v)))
+            prev_actions[rep.asset_class] = {
+                "best": str(prev_r.get("best_horizon_decision") or ""),
+                "index": str(prev_r.get("index_decision") or ""),
+                "short_term": str(prev_r.get("short_term_decision") or ""),
+                "long_term": str(prev_r.get("long_term_decision") or ""),
+            }
+
+        MacroAdvisorService._sync_decisions_with_scores(
+            reports,
+            calibrated_weights=calibrated_weights,
+            prev_actions=prev_actions,
+        )
+        for rep in reports:
+            if rep.best_horizon_decision != pre_sync_actions.get(rep.asset_class):
+                act_id, act_en = MacroAdvisorService._blunt_action_copy(
+                    rep.display_name_id,
+                    rep.display_name_en,
+                    rep.best_horizon_decision,
+                    rep.best_horizon_score,
+                    rep.upside_opportunity_score,
+                    rep.tier_3_instrument_id,
+                )
+                rep.newbie_action_id = _sanitize_text(act_id)
+                rep.newbie_action_en = _sanitize_text(act_en)
+
+        stabilized_cand = MacroAdvisorService._derive_primary_focus_decision(
+            reports, hermes_override=hermes_override
+        )
+        prev_focus = prev_snapshot.get("primary_focus_decision") or {}
+        prev_group = str((prev_focus.get("priority_1_group_decision") or {}).get("chosen_group") or "").upper()
+        prev_winner = str((prev_focus.get("priority_2_subclass_selection") or {}).get("chosen_asset_class") or "").upper()
+        prev_state = prev_snapshot.get("stability_state") or {}
+
+        cand_group = stabilized_cand.priority_1_group_decision.chosen_group
+        a_peak = stabilized_cand.priority_1_group_decision.assets_upside_opportunity_score
+        f_peak = stabilized_cand.priority_1_group_decision.fiat_safety_carry_score
+
+        final_group: AssetGroupType = cand_group
+        next_pending_grp: Optional[str] = None
+        next_pending_grp_streak = 0
+
+        if prev_group in ("ASSETS", "FIAT") and cand_group != prev_group:
+            assets_pool = [r for r in reports if r.asset_group == "ASSETS"]
+            fiats_pool = [r for r in reports if r.asset_group == "FIAT"]
+            inc_best = max(assets_pool if prev_group == "ASSETS" else fiats_pool, key=lambda r: r.best_horizon_score)
+            grp_lead = (a_peak - f_peak) if cand_group == "ASSETS" else (f_peak - a_peak)
+
+            if grp_lead >= 10 or inc_best.best_horizon_score < 52:
+                final_group = cand_group
+            elif grp_lead < 5:
+                final_group = prev_group  # type: ignore[assignment]
+            else:
+                streak = int(prev_state.get("pending_group_streak") or 0) + 1 if prev_state.get("pending_group") == cand_group else 1
+                if streak >= 2:
+                    final_group = cand_group
+                else:
+                    final_group = prev_group  # type: ignore[assignment]
+                    next_pending_grp = cand_group
+                    next_pending_grp_streak = streak
+
+        def _composite_rank(r: AssetClassSubAgentReport) -> float:
+            return 0.45 * r.best_horizon_score + 0.35 * r.upside_opportunity_score + 0.20 * r.tier_1_score
+
+        group_pool = [r for r in reports if r.asset_group == final_group]
+        cand_winner_rep = max(group_pool, key=lambda r: (r.best_horizon_score, _composite_rank(r)))
+        if final_group == stabilized_cand.priority_1_group_decision.chosen_group:
+            cand_win_match = next(
+                (r for r in group_pool if r.asset_class == stabilized_cand.priority_2_subclass_selection.chosen_asset_class),
+                None,
+            )
+            if cand_win_match:
+                cand_winner_rep = cand_win_match
+
+        final_winner = cand_winner_rep.asset_class
+        next_pending_win: Optional[str] = None
+        next_pending_win_streak = 0
+
+        inc_winner_rep = next((r for r in group_pool if r.asset_class == prev_winner), None)
+        if inc_winner_rep and inc_winner_rep.asset_class != cand_winner_rep.asset_class:
+            winner_lead = _composite_rank(cand_winner_rep) - _composite_rank(inc_winner_rep)
+            if winner_lead >= 10.0 or inc_winner_rep.best_horizon_score < 52:
+                final_winner = cand_winner_rep.asset_class
+            elif winner_lead < 5.0:
+                final_winner = inc_winner_rep.asset_class
+            else:
+                w_streak = int(prev_state.get("pending_winner_streak") or 0) + 1 if prev_state.get("pending_winner") == cand_winner_rep.asset_class else 1
+                if w_streak >= 2:
+                    final_winner = cand_winner_rep.asset_class
+                else:
+                    final_winner = inc_winner_rep.asset_class
+                    next_pending_win = cand_winner_rep.asset_class
+                    next_pending_win_streak = w_streak
+
+        final_focus = MacroAdvisorService._derive_primary_focus_decision(
+            reports,
+            hermes_override=hermes_override,
+            forced_group=final_group,
+            forced_winner=final_winner,
+        )
+        return final_focus, {
+            "pending_group": next_pending_grp,
+            "pending_group_streak": next_pending_grp_streak,
+            "pending_winner": next_pending_win,
+            "pending_winner_streak": next_pending_win_streak,
+        }
+
+    @staticmethod
     def _derive_regime_code(reports: List[AssetClassSubAgentReport]) -> str:
         buys = sum(1 for r in reports if r.asset_group == "ASSETS" and r.index_decision in ("BUY", "ACCUMULATION"))
-        warns = sum(1 for r in reports if r.asset_group == "ASSETS" and r.index_decision in ("BE_CAREFUL", "SELL"))
+        warns = sum(1 for r in reports if r.asset_group == "ASSETS" and r.index_decision in ("WAIT_AND_SEE", "BE_CAREFUL", "SELL"))
         if warns >= 3:
             return "DEFENSIVE PRESERVATION"
         if buys >= 3:
@@ -865,7 +1145,7 @@ class MacroAdvisorService:
     @staticmethod
     def _derive_regime_labels(reports: List[AssetClassSubAgentReport]) -> Tuple[str, str]:
         buys = sum(1 for r in reports if r.asset_group == "ASSETS" and r.index_decision in ("BUY", "ACCUMULATION"))
-        warns = sum(1 for r in reports if r.asset_group == "ASSETS" and r.index_decision in ("BE_CAREFUL", "SELL"))
+        warns = sum(1 for r in reports if r.asset_group == "ASSETS" and r.index_decision in ("WAIT_AND_SEE", "BE_CAREFUL", "SELL"))
         if warns >= 3:
             return "Seleksi Ketat & Proteksi Modal", "Strict Defense & Capital Preservation"
         if buys >= 3:
@@ -1265,7 +1545,7 @@ class MacroAdvisorService:
         # 1. IDX_EQUITIES (ASSETS)
         idx_tech = self._to_tech_summary(tech_map["IHSG"])
         idx_macro_base = float(idx_macro.get("composite_macro_score") or 52.0)
-        idx_t1 = _clamp_score(idx_macro_base - max(0.0, usdidr_chg * 10.0) + (4.0 if usdidr_chg < -0.2 else 0.0))
+        idx_t1 = _clamp_score(idx_macro_base - max(0.0, _clamp_delta_1d(usdidr_chg * 10.0)) + (4.0 if usdidr_chg < -0.2 else 0.0))
         idx_t2 = _clamp_score(idx_macro_base + (6.0 if (policy_spread or 0) >= 1.25 else -4.0) + (-5.0 if (bi_rate or 0) >= 6.0 else 4.0))
         idx_t3 = _tech_score_with_dist("IHSG")
         idx_stance = _clean_label(idx_macro.get("stance_badge") or "SIDEWAYS")
@@ -1296,8 +1576,8 @@ class MacroAdvisorService:
         gold_chg = float(gold_c.get("change_pct") or 0.0)
         silver_chg = float(silver_c.get("change_pct") or 0.0)
         silver_px = silver_c.get("price")
-        gold_t1 = _clamp_score(58.0 - dxy_chg * 14.0 + (-5.0 if (us10 or 0) >= 4.4 else 5.0) + (5.0 if (gold_intel.get("recommendation") or "").upper() in ("BUY", "BULLISH") else 0.0))
-        gold_t2 = _clamp_score(55.0 + gold_chg * 10.0 + silver_chg * 6.0)
+        gold_t1 = _clamp_score(58.0 + _clamp_delta_1d(-dxy_chg * 14.0) + (-5.0 if (us10 or 0) >= 4.4 else 5.0) + (5.0 if (gold_intel.get("recommendation") or "").upper() in ("BUY", "BULLISH") else 0.0))
+        gold_t2 = _clamp_score(55.0 + _clamp_delta_1d(gold_chg * 10.0) + _clamp_delta_1d(silver_chg * 6.0))
         gold_t3 = _clamp_score(0.70 * int(tech_map["XAU"].get("technical_score") or 50) + 0.30 * int(tech_map["SILVER"].get("technical_score") or 50))
         gold_thesis = _sanitize_text(gold_intel.get("thesis") or "Permintaan bank sentral dan peran lindung nilai menjaga daya tarik Emas dan Perak.")
         silver_note_id = f"Perak (${float(silver_px):,.2f}, {silver_chg:+.2f}%, RSI {ag_tech.rsi_14:.1f})" if silver_px else f"Perak (RSI {ag_tech.rsi_14:.1f})"
@@ -1352,8 +1632,8 @@ class MacroAdvisorService:
         btc_tech = self._to_tech_summary(tech_map.get("BTC") or {})
         phase_bonus = 4.0 if ("BULL" in str(phase_code).upper() or "ACCUM" in str(phase_code).upper()) else 0.0
         etf_bonus = 5.0 if (btc_etf_inflow is not None and float(btc_etf_inflow) > 0) else (-4.0 if (btc_etf_inflow is not None and float(btc_etf_inflow) < 0) else 0.0)
-        btc_t1 = _clamp_score(us_macro_base - dxy_chg * 14.0 + (5.0 if (fed_rate or 0) <= 4.25 else -4.0))
-        btc_t2 = _clamp_score(52.0 + btc_chg * 6.0 + phase_bonus + etf_bonus)
+        btc_t1 = _clamp_score(us_macro_base + _clamp_delta_1d(-dxy_chg * 14.0) + (5.0 if (fed_rate or 0) <= 4.25 else -4.0))
+        btc_t2 = _clamp_score(52.0 + _clamp_delta_1d(btc_chg * 6.0) + phase_bonus + etf_bonus)
         btc_t3 = _tech_score_with_dist("BTC") if "BTC" in tech_map else 50
         btc_disp_clean = f"${float(btc_px):,.0f}" if btc_px else "level saat ini"
         btc_disp_clean_en = f"${float(btc_px):,.0f}" if btc_px else "current levels"
@@ -1371,12 +1651,12 @@ class MacroAdvisorService:
         # 6. CASH_USD (FIAT -> HOLD or INVEST)
         dxy_tech_score = int(tech_map["DXY"].get("technical_score") or 50)
         fx_tech = self._to_tech_summary(tech_map["USDIDR"])
-        cash_usd_t1 = _clamp_score(48.0 + dxy_chg * 18.0 + ((float(fed_rate) - 3.5) * 6.0 if fed_rate is not None else 0.0))
-        cash_usd_t2 = _clamp_score(48.0 + usdidr_chg * 16.0 + ((float(us3m) - 3.5) * 7.0 if us3m is not None else 0.0))
+        cash_usd_t1 = _clamp_score(48.0 + _clamp_delta_1d(dxy_chg * 18.0) + ((float(fed_rate) - 3.5) * 6.0 if fed_rate is not None else 0.0))
+        cash_usd_t2 = _clamp_score(48.0 + _clamp_delta_1d(usdidr_chg * 16.0) + ((float(us3m) - 3.5) * 7.0 if us3m is not None else 0.0))
         cash_usd_t3 = _clamp_score(0.55 * dxy_tech_score + 0.45 * int(tech_map["USDIDR"].get("technical_score") or 50))
 
         # 7. CASH_IDR (FIAT -> HOLD or INVEST)
-        cash_idr_t1 = _clamp_score(54.0 - max(0.0, usdidr_chg * 22.0) + (6.0 if usdidr_chg < 0 else 0.0) + ((float(bi_rate) - 5.0) * 5.0 if bi_rate is not None else 0.0))
+        cash_idr_t1 = _clamp_score(54.0 - max(0.0, _clamp_delta_1d(usdidr_chg * 22.0)) + (6.0 if usdidr_chg < 0 else 0.0) + ((float(bi_rate) - 5.0) * 5.0 if bi_rate is not None else 0.0))
         cash_idr_t2 = _clamp_score(50.0 + (float(policy_spread) * 10.0 if policy_spread is not None else 0.0) + (8.0 if idx_tech.rsi_14 < 42 else (-5.0 if idx_tech.rsi_14 > 66 else 0.0)))
         cash_idr_t3 = _clamp_score(105 - int(tech_map["USDIDR"].get("technical_score") or 50))
 
@@ -1471,17 +1751,17 @@ class MacroAdvisorService:
              gold_out_id,
              gold_out_en,
              ["XAU", "SILVER", "ANTM"]),
-            ("BONDS", "Bonds", "Bonds", "ID10Y & US10Y", "live_sovereign_yields", bonds_t1, bonds_t2, bonds_t3, bonds_tech,
-             f"BI-Rate {bi_rate if bi_rate is not None else '-'}% vs Fed Rate {fed_rate if fed_rate is not None else '-'}%, kurva {curve_10_3m if curve_10_3m is not None else '-'}%.",
-             f"BI-Rate {bi_rate if bi_rate is not None else '-'}% vs Fed Rate {fed_rate if fed_rate is not None else '-'}%, slope {curve_10_3m if curve_10_3m is not None else '-'}%.",
-             bonds_t2_id, bonds_t2_en,
-             f"US10Y RSI {bonds_tech.rsi_14:.1f} ({bonds_tech.smc_bias}): kenaikan yield menekan harga obligasi panjang.",
-             f"US10Y RSI {bonds_tech.rsi_14:.1f} ({bonds_tech.smc_bias}): rising yields pressure long duration.",
-             ["Kupon SBN di Atas Inflasi", "Spread SBN vs UST Positif"], ["Kenaikan Yield Global", "Tekanan Fiskal"],
-             bonds_t2_id, bonds_t2_en,
-             bond_out_id,
-             bond_out_en,
-             ["SBN Ritel", "ORI", "FR Tenor 3-10Y"]),
+            # ("BONDS", "Bonds", "Bonds", "ID10Y & US10Y", "live_sovereign_yields", bonds_t1, bonds_t2, bonds_t3, bonds_tech,
+            #  f"BI-Rate {bi_rate if bi_rate is not None else '-'}% vs Fed Rate {fed_rate if fed_rate is not None else '-'}%, kurva {curve_10_3m if curve_10_3m is not None else '-'}%.",
+            #  f"BI-Rate {bi_rate if bi_rate is not None else '-'}% vs Fed Rate {fed_rate if fed_rate is not None else '-'}%, slope {curve_10_3m if curve_10_3m is not None else '-'}%.",
+            #  bonds_t2_id, bonds_t2_en,
+            #  f"US10Y RSI {bonds_tech.rsi_14:.1f} ({bonds_tech.smc_bias}): kenaikan yield menekan harga obligasi panjang.",
+            #  f"US10Y RSI {bonds_tech.rsi_14:.1f} ({bonds_tech.smc_bias}): rising yields pressure long duration.",
+            #  ["Kupon SBN di Atas Inflasi", "Spread SBN vs UST Positif"], ["Kenaikan Yield Global", "Tekanan Fiskal"],
+            #  bonds_t2_id, bonds_t2_en,
+            #  bond_out_id,
+            #  bond_out_en,
+            #  ["SBN Ritel", "ORI", "FR Tenor 3-10Y"]),
             ("BTC_CRYPTO", "Bitcoin (BTC)", "Bitcoin (BTC)", "BTC", "bitcoin_halving_etf_flows", btc_t1, btc_t2, btc_t3, btc_tech,
              f"DXY ({dxy_chg:+.2f}%) & arah bunga The Fed ({fed_rate if fed_rate is not None else '-'}%) mengarahkan likuiditas aset kripto.",
              f"DXY ({dxy_chg:+.2f}%) and Fed rate ({fed_rate if fed_rate is not None else '-'}%) steer global crypto liquidity.",
@@ -1716,11 +1996,11 @@ class MacroAdvisorService:
         assets_only = [r for r in reports if r.asset_group == "ASSETS"]
         st_primary = [r.asset_class for r in assets_only if r.short_term_decision == "BUY"][:3]
         st_accum = [r.asset_class for r in assets_only if r.short_term_decision == "ACCUMULATION"]
-        st_avoid = [r.asset_class for r in assets_only if r.short_term_decision in ("BE_CAREFUL", "SELL")]
+        st_avoid = [r.asset_class for r in assets_only if r.short_term_decision in ("WAIT_AND_SEE", "BE_CAREFUL", "SELL")]
 
         lt_primary = [r.asset_class for r in assets_only if r.long_term_decision == "BUY"][:3]
         lt_accum = [r.asset_class for r in assets_only if r.long_term_decision == "ACCUMULATION"]
-        lt_avoid = [r.asset_class for r in assets_only if r.long_term_decision in ("BE_CAREFUL", "SELL")]
+        lt_avoid = [r.asset_class for r in assets_only if r.long_term_decision in ("WAIT_AND_SEE", "BE_CAREFUL", "SELL")]
 
         avg_st = round(sum(r.short_term_score for r in assets_only) / max(1, len(assets_only)))
         avg_lt = round(sum(r.long_term_score for r in assets_only) / max(1, len(assets_only)))
@@ -1781,7 +2061,7 @@ class MacroAdvisorService:
             raw = await asyncio.wait_for(
                 hermes_svc.invoke_agent(
                     [{"role": "system", "content": sys_msg}, {"role": "user", "content": usr_msg}],
-                    temperature=0.1,
+                    temperature=0.0,
                     max_tokens=1600,
                     timeout_seconds=28.0,
                     router_domain="macro_advisor",
@@ -1806,6 +2086,7 @@ class MacroAdvisorService:
         fx_verdict: FxSavingVerdict,
         buckets: Dict[str, List[CategorizedNewsItem]],
         rl_lessons: Optional[List[Dict[str, Any]]] = None,
+        qdrant_recaps: Optional[List[str]] = None,
     ) -> Optional[Dict[str, Any]]:
         dossiers = [
             {
@@ -1859,7 +2140,7 @@ class MacroAdvisorService:
             '"priority_2_subclass_selection":{"chosen_asset_class":"ASSET_KEY","subclass_rationale_id":"...","subclass_rationale_en":"..."}},'
             '"fx_saving_verdict":{"preferred_currency":"USD|IDR|BALANCED","headline_id":"...","headline_en":"...","summary_id":"...","summary_en":"..."},'
             '"sub_agents":{"IDX_EQUITIES":{"hermes_score":60,"t1_delta":0,"t2_delta":0,"t3_delta":0,"newbie_action_id":"...","newbie_action_en":"...","outlook_id":"...","outlook_en":"..."},'
-            '"US_EQUITIES":{...},"GOLD_SILVER":{...},"BONDS":{...},"BTC_CRYPTO":{...},"CASH_USD":{...},"CASH_IDR":{...}}}'
+            '"US_EQUITIES":{...},"GOLD_SILVER":{...},"BTC_CRYPTO":{...},"CASH_USD":{...},"CASH_IDR":{...}}}'
         )
         lessons_txt = ""
         if rl_lessons:
@@ -1870,26 +2151,29 @@ class MacroAdvisorService:
             ]
             if lessons_lines:
                 lessons_txt = "\nFinMemVerifiedLessons:\n" + "\n".join(lessons_lines)
+        recaps_txt = ""
+        if qdrant_recaps:
+            recaps_txt = "\nQdrantSectorRecaps1W1M:\n" + "\n".join(f"- {r[:220]}" for r in qdrant_recaps[:6])
         usr_msg = (
             f"BaselinePriority1:{baseline_focus.priority_1_group_decision.chosen_group} "
             f"Priority2:{baseline_focus.priority_2_subclass_selection.chosen_asset_class}\n"
             f"IDX:{idx_macro.get('composite_macro_score')} US:{us_macro.get('composite_macro_score')} "
             f"FX:{fx_verdict.usd_idr_display} Spread:{fx_verdict.rate_spread_display}\n"
             f"Metrics:{json.dumps([{'k':m.indicator_key,'c':m.current_display,'f':m.forecast_display} for m in metrics])}\n"
-            f"SubAgents:{json.dumps(dossiers, ensure_ascii=False)}\nHeadlines:{json.dumps(news_titles, ensure_ascii=False)}{lessons_txt}"
+            f"SubAgents:{json.dumps(dossiers, ensure_ascii=False)}\nHeadlines:{json.dumps(news_titles, ensure_ascii=False)}{recaps_txt}{lessons_txt}"
         )
         try:
             raw = await asyncio.wait_for(
                 hermes_svc.invoke_agent(
                     [{"role": "system", "content": sys_msg}, {"role": "user", "content": usr_msg}],
-                    temperature=0.1,
+                    temperature=0.0,
                     max_tokens=4000,
-                    timeout_seconds=45.0,
+                    timeout_seconds=75.0,
                     router_domain="macro_advisor",
                     router_mode="hermes",
                     thinking_mode=True,
                 ),
-                timeout=47.0,
+                timeout=78.0,
             )
             return _extract_json_block(raw)
         except Exception as exc:

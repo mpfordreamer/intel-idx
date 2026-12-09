@@ -678,3 +678,30 @@ scheduler.add_job(
     misfire_grace_time=36000,
 )
 logger.info("Scheduled daily RL outcome settlement & Batch Contrastive Critic (17:30 UTC / 00:30 WIB)")
+
+
+async def scheduled_sector_recap_and_qdrant_sync():
+    """Sync weekly/monthly 2021-2027 sector recaps across backend/cache and upsert into Qdrant RAG."""
+    try:
+        from app.services.sector_recap_service import SectorRecapService
+        res = await SectorRecapService.build_and_sync_to_qdrant(backfill_years=True)
+        logger.info(
+            f"Sector recap & Qdrant RAG sync done: files={res.get('files_written', 0)}, "
+            f"qdrant={res.get('qdrant_upserted', 0)}, week={res.get('active_week_key')}"
+        )
+        return res
+    except Exception as exc:
+        logger.warning(f"Failed sector recap & Qdrant RAG cron: {exc}")
+        return {"status": "error", "error": str(exc)}
+
+
+scheduler.add_job(
+    scheduled_sector_recap_and_qdrant_sync,
+    'cron',
+    hour=23,
+    minute=25,
+    id="daily_sector_recap_qdrant_sync",
+    replace_existing=True,
+    misfire_grace_time=36000,
+)
+logger.info("Scheduled daily rollover Week/Month Sector Recap -> Qdrant RAG sync (06:25 WIB / 23:25 UTC)")

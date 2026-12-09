@@ -55,6 +55,9 @@
     relevance_reason_en?: string;
     current_price?: number;
     change_pct?: number;
+    quant_score?: number;
+    rl_calibrated_score?: number;
+    applied_rl_weight?: number;
   }
 
   interface CommodityProxyItem {
@@ -66,6 +69,7 @@
     change_pct: number;
     catalyst_badge: string;
     is_rallying: boolean;
+    applied_rl_weight?: number;
     tradable_stocks: TradableStock[];
   }
 
@@ -388,6 +392,15 @@
                     }`}
                   >
                     <span>${stock.ticker}</span>
+                    {#if stock.change_pct !== undefined && stock.change_pct !== null}
+                      <span
+                        class={`text-[10px] font-mono ${
+                          stock.change_pct >= 0 ? "text-emerald-300 group-hover:text-white" : "text-rose-300 group-hover:text-white"
+                        }`}
+                      >
+                        {stock.change_pct >= 0 ? "+" : ""}{stock.change_pct.toFixed(1)}%
+                      </span>
+                    {/if}
                     <ArrowUpRight size={11} class="opacity-60 group-hover:opacity-100" />
                   </button>
                 {/each}

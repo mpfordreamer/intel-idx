@@ -51,15 +51,15 @@ import { t, language } from '../../lib/i18n';
   }
 </script>
 
-<div class="min-h-screen flex flex-col bg-[#090D16]">
+<div class="min-h-screen flex flex-col bg-[#090D16] tv-terminal">
   <Navbar />
 
-  <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-8 flex flex-col">
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8 flex flex-col">
     <!-- Top Navigation Breadcrumb -->
     <div class="flex items-center justify-between mb-4">
       <a
         href="/"
-        class="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition-colors"
+        class="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white transition-colors"
       >
         <CaretLeft size={16} />
         {$language === 'en' ? 'Back to Dashboard' : 'Kembali ke Dashboard'}
@@ -73,19 +73,19 @@ import { t, language } from '../../lib/i18n';
     </div>
 
     <!-- AI Terminal Console Shell -->
-    <div class="glass-card !rounded flex-1 flex flex-col rounded overflow-hidden border-[#E1242E]/35 shadow-[0_20px_50px_rgba(0,0,0,0.6)] min-h-[70vh]">
+    <div class="glass-card rounded-xl flex-1 flex flex-col overflow-hidden border-[#E1242E]/35 shadow-[0_20px_50px_rgba(0,0,0,0.6)] min-h-[70vh]">
       <!-- Console Header -->
-      <div class="bg-[#0F172A]/95 px-6 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-4">
+      <div class="bg-[#0F172A]/95 px-5 sm:px-6 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-4">
         <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded bg-gradient-to-br from-[#E1242E] to-[#B91C1C] flex items-center justify-center text-white font-extrabold shadow-[0_0_15px_rgba(225,36,46,0.45)]">
+          <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-[#E1242E] to-[#B91C1C] flex items-center justify-center text-white font-extrabold shadow-[0_0_15px_rgba(225,36,46,0.45)]">
             <Robot size={22} weight="fill" />
           </div>
           <div>
-            <h1 class="font-outfit font-bold text-base md:text-lg text-white">
-              {$language === 'en' ? 'Capital Market AI Consultation Terminal' : 'Terminal Konsultasi AI Pasar Modal'}
+            <h1 class="font-bold text-base md:text-lg text-white">
+              {$language === 'en' ? 'AI Market Terminal' : 'Terminal AI Pasar Modal'}
             </h1>
-            <p class="text-[11px] text-slate-400">
-              {$language === 'en' ? 'Powered by Autonomous AI Mode Context & Intelligence Classifier' : 'Didukung AI Autonomous Mode Context & Intelligence Classifier'}
+            <p class="text-xs text-slate-400">
+              {$language === 'en' ? 'Autonomous market context and analysis' : 'Konteks pasar dan analisis otonom'}
             </p>
           </div>
         </div>
@@ -93,8 +93,8 @@ import { t, language } from '../../lib/i18n';
         <!-- Persona Indicator & Ticker Selector Bar -->
         <div class="flex items-center gap-2 flex-wrap">
           <div
-            class="flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#E1242E]/10 border border-[#E1242E]/30 text-[#E1242E] text-xs font-semibold"
-            title={$language === 'en' ? 'System autonomously identifies context and expert persona from your question' : 'Sistem mengenali konteks dan persona ahli secara otonom dari pertanyaan Anda'}
+            class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E1242E]/10 border border-[#E1242E]/30 text-[#E1242E] text-xs font-semibold"
+            title={$language === 'en' ? 'Autonomous context and persona routing' : 'Konteks dan persona otomatis'}
           >
             <Sparkle size={14} weight="fill" />
             <span>AI Autonomous Mode</span>
@@ -103,14 +103,14 @@ import { t, language } from '../../lib/i18n';
           <input
             type="text"
             bind:value={$selectedChatTicker}
-            placeholder={$language === 'en' ? 'Ticker (e.g. BBCA, NVDA)' : 'Ticker (mis. BBCA, NVDA)'}
-            class="w-32 bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded px-2.5 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 outline-none focus:border-[#E1242E] uppercase"
+            placeholder={$language === 'en' ? 'Ticker: BBCA, NVDA' : 'Ticker: BBCA, NVDA'}
+            class="w-36 bg-slate-900 border border-slate-700 text-slate-200 text-sm rounded-lg px-3 py-2 min-h-[40px] outline-none focus:border-[#E1242E] uppercase"
           />
         </div>
       </div>
 
       <!-- Conversation Body -->
-      <div class="flex-1 p-4 md:p-6 overflow-y-auto space-y-4 max-h-[55vh]">
+      <div class="flex-1 p-5 sm:p-6 overflow-y-auto space-y-4 max-h-[55vh]">
         {#each $chatMessages as m (m.id)}
           <div
             class={`flex flex-col ${
