@@ -211,6 +211,10 @@ class Settings(BaseSettings):
     AUTH_SEED_ACCOUNTS_JSON: str | None = Field(default=None, description="Optional JSON array of bootstrap accounts loaded from gitignored env")
     TURNSTILE_SITE_KEY: str | None = Field(default=None, description="Optional Cloudflare Turnstile sitekey")
     TURNSTILE_SECRET_KEY: str | None = Field(default=None, description="Optional Cloudflare Turnstile secret key")
+    TURNSTILE_ALLOWED_HOSTS: str | None = Field(
+        default=None,
+        description="Optional comma-separated hostnames authorized in Cloudflare Turnstile; hosts outside this list skip Turnstile when set",
+    )
     APP_PUBLIC_URL: str = Field(
         default="http://localhost:3001",
         description="Primary public frontend URL used for activation and password reset links",
