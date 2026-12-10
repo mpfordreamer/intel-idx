@@ -51,8 +51,8 @@ def _set_auth_cookie(response: Response, token: str, max_age: int) -> None:
     response_model=AuthConfigResponse,
     summary="Fetch public authentication UI configuration",
 )
-async def get_auth_config():
-    return auth_service.get_public_config()
+async def get_auth_config(request: Request):
+    return auth_service.get_public_config(request=request)
 
 
 @router.post(

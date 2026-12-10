@@ -78,8 +78,13 @@
       "error-callback": (errCode?: string) => {
         token = null;
         widgetLoading = false;
-        widgetError = errCode
-          ? `${$t("auth.turnstile.failed")} (${errCode})`
+        const codeStr = errCode ? String(errCode) : "";
+        const hostHint =
+          codeStr === "110200" && typeof window !== "undefined" && window.location?.hostname
+            ? `${codeStr}: ${window.location.hostname}`
+            : codeStr;
+        widgetError = hostHint
+          ? `${$t("auth.turnstile.failed")} (${hostHint})`
           : $t("auth.turnstile.failed");
       },
     });

@@ -457,17 +457,58 @@ async def _enforce_auth_rate_limit(
         )
 
 
+def _extract_request_hostname(request: Optional[Request]) -> Optional[str]:
+    """Extract clean lowercase hostname (without port) from Origin, Host, or Referer."""
+    if request is None:
+        return None
+    for header_name in ("origin", "host", "referer"):
+        raw_val = (request.headers.get(header_name) or "").split(",")[0].strip()
+        if not raw_val:
+            continue
+        candidate = raw_val if "://" in raw_val else f"http://{raw_val}"
+        parsed = urlsplit(candidate)
+        if parsed.hostname:
+            return parsed.hostname.lower().strip(".")
+    return None
+
+
+def _parse_allowed_turnstile_hosts(raw_hosts: Optional[str]) -> set[str]:
+    hosts: set[str] = set()
+    for entry in (raw_hosts or "").split(","):
+        cleaned = entry.strip()
+        if not cleaned:
+            continue
+        candidate = cleaned if "://" in cleaned else f"http://{cleaned}"
+        parsed = urlsplit(candidate)
+        if parsed.hostname:
+            hosts.add(parsed.hostname.lower().strip("."))
+    return hosts
+
+
 class AuthService:
     """Orchestrates account authentication, Gmail activation, password reset, Turnstile, and seed accounts."""
 
-    def get_public_config(self) -> AuthConfigResponse:
+    @staticmethod
+    def _is_turnstile_active(request: Optional[Request] = None) -> bool:
+        settings = get_settings()
+        site_key = (settings.TURNSTILE_SITE_KEY or "").strip()
+        secret_key = (settings.TURNSTILE_SECRET_KEY or "").strip()
+        if not (site_key and secret_key):
+            return False
+        allowed_hosts = _parse_allowed_turnstile_hosts(settings.TURNSTILE_ALLOWED_HOSTS)
+        if not allowed_hosts:
+            return True
+        req_host = _extract_request_hostname(request)
+        return bool(req_host and req_host in allowed_hosts)
+
+    def get_public_config(self, request: Optional[Request] = None) -> AuthConfigResponse:
         settings = get_settings()
         site_key = (settings.TURNSTILE_SITE_KEY or "").strip() or None
-        secret_key = (settings.TURNSTILE_SECRET_KEY or "").strip() or None
+        turnstile_on = self._is_turnstile_active(request)
         smtp_ready = is_smtp_configured()
         return AuthConfigResponse(
-            turnstile_enabled=bool(site_key and secret_key),
-            turnstile_site_key=site_key if (site_key and secret_key) else None,
+            turnstile_enabled=turnstile_on,
+            turnstile_site_key=site_key if turnstile_on else None,
             registration_enabled=True,
             email_verification_enabled=bool(settings.EMAIL_VERIFICATION_REQUIRED and smtp_ready),
             smtp_configured=smtp_ready,
@@ -478,11 +519,11 @@ class AuthService:
         token: Optional[str],
         remote_ip: Optional[str],
         locale: str = "id",
+        request: Optional[Request] = None,
     ) -> None:
         settings = get_settings()
         secret = (settings.TURNSTILE_SECRET_KEY or "").strip()
-        site_key = (settings.TURNSTILE_SITE_KEY or "").strip()
-        if not (secret and site_key):
+        if not self._is_turnstile_active(request):
             return
         if not token or not token.strip():
             raise HTTPException(
@@ -538,7 +579,7 @@ class AuthService:
         client_ip = _extract_ip_from_request(request, remote_ip)
         _verify_trusted_origin(request, client_ip, locale=payload.locale)
         await _enforce_auth_rate_limit("register", client_ip, max_requests=3, window_seconds=60, locale=payload.locale)
-        await self._verify_turnstile_if_needed(payload.turnstile_token, client_ip, locale=payload.locale)
+        await self._verify_turnstile_if_needed(payload.turnstile_token, client_ip, locale=payload.locale, request=request)
         settings = get_settings()
         smtp_ready = is_smtp_configured()
         require_verification = bool(settings.EMAIL_VERIFICATION_REQUIRED)
@@ -646,7 +687,7 @@ class AuthService:
         client_ip = _extract_ip_from_request(request, remote_ip)
         _verify_trusted_origin(request, client_ip)
         await _enforce_auth_rate_limit("login", client_ip, max_requests=5, window_seconds=60)
-        await self._verify_turnstile_if_needed(payload.turnstile_token, client_ip)
+        await self._verify_turnstile_if_needed(payload.turnstile_token, client_ip, request=request)
         async with async_session_factory() as session:
             async with session.begin():
                 repo = AuthRepository(session)
@@ -831,7 +872,7 @@ class AuthService:
             locale=payload.locale,
         )
         if payload.turnstile_token:
-            await self._verify_turnstile_if_needed(payload.turnstile_token, client_ip, locale=payload.locale)
+            await self._verify_turnstile_if_needed(payload.turnstile_token, client_ip, locale=payload.locale, request=request)
         if not is_smtp_configured():
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -917,7 +958,7 @@ class AuthService:
             window_seconds=60,
             locale=payload.locale,
         )
-        await self._verify_turnstile_if_needed(payload.turnstile_token, client_ip, locale=payload.locale)
+        await self._verify_turnstile_if_needed(payload.turnstile_token, client_ip, locale=payload.locale, request=request)
         if not is_smtp_configured():
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
