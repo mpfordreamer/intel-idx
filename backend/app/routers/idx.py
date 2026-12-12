@@ -16,6 +16,8 @@ from app.services.ihsg_service import IHSGDossierService
 from app.services.fundamental_service import FundamentalAIService
 from app.services.idx_stock_service import IDXStockService
 from app.utils.logger import get_logger
+from app.schemas.market_data_schema import IndexOverviewResponse, StockMoversResponse
+from app.services.market_overview_service import MarketOverviewService
 
 logger = get_logger("routers.idx")
 
@@ -144,6 +146,24 @@ async def get_idx_sector_detail(sector_key: str):
 
 
 # 2. 🏛️ SAHAM BEI, VALUASI ALL-IN-ONE & PENCARIAN
+
+@router.get('/indices', response_model=IndexOverviewResponse)
+async def get_idx_indices_overview(force_refresh: bool = Query(default=False)):
+    try:
+        return await MarketOverviewService.get_indices_overview(force_refresh=force_refresh)
+    except Exception:
+        logger.error('IDX indices overview failed', exc_info=True)
+        raise HTTPException(status_code=500, detail='Market overview unavailable')
+
+
+@router.get('/stocks/movers', response_model=StockMoversResponse)
+async def get_idx_stock_movers(force_refresh: bool = Query(default=False)):
+    try:
+        return await MarketOverviewService.get_stock_movers('idx', force_refresh=force_refresh)
+    except Exception:
+        logger.error('IDX movers failed', exc_info=True)
+        raise HTTPException(status_code=500, detail='Market movers unavailable')
+
 
 @router.get(
     "/stocks/{ticker}",

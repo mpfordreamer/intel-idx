@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { t, language } from '../../lib/i18n';
-  import type { MarketBarometerItem, CandleDataPoint, FearGreedBadge } from '../../models/stockGrid.types';
+  import type { MarketBarometerItem, CandleDataPoint, FearGreedBadge, ChartInstrumentDescriptor, ChartVolumePoint, ChartVolumeMetadata, TimeframeChartResponse } from '../../models/stockGrid.types';
   import { getFearGreedBadgeClass, formatFearGreedText } from '../../lib/utils/format';
   import { advisorRefreshTick } from '../../lib/stores/layoutPreferences';
   import { stockGridService } from '../../services/stockGridService';
   import WorldCommoditiesChartGrid from './WorldCommoditiesChartGrid.svelte';
   import ChartIndicatorSubPanes from './ChartIndicatorSubPanes.svelte';
+  import { getChartVolumeSeries, alignVolumeToPrice } from '../../utils/marketPanels';
   import {
     calculateRSI,
     calculateMovingAverageReversals,
@@ -20,6 +21,7 @@
 
   export let barometerItems: MarketBarometerItem[] = [];
   export let selectedTicker: string = 'IHSG';
+  export let instrument: ChartInstrumentDescriptor | null = null;
   export let compactSpacing: boolean = false;
   export let showCommoditiesGrid: boolean = true;
 
@@ -66,6 +68,7 @@
   let showSMA: boolean = false;
   let showBB: boolean = false;
   let showRSI: boolean = false;
+  let showVolume: boolean = false;
   let showMAReversal: boolean = false;
   let chartFearGreed: FearGreedBadge | null = null;
   let maType: MAType = 'EMA';
@@ -79,6 +82,9 @@
   let isRefreshing: boolean = false;
   let isTimeframeLoading: boolean = false;
   let activeReqKey: string = '';
+  let chartRequestId = 0;
+  let chartResponse: TimeframeChartResponse | null = null;
+  let chartError: string | null = null;
   let heroSyncTimer: ReturnType<typeof setInterval> | null = null;
   let refreshResetTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -93,24 +99,63 @@
     '1M': 3_600_000,
   };
 
-  async function syncHeroChart(silent: boolean = true) {
+  function chartKey(): string {
+    return JSON.stringify([activeAsset.ticker, instrument?.market ?? '', timeframe, selectedInterval]);
+  }
+
+  function applyChartResponse(res: TimeframeChartResponse): void {
+    const sourceValid = typeof res?.source === 'string' && res.source.trim().length > 0 && !res.source.startsWith('postgresql_ssot_');
+    const pairs = sourceValid && res.availability !== 'unavailable'
+      ? (res.points || []).map((close, i) => ({ close, time: res.timestamps?.[i] }))
+        .filter((p) => Number.isFinite(p.close) && Number.isFinite(p.time) && p.time > 0)
+      : [];
+    timeframePoints = pairs.map((p) => p.close);
+    timeframeTimestamps = pairs.map((p) => p.time);
+    timeframeCandles = sourceValid && res.availability !== 'unavailable'
+      ? (res.candles || []).filter((c) => Number.isFinite(c.time) && c.time > 0 &&
+          [c.open, c.high, c.low, c.close].every(Number.isFinite))
+      : [];
+    chartResponse = sourceValid ? res : null;
+    chartError = sourceValid ? (res.reason ?? null) : ($language === 'en' ? 'Verified market data unavailable.' : 'Data pasar terverifikasi tidak tersedia.');
+    chartFearGreed = !sourceValid || instrument?.market === 'forex' ? null : (res?.fear_greed ?? null);
+    if (pairs.length > 0 && timeframeCandles.length === 0) chartType = 'line';
+  }
+
+  async function loadChart(forceRefresh: boolean, reset: boolean = false): Promise<void> {
     if (!activeAsset?.ticker) return;
-    const reqKey = `${activeAsset.ticker}_${timeframe}_${selectedInterval}`;
-    try {
-      const res = await stockGridService.getMultiTimeframeChart(activeAsset.ticker, timeframe, silent, selectedInterval);
-      if (activeReqKey === reqKey && res?.points && res.points.length > 0) {
-        timeframePoints = res.points;
-        timeframeTimestamps = res.timestamps || [];
-        timeframeCandles = res.candles || [];
-        chartFearGreed = res.fear_greed ?? null;
-        if (!silent) {
-          hoverIndex = null;
-          isPinned = false;
-        }
-      }
-    } catch (e) {
-      console.warn("Hero chart sync error:", e);
+    const reqKey = chartKey();
+    const requestId = ++chartRequestId;
+    const expectedTf = timeframe;
+    if (reset) {
+      timeframePoints = null;
+      timeframeTimestamps = [];
+      timeframeCandles = [];
+      chartResponse = null;
+      chartFearGreed = null;
+      hoverIndex = null;
+      isPinned = false;
+      isTimeframeLoading = true;
     }
+    chartError = null;
+    try {
+      const res = await stockGridService.getMultiTimeframeChart(
+        activeAsset.ticker, timeframe, forceRefresh, selectedInterval,
+        { market: instrument?.market, strictData: true }
+      );
+      if (activeReqKey !== reqKey || requestId !== chartRequestId) return;
+      if (String(res?.timeframe || expectedTf).toUpperCase() !== expectedTf) return;
+      applyChartResponse(res);
+    } catch (e) {
+      if (activeReqKey === reqKey && requestId === chartRequestId) {
+        chartError = $language === 'en' ? 'Chart refresh failed. Last verified data is retained.' : 'Pembaruan chart gagal. Data terverifikasi terakhir dipertahankan.';
+      }
+    } finally {
+      if (activeReqKey === reqKey && requestId === chartRequestId) isTimeframeLoading = false;
+    }
+  }
+
+  async function syncHeroChart(_silent: boolean = true): Promise<void> {
+    await loadChart(false);
   }
 
   function resetHeroSyncTimer(itv: string) {
@@ -145,50 +190,51 @@
   }
 
   onDestroy(() => {
+    chartRequestId += 1;
+    activeReqKey = '';
     if (heroSyncTimer) clearInterval(heroSyncTimer);
     if (refreshResetTimer) clearTimeout(refreshResetTimer);
   });
 
-  async function forceRefreshChart() {
+  async function forceRefreshChart(): Promise<void> {
     if (isRefreshing || !activeAsset.ticker) return;
     isRefreshing = true;
     try {
-      const res = await stockGridService.getMultiTimeframeChart(activeAsset.ticker, timeframe, true, selectedInterval);
-      if (res?.points && res.points.length > 0) {
-        timeframePoints = res.points;
-        timeframeTimestamps = res.timestamps || [];
-        timeframeCandles = res.candles || [];
-        chartFearGreed = res.fear_greed ?? null;
-        hoverIndex = null;
-        isPinned = false;
-      }
-    } catch (e) {
-      console.warn("Force refresh error:", e);
+      await loadChart(true);
     } finally {
       if (refreshResetTimer) clearTimeout(refreshResetTimer);
-      refreshResetTimer = setTimeout(() => {
-        isRefreshing = false;
-      }, 500);
+      refreshResetTimer = setTimeout(() => { isRefreshing = false; }, 500);
     }
   }
 
-  // Commodity metadata dictionary
-  const commodityMeta: Record<string, { name: string; currency: string; defaultPrice: number }> = {
-    BRENT: { name: "Minyak Mentah Brent", currency: "USD", defaultPrice: 74.30 },
-    WTI: { name: "Minyak Mentah WTI", currency: "USD", defaultPrice: 70.80 },
-    CPO: { name: "Minyak Kelapa Sawit CPO", currency: "MYR", defaultPrice: 4890.00 },
-    COAL: { name: "Batubara Newcastle", currency: "USD", defaultPrice: 142.50 },
-    NICKEL: { name: "Nikel LME", currency: "USD", defaultPrice: 16120.00 },
-    COPPER: { name: "Tembaga Grade A", currency: "USD", defaultPrice: 9550.00 },
-    TIN: { name: "Timah ICDX LME", currency: "USD", defaultPrice: 31200.00 },
-    GOLD: { name: "Emas Fisik Bullion", currency: "USD", defaultPrice: 2742.50 },
-    SILVER: { name: "Perak Spot Silver", currency: "USD", defaultPrice: 32.80 },
-    NGAS: { name: "Gas Alam Henry Hub", currency: "USD", defaultPrice: 2.75 },
-    WHEAT: { name: "Gandum US CBOT", currency: "USD", defaultPrice: 580.00 },
+  const commodityMeta: Record<string, { name: string; currency: string }> = {
+    BRENT: { name: 'Minyak Mentah Brent', currency: 'USD' },
+    WTI: { name: 'Minyak Mentah WTI', currency: 'USD' },
+    CPO: { name: 'Minyak Kelapa Sawit CPO', currency: 'MYR' },
+    COAL: { name: 'Batubara Newcastle', currency: 'USD' },
+    NICKEL: { name: 'Nikel LME', currency: 'USD' },
+    COPPER: { name: 'Tembaga Grade A', currency: 'USD' },
+    TIN: { name: 'Timah ICDX LME', currency: 'USD' },
+    GOLD: { name: 'Emas Fisik Bullion', currency: 'USD' },
+    SILVER: { name: 'Perak Spot Silver', currency: 'USD' },
+    NGAS: { name: 'Gas Alam Henry Hub', currency: 'USD' },
+    WHEAT: { name: 'Gandum US CBOT', currency: 'USD' },
   };
 
   function getSourceMeta(ticker: string, market?: string): { name: string; portal: string; url: string; hideLink?: boolean } {
     const sym = (ticker || 'IHSG').toUpperCase().trim();
+    if (market === 'forex' || market === 'index') {
+      return { name: 'Market data provider', portal: '', url: '', hideLink: true };
+    }
+    if (market === 'us') {
+      return { name: 'Yahoo Finance', portal: 'Yahoo Finance', url: `https://finance.yahoo.com/quote/${encodeURIComponent(sym.replace('.', '-'))}` };
+    }
+    if (chartResponse?.source?.toLowerCase().includes('binance') && (sym === 'BTC' || sym === 'XAU')) {
+      return {
+        name: 'Binance', portal: 'Binance',
+        url: `https://www.binance.com/en/trade/${sym === 'BTC' ? 'BTC' : 'PAXG'}_USDT`,
+      };
+    }
 
     // 1. CPO: Sesuai arahan pengguna, bursa Malaysia TIDAK ditampilkan sebagai link sumber
     if (sym === 'CPO') {
@@ -339,6 +385,9 @@
 
   function getTradingViewChartUrl(ticker: string, market?: string): string {
     const sym = (ticker || 'IHSG').toUpperCase().trim();
+    if (market === 'forex') return `https://www.tradingview.com/chart/?symbol=${encodeURIComponent('FX_IDC:' + sym.replace('/', ''))}`;
+    if (market === 'index' && !['IHSG', 'SPX', 'IXIC'].includes(sym)) return '';
+    if (market === 'us') return `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(sym.replace('-', '.'))}`;
     if (sym === 'USD/IDR' || sym === 'USDIDR' || sym === 'IDR=X') return 'https://www.tradingview.com/chart/?symbol=FX_IDC%3AUSDIDR';
     if (sym === 'US10Y' || sym === '^TNX') return 'https://www.tradingview.com/chart/?symbol=TVC%3AUS10Y';
     if (sym === 'IHSG' || sym === '^JKSE') return 'https://www.tradingview.com/chart/?symbol=IDX%3ACOMPOSITE';
@@ -366,75 +415,15 @@
   }
 
   $: activeAsset = (() => {
-    const found = barometerItems.find((item) => item.ticker.toUpperCase() === selectedTicker?.toUpperCase());
-    if (found) return found;
-
-    const sym = selectedTicker?.toUpperCase() || "";
-    if (sym === 'USD/IDR' || sym === 'USDIDR' || sym === 'IDR=X') {
-      return {
-        ticker: 'USD/IDR',
-        name: 'Kurs Dolar AS / Rupiah',
-        price: 0,
-        change_pct: 0.0,
-        market: 'MACRO',
-        currency: 'IDR',
-        high_24h: 0,
-        low_24h: 0,
-        sparkline: [],
-      };
-    }
-    if (sym === 'US10Y' || sym === '^TNX') {
-      return {
-        ticker: 'US10Y',
-        name: 'US 10Y Treasury Yield',
-        price: 0,
-        change_pct: 0.0,
-        market: 'BONDS',
-        currency: '%',
-        high_24h: 0,
-        low_24h: 0,
-        sparkline: [],
-      };
-    }
-    if (commodityMeta[sym]) {
-      const meta = commodityMeta[sym];
-      return {
-        ticker: sym,
-        name: meta.name,
-        price: meta.defaultPrice,
-        change_pct: 0.0,
-        market: "COMMODITY",
-        currency: meta.currency,
-        high_24h: meta.defaultPrice * 1.02,
-        low_24h: meta.defaultPrice * 0.98,
-        sparkline: [],
-      };
-    }
-
-    if (selectedTicker && selectedTicker !== "IHSG") {
-      return {
-        ticker: selectedTicker.toUpperCase(),
-        name: selectedTicker.toUpperCase(),
-        price: 0,
-        change_pct: 0.0,
-        market: "STOCK",
-        currency: "IDR",
-        high_24h: 0,
-        low_24h: 0,
-        sparkline: [],
-      };
-    }
-
-    return barometerItems[0] || {
-      ticker: "IHSG",
-      name: "IHSG Composite",
-      price: 0,
-      change_pct: 0,
-      market: "IDX",
-      currency: "IDR",
-      high_24h: 0,
-      low_24h: 0,
-      sparkline: [],
+    const sym = (instrument?.symbol || selectedTicker || 'IHSG').toUpperCase();
+    const found = barometerItems.find((item) => item.ticker.toUpperCase() === sym);
+    const fiat = ['USD/IDR', 'USDIDR', 'IDR=X'].includes(sym);
+    return {
+      ticker: sym,
+      name: instrument?.name || found?.name || commodityMeta[sym]?.name || (fiat ? 'USD/IDR' : sym),
+      market: instrument?.market || found?.market || (fiat ? 'forex' : commodityMeta[sym] ? 'COMMODITY' : 'STOCK'),
+      currency: instrument?.currency || (chartResponse?.ticker === sym && chartResponse.availability !== 'unavailable' ? chartResponse.currency : '') || found?.currency || commodityMeta[sym]?.currency ||
+        (['SPX', 'IXIC', 'BTC', 'XAU'].includes(sym) ? 'USD' : sym === 'US10Y' ? '%' : 'IDR'),
     };
   })();
 
@@ -486,115 +475,70 @@
     );
   }
 
-  $: isFiatChart = isFiatChartTicker(activeAsset.ticker);
+  $: isFiatChart = instrument?.market === 'forex' || isFiatChartTicker(activeAsset.ticker);
 
   $: assetClassHighlight = getAssetClassHighlight(activeAsset.ticker, activeAsset.market);
 
-  $: srcMeta = getSourceMeta(activeAsset.ticker, activeAsset.market);
+  $: srcMeta = (() => {
+    const meta = getSourceMeta(activeAsset.ticker, activeAsset.market);
+    if (chartResponse?.source && chartResponse.availability !== 'unavailable') return { ...meta, name: chartResponse.source };
+    if (instrument?.source && instrument.price != null) return { name: instrument.source, portal: '', url: '', hideLink: true };
+    return { name: $language === 'en' ? 'Awaiting verified source' : 'Menunggu sumber terverifikasi', portal: '', url: '', hideLink: true };
+  })();
   $: tvChartUrl = getTradingViewChartUrl(activeAsset.ticker, activeAsset.market);
 
-  // Fetch timeframe + candle interval chart series whenever selection changes
-  $: if (activeAsset.ticker && timeframe && selectedInterval) {
-    const reqKey = `${activeAsset.ticker}_${timeframe}_${selectedInterval}`;
-    const expectedTf = timeframe.toUpperCase();
-    activeReqKey = reqKey;
-    timeframePoints = null;
-    timeframeTimestamps = [];
-    timeframeCandles = [];
-    chartFearGreed = null;
-    isTimeframeLoading = true;
-    hoverIndex = null;
-    isPinned = false;
-
-    stockGridService
-      .getMultiTimeframeChart(activeAsset.ticker, timeframe, false, selectedInterval)
-      .then((res) => {
-        const resTf = String(res?.timeframe || expectedTf).toUpperCase();
-        if (activeReqKey === reqKey && resTf === expectedTf && res?.points && res.points.length > 0) {
-          timeframePoints = res.points;
-          timeframeTimestamps = res.timestamps || [];
-          timeframeCandles = res.candles || [];
-          chartFearGreed = res.fear_greed ?? null;
-          hoverIndex = null;
-          isPinned = false;
-        }
-      })
-      .catch((e) => {
-        console.warn("Timeframe chart fetch error:", e);
-      })
-      .finally(() => {
-        if (activeReqKey === reqKey) {
-          isTimeframeLoading = false;
-        }
-      });
+  $: if (activeAsset.ticker && timeframe && selectedInterval && instrument !== undefined) {
+    const reqKey = JSON.stringify([activeAsset.ticker, instrument?.market ?? '', timeframe, selectedInterval]);
+    if (activeReqKey !== reqKey) {
+      activeReqKey = reqKey;
+      void loadChart(false, true);
+    }
   }
 
-  // Keep displayed price aligned strictly to fetched 1L candle interval (no per-second tick drift).
+  $: points = timeframePoints ? [...timeframePoints] : [];
+  $: candles = timeframeCandles.map((c) => ({ ...c }));
   $: activePrice = (() => {
-    if (timeframePoints && timeframePoints.length > 0) {
-      return timeframePoints[timeframePoints.length - 1];
-    }
-    if (activeAsset.price > 0) return activeAsset.price;
-    return 0;
+    if (chartResponse?.current_price != null && Number.isFinite(chartResponse.current_price)) return chartResponse.current_price;
+    if (points.length > 0) return points[points.length - 1];
+    return instrument?.price != null && Number.isFinite(instrument.price) ? instrument.price : null;
   })();
-
-  $: points = (() => {
-    const base =
-      timeframePoints && timeframePoints.length > 0
-        ? [...timeframePoints]
-        : activeAsset.sparkline && activeAsset.sparkline.length > 0
-        ? [...activeAsset.sparkline]
-        : [];
-    return base.length > 0 ? base : [activeAsset.price || 100];
-  })();
-
-  $: candles = (() => {
-    if (timeframeCandles && timeframeCandles.length > 0) {
-      return timeframeCandles.map((c) => ({ ...c }));
-    }
-    if (points && points.length > 0) {
-      return points.map((p, idx) => {
-        const prevPrice = idx === 0 ? p : points[idx - 1];
-        const open = prevPrice;
-        const close = p;
-        const high = Math.max(open, close) * 1.0008;
-        const low = Math.min(open, close) * 0.9992;
-        const ts = timeframeTimestamps && timeframeTimestamps[idx] ? timeframeTimestamps[idx] : Math.floor(Date.now() / 1000);
-        return {
-          time: ts,
-          timestamp: ts,
-          open,
-          high,
-          low,
-          close,
-          volume: 1000,
-        };
-      });
-    }
-    return [];
-  })();
-
   $: activeChange = (() => {
-    if (points && points.length >= 2 && points[0] > 0) {
-      const startPrice = points[0];
-      const currentPrice = points[points.length - 1];
-      return Number((((currentPrice - startPrice) / startPrice) * 100).toFixed(2));
-    }
-    if (timeframe === '1D') {
-      return activeAsset.change_pct ?? 0;
-    }
-    return 0;
+    if (points.length >= 2 && points[0] > 0) return (points[points.length - 1] / points[0] - 1) * 100;
+    return timeframe === '1D' && instrument?.change_pct != null && Number.isFinite(instrument.change_pct)
+      ? instrument.change_pct : null;
   })();
-
-  $: isPositive = activeChange >= 0;
-  $: strokeColor = isPositive ? "#10B981" : "#EF4444";
+  $: displayedAsOf = points.length > 0 ? chartResponse?.as_of ?? timeframeTimestamps[timeframeTimestamps.length - 1] ?? null : instrument?.as_of ?? null;
+  $: isPositive = activeChange !== null && activeChange >= 0;
+  $: strokeColor = activeChange === null ? '#94A3B8' : isPositive ? '#10B981' : '#EF4444';
+  $: volumeMetadata = {
+    kind: chartResponse?.volume_kind ?? 'unavailable',
+    unit: chartResponse?.volume_unit ?? null,
+    source: chartResponse?.volume_source ?? chartResponse?.source ?? null,
+    reason: chartResponse?.volume_reason ?? chartResponse?.reason ?? null,
+  } satisfies ChartVolumeMetadata;
+  $: volumeSeries = chartResponse?.availability === 'unavailable' ? [] : getChartVolumeSeries(chartResponse);
+  $: hasVerifiedVolumeUnit = ['traded', 'tick', 'reported'].includes(volumeMetadata.kind) &&
+    typeof volumeMetadata.unit === 'string' && volumeMetadata.unit.trim().length > 0;
+  $: hasKnownVolume = hasVerifiedVolumeUnit && volumeSeries.some((point, index) =>
+    point.volume !== null && Number.isFinite(volumeXPositions[index]));
+  $: hasCompleteVolume = hasVerifiedVolumeUnit && candles.length > 0 && candles.every((c) =>
+    typeof c.volume === 'number' && Number.isFinite(c.volume) && c.volume >= 0);
+  $: volumeUnavailableText = (isTimeframeLoading || isRefreshing) && !hasKnownVolume
+    ? $t('market.volumeLoading')
+    : chartError && (chartResponse?.availability === 'unavailable' || chartError !== chartResponse?.reason)
+      ? $t('market.volumeLoadFailed')
+      : volumeMetadata.kind === 'unavailable' && ['index', 'forex'].includes(instrument?.market ?? chartResponse?.market ?? '')
+        ? $t('market.volumeUnsupported')
+        : hasVerifiedVolumeUnit && volumeSeries.some((point) => point.volume !== null) && !hasKnownVolume
+          ? $t('market.volumeNotAligned') : $t('market.volumeNoData');
   $: gradientId = `chartGrad_${activeAsset.ticker}`;
 
-  $: overlayCloses = candles.length > 0 ? candles.map((c) => c.close) : points;
+  $: overlayCloses = chartType === 'candlestick' && candles.length > 0 ? candles.map((c) => c.close) : points;
   $: smaBbData = calculateSMABollingerBands(overlayCloses, 20, 2.0, 50);
 
   // Dynamic scale calculation based on active chartType and enabled SMA + BB overlay
   $: minVal = (() => {
+    if (points.length === 0) return 0;
     let low =
       chartType === 'candlestick' && candles.length > 0
         ? Math.min(...candles.map((c) => c.low))
@@ -609,6 +553,7 @@
   })();
 
   $: maxVal = (() => {
+    if (points.length === 0) return 0;
     let high =
       chartType === 'candlestick' && candles.length > 0
         ? Math.max(...candles.map((c) => c.high))
@@ -682,16 +627,11 @@
   $: lastCandleCoord = candleCoords.length > 0 ? candleCoords[candleCoords.length - 1] : null;
 
   $: rsiSeries = calculateRSI(points, 14);
-  $: maReversalData = calculateMovingAverageReversals(candles, maType, 21, 10, 252);
+  $: maReversalData = calculateMovingAverageReversals(maType === 'VWMA' && !hasCompleteVolume ? [] : candles, maType, 21, 10, 252);
   $: smcData = calculateSMCSupportResistance(candles, 10, 10, 14, 0.15);
 
   function overlayX(idx: number): number {
-    if (candles.length <= 1) return paddingLeft;
-    if (chartType === 'candlestick') {
-      const slot = chartWidth / candles.length;
-      return paddingLeft + (idx + 0.5) * slot;
-    }
-    return paddingLeft + (idx / Math.max(1, candles.length - 1)) * chartWidth;
+    return chartType === 'candlestick' ? candleCoords[idx]?.cx ?? paddingLeft : coords[idx]?.x ?? paddingLeft;
   }
 
   function overlayY(priceVal: number): number {
@@ -736,17 +676,7 @@
       )
     : '';
 
-  $: pathD = (() => {
-    if (coords.length === 0) return "";
-    let d = `M ${coords[0].x} ${coords[0].y}`;
-    for (let i = 1; i < coords.length; i++) {
-      const prev = coords[i - 1];
-      const curr = coords[i];
-      const midX = (prev.x + curr.x) / 2;
-      d += ` C ${midX} ${prev.y}, ${midX} ${curr.y}, ${curr.x} ${curr.y}`;
-    }
-    return d;
-  })();
+  $: pathD = coords.map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x} ${c.y}`).join(' ');
 
   $: fillD = (() => {
     if (coords.length === 0 || !pathD) return "";
@@ -766,58 +696,28 @@
     { ratio: 0.0, val: minVal, label: $language === 'en' ? "Low" : "Rendah" },
   ];
 
-  // Dynamic live X-axis ticks (Live client clock & timestamps, zero hardcoded dates)
   $: xTicks = (() => {
-    if (!coords || coords.length === 0) return [];
-    const ratios = [0.0, 0.25, 0.50, 0.75, 1.0];
-    const nowSec = Math.floor(Date.now() / 1000);
-    const curYear = new Date().getFullYear();
-    const jan1Sec = Math.floor(new Date(curYear, 0, 1).getTime() / 1000);
-
-    return ratios.map((ratio) => {
-      const idx = Math.min(coords.length - 1, Math.round(ratio * (coords.length - 1)));
-      const x = coords[idx]?.x ?? (paddingLeft + ratio * chartWidth);
-
-      let rawTs = timeframeTimestamps && timeframeTimestamps[idx];
-      if (!rawTs) {
-        // Dynamic sliding window from client clock: time is running (zero hardcoded strings)
-        if (timeframe === '1D') {
-          rawTs = nowSec - Math.floor((1 - ratio) * 86400);
-        } else if (timeframe === '1W') {
-          rawTs = nowSec - Math.floor((1 - ratio) * 7 * 86400);
-        } else if (timeframe === '1M') {
-          rawTs = nowSec - Math.floor((1 - ratio) * 30 * 86400);
-        } else if (timeframe === 'YTD') {
-          rawTs = jan1Sec + Math.floor(ratio * (nowSec - jan1Sec));
-        } else if (timeframe === '1Y') {
-          rawTs = nowSec - Math.floor((1 - ratio) * 365 * 86400);
-        } else if (timeframe === '3Y') {
-          rawTs = nowSec - Math.floor((1 - ratio) * 3 * 365 * 86400);
-        } else {
-          rawTs = nowSec - Math.floor((1 - ratio) * 5 * 365 * 86400);
-        }
-      }
-
-      const d = new Date(rawTs * 1000);
-      let label = "";
-      if (timeframe === '1D') {
-        label = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-      } else if (timeframe === '1W' || timeframe === '1M') {
-        label = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
-      } else if (timeframe === 'YTD') {
-        label = d.toLocaleDateString('id-ID', { month: 'short' });
-      } else if (timeframe === '1Y') {
-        label = d.toLocaleDateString('id-ID', { month: 'short', year: '2-digit' });
-      } else {
-        label = d.toLocaleDateString('id-ID', { year: 'numeric' });
-      }
-
-      const anchor = ratio === 0.0 ? "start" : ratio === 1.0 ? "end" : "middle";
-      return { x, label, anchor };
+    const times = chartType === 'candlestick' ? candles.map((c) => c.time) : timeframeTimestamps;
+    const xs = chartType === 'candlestick' ? candleCoords.map((c) => c.cx) : coords.map((c) => c.x);
+    const indices = [...new Set([0, 0.25, 0.5, 0.75, 1].map((r) => Math.round(r * Math.max(0, times.length - 1))))];
+    return indices.filter((idx) => Number.isFinite(times[idx]) && Number.isFinite(xs[idx])).map((idx) => {
+      const date = new Date(times[idx] * 1000);
+      const locale = $language === 'en' ? 'en-US' : 'id-ID';
+      const label = timeframe === '1D'
+        ? date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', timeZone: 'UTC', hour12: false })
+        : date.toLocaleDateString(locale, { month: 'short', year: '2-digit', timeZone: 'UTC' });
+      return { x: xs[idx], label, anchor: idx === 0 ? 'start' : idx === times.length - 1 ? 'end' : 'middle' };
     });
   })();
 
-  function formatYPrice(val: number, cur: string): string {
+  function formatYPrice(val: number | null, cur: string): string {
+    if (val === null || !Number.isFinite(val)) return $t('market.na');
+    if (instrument?.market === 'forex' || instrument?.market === 'index') {
+      return val.toLocaleString($language === 'en' ? 'en-US' : 'id-ID', {
+        minimumFractionDigits: instrument.precision ?? 2,
+        maximumFractionDigits: instrument.precision ?? 2,
+      });
+    }
     if (cur === "%") {
       return `${val.toFixed(2)}%`;
     }
@@ -835,26 +735,15 @@
     })}`;
   }
 
+  function formatSourceTime(rawTs?: number): string {
+    if (rawTs == null || !Number.isFinite(rawTs) || rawTs <= 0) return $language === 'en' ? 'Time unavailable' : 'Waktu tidak tersedia';
+    return new Date(rawTs * 1000).toLocaleString($language === 'en' ? 'en-US' : 'id-ID', {
+      day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC',
+    }) + ' UTC';
+  }
+
   function formatXCoord(idx: number): string {
-    const rawTs = timeframeTimestamps && timeframeTimestamps[idx];
-    if (rawTs) {
-      const d = new Date(rawTs * 1000);
-      if (timeframe === '1D') {
-        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WITA';
-      } else if (timeframe === '1W' || timeframe === '1M') {
-        const dateStr = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
-        const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-        return `${dateStr}, ${timeStr} WITA`;
-      } else if (timeframe === 'YTD') {
-        return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-      } else {
-        return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-      }
-    }
-    if (timeframe === '1D') {
-      return `Pukul 10:${String(idx * 5 % 60).padStart(2, '0')} WITA`;
-    }
-    return `Sesi #${idx + 1}`;
+    return formatSourceTime(timeframeTimestamps[idx]);
   }
 
   function getCandlePeriodShort(tf: TimeframeOption): string {
@@ -877,33 +766,33 @@
     }
   }
 
-  function formatCandleXCoord(idx: number, rawTimestamp?: number): string {
-    const rawTs = rawTimestamp || (timeframeTimestamps && timeframeTimestamps[idx]);
-    if (!rawTs) {
-      if (timeframe === '1D') {
-        return $language === 'en'
-          ? `10:${String(idx * 5 % 60).padStart(2, '0')} WITA`
-          : `Pukul 10:${String(idx * 5 % 60).padStart(2, '0')} WITA`;
-      }
-      return $language === 'en' ? `Bar #${idx + 1}` : `Batang #${idx + 1}`;
+  function formatCandleRange(candle: Pick<ChartVolumePoint, 'time' | 'end_time'>): string {
+    return candle.end_time != null && candle.end_time !== candle.time
+      ? `${formatSourceTime(candle.time)} / ${formatSourceTime(candle.end_time)}`
+      : formatSourceTime(candle.time);
+  }
+
+  $: volumeAlignment = alignVolumeToPrice(volumeSeries,
+    chartType === 'candlestick' ? candles.map((c) => c.time) : timeframeTimestamps,
+    chartType === 'candlestick' ? candleCoords.map((c) => c.cx) : coords.map((c) => c.x));
+  $: volumeHoverIndices = volumeAlignment.hoverIndices;
+  $: volumeXPositions = volumeAlignment.xPositions;
+  $: volumeTimes = $language ? volumeSeries.map(formatCandleRange) : [];
+
+  function handleChartKeydown(event: KeyboardEvent): void {
+    const count = chartType === 'candlestick' ? candles.length : points.length;
+    if (count === 0) return;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      hoverIndex = Math.max(0, Math.min(count - 1, (hoverIndex ?? count - 1) + (event.key === 'ArrowRight' ? 1 : -1)));
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (hoverIndex === null) hoverIndex = count - 1;
+      isPinned = !isPinned;
+    } else if (event.key === 'Escape') {
+      isPinned = false;
+      hoverIndex = null;
     }
-    const d = new Date(rawTs * 1000);
-    if (timeframe === '1D') {
-      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) + ' WITA';
-    }
-    if (timeframe === '1W') {
-      const dateStr = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
-      const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-      return `${dateStr}, ${timeStr} WITA`;
-    }
-    if (timeframe === '1M' || timeframe === 'YTD') {
-      return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-    }
-    if (timeframe === '1Y' || timeframe === '3Y') {
-      const dateStr = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-      return `Pekan ${dateStr}`;
-    }
-    return d.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
   }
 
   function handlePointSelect(idx: number) {
@@ -938,21 +827,13 @@
           <span class="font-outfit font-extrabold text-2xl md:text-3xl text-white tracking-tight whitespace-nowrap">
             {formatYPrice(activePrice, activeAsset.currency)}
           </span>
-          <span
-            class={`text-xs sm:text-sm font-semibold inline-flex items-center gap-1 px-2.5 py-0.5 rounded whitespace-nowrap shrink-0 max-w-full ${
-              isPositive
-                ? "text-emerald-400 bg-emerald-500/10 border border-emerald-500/20"
-                : "text-rose-400 bg-rose-500/10 border border-rose-500/20"
-            }`}
-          >
-            {#if isPositive}
-              <TrendUp size={14} weight="bold" />
-              +{activeChange.toFixed(2)}%
-            {:else}
-              <TrendDown size={14} weight="bold" />
-              {activeChange.toFixed(2)}%
-            {/if}
-          </span>
+          {#if activeChange !== null}
+            <span class="text-xs sm:text-sm font-semibold inline-flex items-center gap-1 px-2.5 py-0.5 rounded border border-white/15 text-slate-200 whitespace-nowrap">
+              {#if isPositive}<TrendUp size={14} weight="bold" />{:else}<TrendDown size={14} weight="bold" />{/if}
+              {activeChange >= 0 ? '+' : ''}{activeChange.toFixed(2)}%
+            </span>
+          {/if}
+          {#if instrument?.market === 'forex' || activeAsset.currency === 'USDT'}<span class="text-sm text-slate-300">{activeAsset.currency}</span>{/if}
           {#if chartFearGreed && !isFiatChart}
             <span
               title={$language === 'en' ? 'Market Sentiment' : 'Sentimen Pasar'}
@@ -972,8 +853,9 @@
             type="button"
             title={$language === 'en' ? 'Candlestick chart' : 'Grafik candlestick'}
             aria-label={$language === 'en' ? 'Candlestick chart' : 'Grafik candlestick'}
+            disabled={candles.length === 0}
             on:click={() => (chartType = 'candlestick')}
-            class={`p-2 rounded transition-all cursor-pointer flex items-center justify-center ${
+            class={`min-w-11 min-h-11 p-2 rounded disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center ${
               chartType === 'candlestick'
                 ? "bg-[#E1242E] text-white shadow-sm"
                 : "text-slate-400 hover:text-white hover:bg-slate-800/60"
@@ -1028,12 +910,22 @@
       </div>
     </div>
 
-    <!-- SVG Clean Canvas (No Static X-Axis Clutter, Dynamic X & Y on Hover/Click) -->
-    <div class="relative w-full h-72 sm:h-80 md:h-[340px] select-none">
+    {#if chartError || chartResponse?.availability === 'stale' || chartResponse?.availability === 'partial'}
+      <p role="status" class="mb-2 text-sm text-slate-300">{chartError || ($language === 'en' ? 'Last verified or partial source data.' : 'Data sumber terverifikasi terakhir atau parsial.')}</p>
+    {/if}
+    <div class="relative w-full h-72 sm:h-80 md:h-[340px] select-none" role="group"
+      aria-label={$language === 'en' ? 'Price chart' : 'Chart harga'}>
+      {#if points.length > 0}
+      <button type="button" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-40 focus:min-h-11 focus:px-3 focus:rounded focus:bg-slate-900"
+        aria-label={$language === 'en' ? 'Explore chart data. Arrow keys select a bar; Enter pins it; Escape clears selection.' : 'Baca data chart. Tombol panah memilih batang; Enter mengunci; Escape melepas.'}
+        on:keydown={handleChartKeydown} on:click={() => handlePointSelect(hoverIndex ?? (chartType === 'candlestick' ? candles.length : points.length) - 1)}>
+        <span aria-live="polite">{formatYPrice(currentHoverCandle?.raw.close ?? currentHoverPoint?.val ?? activePrice, activeAsset.currency)} {formatSourceTime(currentHoverCandle?.raw.time ?? timeframeTimestamps[hoverIndex ?? points.length - 1])}</span>
+      </button>
       <svg
         role="img"
         aria-label={`Grafik Pergerakan ${activeAsset.name}`}
         viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+        preserveAspectRatio="none"
         class="w-full h-full overflow-visible"
         on:mouseleave={() => { if (!isPinned) hoverIndex = null; }}
       >
@@ -1277,7 +1169,6 @@
               r="7"
               fill={lastCandleCoord.color}
               opacity="0.4"
-              class="animate-ping"
             />
             <circle
               cx={lastCandleCoord.cx}
@@ -1297,7 +1188,6 @@
               r="7"
               fill={strokeColor}
               opacity="0.4"
-              class="animate-ping"
             />
             <circle
               cx={lastCoord.x}
@@ -1391,7 +1281,7 @@
           <div class="flex items-center justify-between text-[11px] text-slate-400 mb-2 pb-1.5 border-b border-slate-800">
             <div class="flex items-center gap-1.5">
               <Clock size={12} class="text-[#E1242E]" />
-              <span>{formatCandleXCoord(c.idx, c.raw.time)}</span>
+              <span>{formatCandleRange(c.raw)}</span>
             </div>
             <div class="flex items-center gap-1.5">
               <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-amber-400 border border-slate-700/60 font-semibold">
@@ -1423,12 +1313,12 @@
             </div>
           </div>
 
-          {#if c.raw.volume && c.raw.volume > 0}
-            <div class="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-800/80">
-              <span class="text-slate-500">Vol:</span>
-              <span>{c.raw.volume.toLocaleString('id-ID')}</span>
-            </div>
-          {/if}
+          <div class="flex items-center justify-between gap-2 text-[11px] text-slate-300 pt-1 border-t border-slate-800/80">
+            <span>Volume:</span>
+            <span>{hasKnownVolume && c.raw.volume != null && Number.isFinite(c.raw.volume) && c.raw.volume >= 0
+              ? `${c.raw.volume.toLocaleString($language === 'en' ? 'en-US' : 'id-ID')} ${volumeMetadata.unit}`
+              : ($language === 'en' ? 'Unavailable' : 'Tidak tersedia')}</span>
+          </div>
 
           <!-- Interaction Hint -->
           <div class="text-[9px] text-slate-500 mt-1.5 flex items-center gap-1">
@@ -1462,7 +1352,7 @@
         </div>
       {/if}
 
-      <!-- Solo Floating TradingView Button (20% Larger & Hugging Chart Curve) -->
+      {#if tvChartUrl}
       <a
         href={tvChartUrl}
         target="_blank"
@@ -1476,6 +1366,17 @@
           class="w-full h-full object-contain filter drop-shadow-sm select-none pointer-events-none group-hover:scale-105 transition-transform"
         />
       </a>
+      {/if}
+      {:else}
+        <div role="status" class="flex h-full flex-col items-center justify-center gap-3 px-4 text-center text-sm text-slate-300">
+          <p>{isTimeframeLoading ? ($language === 'en' ? 'Loading verified chart data...' : 'Memuat data chart terverifikasi...') : chartError || ($language === 'en' ? 'Chart data unavailable for this instrument and interval.' : 'Data chart tidak tersedia untuk instrumen dan interval ini.')}</p>
+          {#if !isTimeframeLoading}
+            <button type="button" class="min-h-11 rounded border border-slate-500 px-4 cursor-pointer hover:bg-slate-800" on:click={forceRefreshChart}>
+              {$language === 'en' ? 'Retry chart' : 'Coba lagi chart'}
+            </button>
+          {/if}
+        </div>
+      {/if}
     </div>
 
     <!-- Compact Technical Indicator Toggle Bar + Stacked Sub-Panes Below Price Chart -->
@@ -1485,7 +1386,7 @@
         <button
           type="button"
           on:click={() => (showSMC = !showSMC)}
-          class={`px-2.5 py-1 rounded border transition-all cursor-pointer ${
+          class={`min-w-11 min-h-11 px-2.5 py-1 rounded border transition-all cursor-pointer ${
             showSMC
               ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 font-semibold'
               : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
@@ -1496,7 +1397,7 @@
         <button
           type="button"
           on:click={() => (showSMA = !showSMA)}
-          class={`px-2.5 py-1 rounded border transition-all cursor-pointer ${
+          class={`min-w-11 min-h-11 px-2.5 py-1 rounded border transition-all cursor-pointer ${
             showSMA
               ? 'bg-orange-500/10 text-orange-300 border-orange-500/30 font-semibold'
               : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
@@ -1507,7 +1408,7 @@
         <button
           type="button"
           on:click={() => (showBB = !showBB)}
-          class={`px-2.5 py-1 rounded border transition-all cursor-pointer ${
+          class={`min-w-11 min-h-11 px-2.5 py-1 rounded border transition-all cursor-pointer ${
             showBB
               ? 'bg-blue-500/10 text-blue-300 border-blue-500/30 font-semibold'
               : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
@@ -1518,7 +1419,7 @@
         <button
           type="button"
           on:click={() => (showRSI = !showRSI)}
-          class={`px-2.5 py-1 rounded border transition-all cursor-pointer ${
+          class={`min-w-11 min-h-11 px-2.5 py-1 rounded border transition-all cursor-pointer ${
             showRSI
               ? 'bg-sky-500/10 text-sky-300 border-sky-500/30 font-semibold'
               : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
@@ -1526,10 +1427,18 @@
         >
           RSI (14)
         </button>
+        <!-- Volume option temporarily hidden at the user's request.
+        <button type="button" aria-pressed={showVolume}
+          title={hasKnownVolume ? `Volume (${volumeMetadata.unit})` : volumeUnavailableText}
+          on:click={() => (showVolume = !showVolume)}
+          class={`min-w-11 min-h-11 px-2.5 py-1 rounded border text-slate-200 cursor-pointer hover:bg-slate-800 active:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-300 ${showVolume ? 'bg-slate-700 border-slate-400' : 'bg-slate-950 border-slate-500'}`}>
+          {$t('market.volume')}
+        </button>
+        -->
         <button
           type="button"
           on:click={() => (showMAReversal = !showMAReversal)}
-          class={`px-2.5 py-1 rounded border transition-all cursor-pointer ${
+          class={`min-w-11 min-h-11 px-2.5 py-1 rounded border transition-all cursor-pointer ${
             showMAReversal
               ? 'bg-amber-500/10 text-amber-300 border-amber-500/30 font-semibold'
               : 'bg-slate-950/70 text-slate-500 border-white/5 hover:text-slate-300'
@@ -1560,7 +1469,9 @@
               <button
                 type="button"
                 on:click={() => (maType = mt)}
-                class={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer transition-colors ${
+                disabled={mt === 'VWMA' && !hasCompleteVolume}
+                title={mt === 'VWMA' && !hasCompleteVolume ? $t('market.vwmaUnavailable') : mt}
+                class={`min-w-11 min-h-11 px-1.5 py-0.5 rounded text-[10px] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 transition-colors ${
                   maType === mt ? 'bg-slate-800 text-amber-300 font-bold' : 'text-slate-500 hover:text-slate-300'
                 }`}
               >
@@ -1572,21 +1483,35 @@
       </div>
     </div>
 
-    {#if !$$slots['right-panel']}
-      <ChartIndicatorSubPanes
-        {showRSI}
-        {showMAReversal}
-        {rsiSeries}
-        maReversal={maReversalData}
-        totalBars={candles.length}
-        {chartType}
-        {hoverIndex}
-        {svgWidth}
-        {paddingLeft}
-        {paddingRight}
-        {chartWidth}
-      />
+    <!-- Keep the availability notice hidden with the Volume option.
+    {#if !showVolume && !isTimeframeLoading && !isRefreshing && !hasKnownVolume}
+      <p class="mt-2 text-xs text-slate-300">Volume: {volumeUnavailableText}</p>
     {/if}
+    -->
+    <ChartIndicatorSubPanes
+      showRSI={!$$slots['right-panel'] && showRSI}
+      showMAReversal={!$$slots['right-panel'] && showMAReversal && candles.length >= 3}
+      {showVolume}
+      {volumeSeries}
+      volumeLoading={isTimeframeLoading || isRefreshing}
+      volumeMessage={volumeUnavailableText}
+      {volumeMetadata}
+      {volumeXPositions}
+      {volumeHoverIndices}
+      {volumeTimes}
+      onHoverIndex={(idx) => { if (!isPinned) hoverIndex = idx; }}
+      onSelectIndex={handlePointSelect}
+      onNavigate={handleChartKeydown}
+      {rsiSeries}
+      maReversal={maReversalData}
+      totalBars={chartType === 'candlestick' ? candles.length : points.length}
+      {chartType}
+      {hoverIndex}
+      {svgWidth}
+      {paddingLeft}
+      {paddingRight}
+      {chartWidth}
+    />
 
     <!-- Authoritative Data Source Attribution Footer (Clickable Text Link) -->
     <div class="mt-3 pt-2.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 font-mono select-none">
@@ -1607,8 +1532,10 @@
           <span class="text-slate-300 font-semibold">{srcMeta.name}</span>
         {/if}
       </div>
-      <div class="flex items-center gap-2">
-        <span class="text-emerald-400/90 font-bold">1L: {selectedInterval} · {timeframe}</span>
+      <div class="flex flex-wrap items-center gap-2">
+        {#if displayedAsOf != null}<span>{$t('market.asOf')}: {formatSourceTime(displayedAsOf)}</span>{/if}
+        {#if chartResponse?.aggregated_for_display}<span>{$language === 'en' ? 'Aggregated source bars' : 'Agregasi batang sumber'}</span>{/if}
+        <span class="text-slate-300 font-semibold">1L: {selectedInterval} · {timeframe}</span>
       </div>
     </div>
 
@@ -1621,14 +1548,15 @@
     {/if}
   </div>
 
-  {#if $$slots['right-panel'] && (showRSI || showMAReversal) && candles.length >= 3}
+  {#if $$slots['right-panel'] && ((showRSI && points.length >= 3) || (showMAReversal && candles.length >= 3))}
     <div class="mt-4 bg-[#0A0E17] border border-white/10 rounded px-4 pb-4 pt-1 shadow-xl">
       <ChartIndicatorSubPanes
         {showRSI}
-        {showMAReversal}
+        showMAReversal={showMAReversal && candles.length >= 3}
+        showVolume={false}
         {rsiSeries}
         maReversal={maReversalData}
-        totalBars={candles.length}
+        totalBars={chartType === 'candlestick' ? candles.length : points.length}
         {chartType}
         {hoverIndex}
         {svgWidth}

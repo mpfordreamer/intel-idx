@@ -20,6 +20,10 @@ CSV_PATH = Path(__file__).resolve().parent.parent.parent / "rag" / "us.csv"
 SNP500_MD_DIR = Path(__file__).resolve().parent.parent.parent / "rag" / "snp500"
 
 
+class USUniverseUnavailableError(ValueError):
+    """The configured constituent file cannot supply a usable universe."""
+
+
 class USStockService:
     """
     Service Layer encapsulating all S&P 500 and Wall Street equity operations.
@@ -61,6 +65,15 @@ class USStockService:
             logger.error(f"Failed to parse S&P 500 CSV: {e}")
 
         return records
+
+    def get_constituent_symbols(self) -> list[str]:
+        """Return the locally configured universe, without a broad-market fallback."""
+        if not CSV_PATH.is_file():
+            raise FileNotFoundError('Local S&P 500 universe is unavailable')
+        symbols = sorted({r['ticker'] for r in self._load_snp500_records() if r.get('ticker')})
+        if not symbols:
+            raise USUniverseUnavailableError('Local S&P 500 universe is empty or unreadable')
+        return symbols
 
     async def search_stocks(
         self,
