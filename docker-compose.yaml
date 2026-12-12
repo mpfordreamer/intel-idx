@@ -7,7 +7,6 @@ services:
       - .dockerenv
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-idx_intel}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-Parawangsa02.}
       POSTGRES_DB: ${POSTGRES_DB:-idx_intel_db}
     ports:
       - "5432:5432"
@@ -72,7 +71,7 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       HERMES_BASE_URL: ${HERMES_BASE_URL:-http://host.docker.internal:8642/v1}
       HERMES_CHAT_ENDPOINT: ${HERMES_CHAT_ENDPOINT:-http://host.docker.internal:8642/v1/chat/completions}
-      HERMES_API_KEY: ${HERMES_API_KEY:-hermes-secret-api-key-2026}
+      HERMES_API_KEY: ${HERMES_API_KEY:-}
       HERMES_MODEL: ${HERMES_MODEL:-hermes}
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
     extra_hosts:
@@ -120,7 +119,7 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       HERMES_BASE_URL: ${HERMES_BASE_URL:-http://host.docker.internal:8642/v1}
       HERMES_CHAT_ENDPOINT: ${HERMES_CHAT_ENDPOINT:-http://host.docker.internal:8642/v1/chat/completions}
-      HERMES_API_KEY: ${HERMES_API_KEY:-hermes-secret-api-key-2026}
+      HERMES_API_KEY: ${HERMES_API_KEY:-}
       HERMES_MODEL: ${HERMES_MODEL:-hermes}
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
     extra_hosts:

@@ -21,6 +21,10 @@ Autonomous AI Agent Backend for IDX Corporate Action Intelligence & WhatsApp Ale
 
 ## Getting Started
 
+For production Docker deployments, configure `POSTGRES_PASSWORD` and any required
+gateway credentials in the ignored `.dockerenv` file. PostgreSQL receives its password
+directly from that file; no shared password is bundled in Compose.
+
 ### 1. Installation
 ```bash
 pip install -e .
@@ -36,10 +40,9 @@ alembic upgrade head
 uvicorn app.main:app --host 0.0.0.0 --port 8002 --reload
 ```
 
-### 4. Run Automated Unit Tests
-```bash
-pytest tests/ -v
-```
+### 4. Verification
+The `production` branch excludes test suites. Run maintained regression tests from
+`develop` or `dev-mahesta`; production retains the frontend `check` and `build` commands.
 
 ## Documentation & Developer Integration
 - **[Official API Whitelist & Developer Integration Guide](file:///c:/Users/dewam/Dokumen/Project%20AI%20and%20Website/Ternak-AI/Invest-Automation/docs/api_whitelist.md)**: Katalog lengkap seluruh endpoint REST API, level hak akses (Public, Protected, Operational), format request/response, dan contoh curl.

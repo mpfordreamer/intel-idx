@@ -38,7 +38,15 @@ backend/.venv/
 htmlcov/
 *.log
 tests/
+test/
+__tests__/
 backend/tests/
+frontend/tests/
+Database
+payload.json
+.env
+.env.*
+.dockerenv
 
 # IDE & OS Specific Files
 .vscode/

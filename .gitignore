@@ -14,7 +14,10 @@
 *.key
 *.pem
 *.cert
+*.p12
+*.pfx
 credentials/
+secrets/
 hermes-agent/
 hermes-agent/**
 
@@ -137,10 +140,10 @@ Thumbs.db
 *.swp
 *.swo
 
-# Keep ad-hoc tests local; whitelist only maintained feature regressions.
+# Production excludes test suites and local scratch files.
 presentation/
-backend/tests/*
-!backend/tests/conftest.py
-!backend/tests/test_market_performance.py
-!backend/tests/test_market_movers.py
-!backend/tests/test_chart_volume.py
+tests/
+test/
+__tests__/
+/Database
+/payload.json

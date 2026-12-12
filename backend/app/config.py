@@ -110,7 +110,7 @@ class Settings(BaseSettings):
     HERMES_API_URL: str | None = Field(default=None, description="Hermes base API URL (without /v1)")
     HERMES_CHAT_ENDPOINT: str | None = Field(default=None, description="Hermes chat completions endpoint")
     HERMES_GATEWAY_URL: str | None = Field(default=None, description="Hermes Gateway base URL")
-    HERMES_API_KEY: str = Field(default="hermes-secret-api-key-2026", description="API Key for Hermes authentication")
+    HERMES_API_KEY: str = Field(default="", description="API Key for Hermes authentication")
     HERMES_MODEL: str = Field(default="hermes", description="Target Hermes Model name")
     HERMES_API_SERVER_KEY: str | None = Field(default=None, description="API server key for Hermes Gateway")
 
