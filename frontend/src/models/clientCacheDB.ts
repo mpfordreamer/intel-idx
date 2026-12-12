@@ -14,7 +14,8 @@
  * - Durability: Write promises resolve strictly upon transaction 'oncomplete'.
  */
 
-import type { CandleDataPoint } from "./stockGrid.types";
+import type { CandleDataPoint, ChartVolumePoint, ChartMarket, MarketDataAvailability, VolumeKind } from "./stockGrid.types";
+import { getChartVolumeSeries } from '../utils/marketPanels';
 
 export type AssetCategory = "BTC" | "IHSG" | "SPX" | "XAU";
 
@@ -39,13 +40,24 @@ export interface CachedChartSeries {
   ticker: string;
   timeframe: string;
   points: number[];
-  timestamps?: number[];
+  timestamps: number[];
   candles?: CandleDataPoint[];
-  current_price: number;
-  min_val: number;
-  max_val: number;
+  volume_points?: ChartVolumePoint[];
+  current_price: number | null;
+  min_val: number | null;
+  max_val: number | null;
   currency: string;
-  source?: string;
+  source: string;
+  status: string;
+  market?: ChartMarket;
+  availability?: MarketDataAvailability;
+  reason?: string | null;
+  as_of?: number | null;
+  volume_kind?: VolumeKind;
+  volume_unit?: string | null;
+  volume_source?: string | null;
+  volume_reason?: string | null;
+  aggregated_for_display?: boolean;
   cached_at: number;
 }
 
@@ -219,16 +231,41 @@ export async function saveAssetTimeframeChart(
     const storeName = STORE_MAP[asset];
     if (!storeName) return;
 
+    const points: number[] = chartData?.points;
+    const timestamps: number[] = chartData?.timestamps;
+    const source = typeof chartData?.source === 'string' ? chartData.source : '';
+    if (
+      !Array.isArray(points) || points.length === 0 ||
+      !Array.isArray(timestamps) || timestamps.length !== points.length ||
+      points.some((p) => !Number.isFinite(p)) ||
+      timestamps.some((ts) => !Number.isFinite(ts) || ts <= 0) ||
+      !source || source.startsWith('postgresql_ssot_') ||
+      chartData.availability === 'unavailable'
+    ) return;
+
     const item: CachedChartSeries = {
       id: timeframe.toUpperCase(),
       ticker: asset,
-      timeframe: timeframe.toUpperCase(),
-      points: chartData.points || [],
-      timestamps: chartData.timestamps || [],
-      current_price: chartData.current_price || chartData.points?.[chartData.points.length - 1] || 0,
-      min_val: chartData.min_val || Math.min(...(chartData.points || [0])),
-      max_val: chartData.max_val || Math.max(...(chartData.points || [1])),
-      currency: chartData.currency || "USD",
+      timeframe: chartData.timeframe ?? timeframe.toUpperCase(),
+      points: [...points],
+      timestamps: [...timestamps],
+      candles: Array.isArray(chartData.candles) ? chartData.candles : [],
+      volume_points: getChartVolumeSeries(chartData),
+      current_price: Number.isFinite(chartData.current_price) ? chartData.current_price : points[points.length - 1],
+      min_val: Number.isFinite(chartData.min_val) ? chartData.min_val : Math.min(...points),
+      max_val: Number.isFinite(chartData.max_val) ? chartData.max_val : Math.max(...points),
+      currency: chartData.currency ?? (asset === 'IHSG' ? 'IDR' : 'USD'),
+      source,
+      status: chartData.status ?? 'success',
+      market: chartData.market,
+      availability: chartData.availability,
+      reason: chartData.reason,
+      as_of: chartData.as_of ?? null,
+      volume_kind: chartData.volume_kind,
+      volume_unit: chartData.volume_unit ?? null,
+      volume_source: chartData.volume_source ?? null,
+      volume_reason: chartData.volume_reason ?? null,
+      aggregated_for_display: chartData.aggregated_for_display,
       cached_at: Date.now(),
     };
 

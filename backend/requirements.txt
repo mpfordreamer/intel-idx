@@ -32,6 +32,7 @@ apscheduler>=3.10.4
 
 # Security, Logging & Helpers
 python-dotenv>=1.0.1
+tzdata>=2025.2
 structlog>=24.1.0
 
 # Testing & Dev

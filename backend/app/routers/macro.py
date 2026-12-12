@@ -29,6 +29,8 @@ from app.schemas.council_schema import (
     MacroRegimeResponse,
 )
 from app.utils.logger import get_logger
+from app.schemas.market_data_schema import ChartMarket, ForexOverviewResponse
+from app.services.market_overview_service import MarketOverviewService
 
 logger = get_logger("routers.macro")
 
@@ -110,6 +112,15 @@ async def get_commodities_charts(
         )
 
 
+@router.get('/forex', response_model=ForexOverviewResponse)
+async def get_forex_overview(force_refresh: bool = Query(default=False)):
+    try:
+        return await MarketOverviewService.get_forex_overview(force_refresh=force_refresh)
+    except Exception:
+        logger.error('Forex overview failed', exc_info=True)
+        raise HTTPException(status_code=500, detail='Forex overview unavailable')
+
+
 @router.get(
     "/charts/{ticker:path}",
     summary="Get multi-timeframe chart points (1D, 1W, 1M, YTD, 1Y, 3Y, 5Y) with selectable candle interval",
@@ -119,6 +130,8 @@ async def get_multi_timeframe_chart(
     ticker: str,
     timeframe: str = Query(default="1D", description="Timeframe: '1D', '1W', '1M', 'YTD', '1Y', '3Y', or '5Y'"),
     interval: str | None = Query(default=None, description="Optional candle duration: '1m', '5m', '15m', '30m', '1h', '4h', '1D', '1W', '1M'"),
+    market: ChartMarket | None = Query(default=None),
+    strict_data: bool = Query(default=False),
 ):
     """
     Returns time series close points, OHLCV candles, and metadata for interactive SVG charts.
@@ -126,12 +139,17 @@ async def get_multi_timeframe_chart(
     """
     from app.services.market_data_service import MarketDataService
     try:
-        return await MarketDataService.get_chart_data(ticker=ticker, timeframe=timeframe, interval=interval)
+        return await MarketDataService.get_chart_data(
+            ticker=ticker, timeframe=timeframe, interval=interval,
+            market=market, strict_data=strict_data,
+        )
+    except ValueError:
+        raise HTTPException(status_code=422, detail='Invalid chart request')
     except Exception as e:
         logger.error(f"[ROUTER_ERROR] Error fetching chart data for {ticker}: {e}", endpoint=f"/charts/{ticker}", ticker=ticker, timeframe=timeframe, error=str(e), exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to fetch chart data: {str(e)}",
+            detail="Chart data unavailable",
         )
 
 

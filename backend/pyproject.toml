@@ -30,6 +30,7 @@ dependencies = [
     "redis>=5.0.4",
     "apscheduler>=3.10.4",
     "python-dotenv>=1.0.1",
+    "tzdata>=2025.2",
     "structlog>=24.1.0",
 ]
 

@@ -28,6 +28,8 @@
 
 | Method | Endpoint | Fungsi | Service Boundary |
 | :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/idx/indices` | Tabel benchmark global untuk view IHSG; returns calendar/session, SMA50/200, provenance dan coverage | `MarketOverviewService.get_indices_overview(...)` |
+| `GET` | `/api/v1/idx/stocks/movers` | Top10 gainers/losers dari eligible snapshot common stocks IDX, bukan grid pagination; coverage partial dilabel | `MarketOverviewService.get_stock_movers("idx", ...)` |
 | `GET` | `/api/v1/idx/sectors` | Status rekomendasi, stance, skor, dan katalis 11 sektor resmi BEI | `SectorIntelligenceService.get_latest_recommendations("idx")` |
 | `GET` | `/api/v1/idx/stocks/{ticker}` | **All-in-One**: Profil emiten, kepemilikan konglomerat, skor Piotroski F-Score (0-9), Altman Z-Score, Buffett Moat, Lynch GARP, dan `social_text` | `IDXStockService.get_stock_detail(ticker)` |
 | `GET` | `/api/v1/idx/stocks` | Pencarian multi-kriteria 955 emiten (`?q=...`), pohon konglomerasi (`?view=conglomerates`), atau statistik pasar (`?view=stats`) | `IDXStockService.search_stocks(query, view, limit)` |
@@ -44,6 +46,8 @@
 
 | Method | Endpoint | Fungsi | Service Boundary |
 | :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/us/indices` | Benchmark global untuk view US; menggunakan service/cache yang sama dengan IDX indices | `MarketOverviewService.get_indices_overview(...)` |
+| `GET` | `/api/v1/us/stocks/movers` | Top10 gainers/losers dari snapshot yang dicocokkan ke CSV S&P 500 lokal; bukan seluruh saham US | `MarketOverviewService.get_stock_movers("us", ...)` |
 | `GET` | `/api/v1/us/sectors` | Rekomendasi sektor bursa Wall Street & benchmark ETF (Mega-Tech, Semis, S&P 500) | `SectorIntelligenceService.get_latest_recommendations("sp500")` |
 | `GET` | `/api/v1/us/stocks/{ticker}` | **All-in-One**: Valuasi Wall Street (Forward P/E, PEG ratio, FCF yield, Buffett Moat, Lynch GARP, S&P 500 metadata) dan `social_text` | `USStockService.get_stock_detail(ticker)` |
 | `GET` | `/api/v1/us/stocks` | Pencarian multi-kriteria 503 saham konstituen S&P 500 (`?q=...`, `?sector=...`) dari `backend/rag/us.csv` | `USStockService.search_stocks(query, sector, limit)` |
@@ -55,6 +59,7 @@
 
 | Method | Endpoint | Fungsi | Service Boundary |
 | :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/macro/forex` | Sepuluh pasangan forex: quote/daily history Yahoo, returns, sparkline30d dan range52w; source snapshot, bukan streaming tick | `MarketOverviewService.get_forex_overview(...)` |
 | `GET` | `/api/v1/macro/overview` | **Dashboard Terpadu**: Emas Spot, Bitcoin, 12 harga komoditas fisik dunia, dan Top Gainers/Losers dalam JSON dan `social_text` | `MacroService.get_overview(session)` |
 | `GET` | `/api/v1/macro/commodities/{key}` | Analisis mendalam 1 komoditas spesifik (`tin`, `gold`, `crude_oil`, `copper`, dll.) beserta berita pendukungnya | `MacroService.get_commodity_detail(key)` |
 | `GET` | `/api/v1/macro/news` | Feed berita makroekonomi global (The Fed, CPI, DXY, tarif Trump, energi) | `MacroService.get_news()` |
@@ -123,11 +128,24 @@
 | Method | Endpoint | Protokol | Fungsi & Spesifikasi |
 | :--- | :--- | :--- | :--- |
 | `WS` | `/ws/market-stream` | Full Duplex WebSocket (RFC 6455) | Siaran tick data real-time setiap **1 detik** untuk IHSG, S&P 500, BTC, dan XAU. Mendukung subscription `{"action": "subscribe", "assets": [...]}` dan heartbeat `ping/pong`. |
-| `GET` | `/api/v1/macro/charts/{ticker}` | REST (HTTP JSON) | Mengembalikan array titik candle multi-timeframe (`?timeframe=1D|1W|1M|1Y`) untuk grafik interaktif. |
+| `GET` | `/api/v1/macro/charts/{ticker}` | REST (HTTP JSON) | Chart multi-timeframe; optional `market=index|forex|idx|us` dan `strict_data=true` menolak generated/baseline data. Strict response menambah `volume_points` bertimestamp yang tidak bergantung pada kelengkapan OHLC; volume nullable dan `volume_kind/unit/source` membedakan shares, base asset, contracts dan unavailable. |
 | `GET` | `/api/v1/macro/barometer` | REST (HTTP JSON) | Snapshot real-time 4 aset barometer langsung dari PostgreSQL `realtime_market_quotes`. |
 | `GET` | `/api/v1/macro/advisor/rl-metrics` | REST (HTTP JSON) | Dashboard metrik evaluasi Hybrid RL (Brier Score, Rank IC, Sortino, Max DD, Rule Lift, Status Shrinkage Hedge). |
 
 ---
+
+### 8a. Kontrak panel performance, movers dan indikator Volume
+
+- Lima endpoint panel di atas menerima `force_refresh` boolean; stock panel menjadi milik router IDX/US, bukan endpoint baru dalam Macro. Literal `/stocks/movers` didaftarkan sebelum wildcard ticker. Existing routes tetap tersedia.
+- Overview memakai envelope `rows`, sedangkan movers memakai `market/gainers/losers`. Metadata `source/fetched_at/as_of/availability/error/coverage` disertakan; `availability` adalah `available|partial|stale|unavailable`. Cache tidak memperbarui source timestamp saat data lama disajikan. Baris menyertakan timezone sumber yang tervalidasi atau null; waktu tampilan tidak mengubah kalender perhitungan exchange.
+- Quote, daily history, return, OHLC, volume, range52W dan ranking tidak memakai hardcoded/dummy values. Symbol/name/precision adalah registry instrumen, bukan seed harga. Missing period/volume berbeda dari nol.
+- Forex berasal dari Yahoo Finance chart v8, melalui existing backend HTTP client/cache/pacing. Harga terakhir memakai metadata provider; returns memakai actual daily-session baselines, sparkline memakai 30 hari kalender. Snapshot/cache server 300 detik bukan feed forex tick-by-tick atau jaminan tanpa delay/SLA. Restriction/429 menghasilkan stale/unavailable, bukan request spam atau numeric fallback.
+- IDX ranking mengikuti received common-stock snapshot dan menyatakan coverage bila truncated. US ranking hanya memakai symbols CSV S&P500 lokal yang benar-benar matched; tidak menjamin CSV adalah constituent resmi paling mutakhir. Maksimal10 setiap arah dan maksimal20 selected-symbol histories; tidak padding jika data kurang.
+- Valid request dengan data source gagal dapat mengembalikan200 berlabel unavailable/partial. Invalid query422, unexpected internal error500; CSV US missing/empty503, tanpa fallback seluruh US. Authentication/rate policy existing tetap berlaku.
+- UI Volume adalah toggle optional default OFF seperti RSI/BB, memakai histogram pada sub-pane/y-scale terpisah dengan X/time yang sama dengan harga. Klik/Enter/Space selalu toggle, termasuk saat loading/unavailable; action ini tidak memulai provider request. ON menampilkan histogram asli atau pesan loading/error/unavailable, OFF menghapus pane. Volume hanya dirender sekali pada primary chart column, termasuk saat ada right-panel. Shares/base asset/contracts tidak dicampur. Price Binance pada strict chart tetap berquote USDT, tanpa konversi fiat USD. PAXG volume dilabel unit base asset, bukan ounce emas; Yahoo FX/index tidak diberi unit/tick volume secara tebakan. Volume unavailable tidak diganti dengan market cap, `volume_24h` atau jumlah WebSocket pesan.
+- Strict response menambah `volume_points: [{time, volume, end_time?, source_bar_count?}]`, independent dari OHLC: close-only price tidak dibuatkan candles palsu dan tetap mempertahankan volume sumber bertimestamp. `time` adalah epoch seconds sumber; finite nonnegative `volume` mempertahankan zero, missing/invalid tetap null. Agregasi memakai volume dari final price-candle groups; close-only memakai observasi line-price sebenarnya. Unit/source metadata tetap authoritative, timestamp yang tidak cocok tidak diinterpolasi, dan VWMA tetap memerlukan OHLC candles dengan volume lengkap.
+- Strict client cache memakai namespace `real-v2` dan menyimpan candles/volume_points/source/volume metadata tanpa IndexedDB migration atau penghapusan user data. Old API response tanpa field baru boleh fallback ke genuine candle volume; explicit empty `volume_points: []` tidak ditimpa fallback. Genuine flat data tetap valid. Agregasi contiguous OHLCV mempertahankan interval coverage dan missing values; sampled bars tidak diklaim sebagai total interval.
+- Unit/negative fixtures dan manual API/UI command hand-off berada dalam implementation plan; belum merupakan klaim live-provider availability atau hasil runtime.
 
 ### 🌐 9. Katalog Sumber Data Terbuka (Open-Source / Free Data Provenance)
 

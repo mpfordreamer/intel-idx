@@ -11,6 +11,7 @@ from app.utils.redis import get_redis_client
 from app.utils.circuit_breaker import CircuitBreaker
 from app.utils.http_client import get_http_client
 from app.repositories.fundamental_repository import FundamentalRepository
+from app.schemas.market_data_schema import EquitySnapshotResult
 
 logger = get_logger("services.fundamental_scraper")
 
@@ -134,6 +135,111 @@ class FundamentalScraperService:
     # =====================================================================
     # 1. 🇮🇩 BEI (IDX) LIVE FUNDAMENTAL SCRAPER
     # =====================================================================
+
+    _equity_loop: asyncio.AbstractEventLoop | None = None
+    _equity_locks: dict[str, asyncio.Lock] = {}
+    _equity_snapshots: dict[str, EquitySnapshotResult] = {}
+
+    @staticmethod
+    def _equity_aliases(symbol: str) -> set[str]:
+        aliases = {symbol.upper()}
+        if len(symbol) > 2 and symbol[-2] in '.-' and symbol[-1] in 'AB':
+            aliases.add(symbol[:-2] + ('.' if symbol[-2] == '-' else '-') + symbol[-1])
+        return aliases
+
+    @classmethod
+    async def fetch_market_equity_snapshot(
+        cls, market: str, symbols: list[str] | None = None, force_refresh: bool = False,
+    ) -> EquitySnapshotResult:
+        if market not in ('idx', 'us') or (market == 'us' and not symbols):
+            raise ValueError('An explicit supported equity universe is required')
+        loop = asyncio.get_running_loop()
+        if cls._equity_loop is not loop:
+            cls._equity_loop, cls._equity_locks = loop, {}
+        signature = hashlib.sha256('|'.join(sorted(symbols or [])).encode()).hexdigest()[:16]
+        key = f'{market}:{signature}'
+        requested = int(time.time())
+        previous = cls._equity_snapshots.get(key)
+        if previous and not force_refresh and 0 <= time.time() - previous.fetched_at < 60:
+            return previous.model_copy(deep=True)
+        async with cls._equity_locks.setdefault(key, asyncio.Lock()):
+            previous = cls._equity_snapshots.get(key)
+            if previous and (previous.fetched_at >= requested or (
+                not force_refresh and 0 <= time.time() - previous.fetched_at < 60
+            )):
+                return previous.model_copy(deep=True)
+            result = EquitySnapshotResult(market=market, fetched_at=int(time.time()))
+            aliases = {alias for symbol in symbols or [] for alias in cls._equity_aliases(symbol)}
+            columns = ['name', 'description', 'close', 'change', 'volume', 'exchange',
+                       'currency_code']
+            filters = [
+                {'left': 'type', 'operation': 'equal', 'right': 'stock'},
+                {'left': 'subtype', 'operation': 'in_range', 'right': ['common', '']},
+            ]
+            if market == 'us':
+                filters.append({'left': 'name', 'operation': 'in_range', 'right': sorted(aliases)})
+            payload = {
+                'filter': filters, 'options': {'lang': 'en'},
+                'markets': ['indonesia' if market == 'idx' else 'america'],
+                'symbols': {'query': {'types': []}, 'tickers': []}, 'columns': columns,
+                'sort': {'sortBy': 'close', 'sortOrder': 'desc'}, 'range': [0, 1000],
+            }
+            try:
+                if not await CircuitBreaker.can_execute('scraper:tradingview'):
+                    raise RuntimeError('provider_rate_limited')
+                client = get_http_client()
+                url = (cls._IDX_SCANNER_URL if market == 'idx'
+                       else 'https://scanner.tradingview.com/america/scan')
+                response = await client.post(url, json=payload, headers={
+                    **cls.HEADERS, 'Content-Type': 'application/json',
+                }, timeout=12.0)
+                response.raise_for_status()
+                body = response.json()
+                if not isinstance(body, dict) or not isinstance(body.get('data'), list):
+                    raise ValueError('invalid_provider_payload')
+                rows = []
+                for entry in body['data']:
+                    values = entry.get('d') if isinstance(entry, dict) else None
+                    if not isinstance(values, list):
+                        continue
+                    fields = dict(zip(columns, values))
+                    full_symbol = str(entry.get('s') or '')
+                    symbol = str(fields.get('name') or full_symbol.split(':')[-1]).upper()
+                    if not symbol or (market == 'us' and symbol not in aliases):
+                        continue
+                    price = cls._safe_float(fields.get('close'), None)
+                    change = cls._safe_float(fields.get('change'), None)
+                    if price is None or price <= 0 or change is None:
+                        continue
+                    volume = cls._safe_float(fields.get('volume'), None)
+                    rows.append({
+                        'symbol': symbol, 'name': str(fields.get('description') or symbol),
+                        'price': price, 'change_pct': change,
+                        'volume': volume if volume is not None and volume >= 0 else None,
+                        'exchange': str(fields.get('exchange') or full_symbol.split(':')[0]),
+                        'currency': str(fields.get('currency_code') or (
+                            'IDR' if market == 'idx' else 'USD')),
+                    })
+                total = cls._safe_float(body.get('totalCount'))
+                source_time = cls._safe_float(body.get('timestamp') or body.get('as_of'), None)
+                result.rows = rows
+                result.total = int(total) if total is not None and total >= 0 else None
+                result.as_of = (int(source_time) if source_time and 0 < source_time <= time.time() + 60
+                                else None)
+                result.availability = 'available' if rows else 'unavailable'
+                result.reason = None if result.as_of else 'source_quote_time_unavailable'
+                if rows:
+                    await CircuitBreaker.record_success('scraper:tradingview')
+                    cls._equity_snapshots[key] = result
+                    return result.model_copy(deep=True)
+            except (httpx.HTTPError, ValueError, TypeError, RuntimeError):
+                await CircuitBreaker.record_failure('scraper:tradingview')
+                result.reason = 'provider_unavailable'
+            if previous and previous.rows:
+                return previous.model_copy(deep=True, update={
+                    'availability': 'stale', 'reason': result.reason or 'provider_unavailable',
+                })
+            return result
 
     @classmethod
     async def fetch_all_idx_fundamentals_scanner(

@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { language } from '../../lib/i18n';
+  import { t, language } from '../../lib/i18n';
   import { calculateRSISignalMA, type MAReversalOutput } from '../../utils/technicalIndicators';
+  import type { ChartVolumePoint, ChartVolumeMetadata } from '../../models/stockGrid.types';
+  import { volumeGeometry } from '../../utils/marketPanels';
 
   export let showRSI: boolean = true;
   export let showMAReversal: boolean = true;
@@ -13,6 +15,17 @@
   export let paddingLeft: number = 20;
   export let paddingRight: number = 88;
   export let chartWidth: number = 892;
+  export let showVolume: boolean = false;
+  export let volumeSeries: ChartVolumePoint[] = [];
+  export let volumeLoading: boolean = false;
+  export let volumeMessage: string | null = null;
+  export let volumeMetadata: ChartVolumeMetadata = { kind: 'unavailable', unit: null, source: null, reason: null };
+  export let volumeXPositions: number[] = [];
+  export let volumeHoverIndices: number[] = [];
+  export let volumeTimes: string[] = [];
+  export let onHoverIndex: (index: number | null) => void = () => {};
+  export let onSelectIndex: (index: number) => void = () => {};
+  export let onNavigate: (event: KeyboardEvent) => void = () => {};
 
   function xAt(idx: number): number {
     if (totalBars <= 1) return paddingLeft;
@@ -102,11 +115,76 @@
     }
     return pts.join(' ');
   })();
+  $: hasVerifiedVolumeUnit = ['traded', 'tick', 'reported'].includes(volumeMetadata.kind) &&
+    typeof volumeMetadata.unit === 'string' && volumeMetadata.unit.trim().length > 0;
+  $: volumeBars = hasVerifiedVolumeUnit ? volumeGeometry(volumeSeries, volumeXPositions, 12, 70) : [];
+  $: volumeWidth = Math.max(1, Math.min(12, chartWidth / Math.max(1, volumeSeries.length) - 2));
+  $: activeVolumeIndex = hoverIndex === null ? volumeBars[volumeBars.length - 1]?.index ?? -1 : volumeHoverIndices.indexOf(hoverIndex);
+  $: activeVolume = volumeSeries[activeVolumeIndex]?.volume;
+  $: volumeMax = volumeBars.reduce((maximum, bar) => Math.max(maximum, bar.value), 0);
+
+  function formatVolume(value: number | null | undefined): string {
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0
+      ? `${value.toLocaleString($language === 'en' ? 'en-US' : 'id-ID', { maximumFractionDigits: 8 })} ${volumeMetadata.unit ?? ''}`
+      : $t('market.na');
+  }
 </script>
 
-{#if (showRSI || showMAReversal) && totalBars >= 3}
+{#if showVolume || ((showRSI || showMAReversal) && totalBars >= 3)}
   <div class="mt-3 space-y-2.5 border-t border-white/5 pt-3 select-none font-inter">
-    {#if showRSI}
+    {#if showVolume}
+      <section aria-label={$language === 'en' ? 'Volume indicator' : 'Indikator volume'} aria-busy={volumeLoading} class="min-w-0 bg-[#060911] rounded py-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-3 mb-1 text-sm text-slate-200">
+          <h3 class="font-semibold">Volume {volumeMetadata.unit ? `(${volumeMetadata.unit})` : ''}</h3>
+          {#if volumeBars.length > 0}
+            <span class="tabular-nums" aria-live="polite">{formatVolume(activeVolume)} {volumeTimes[activeVolumeIndex] ?? ''}</span>
+          {/if}
+        </div>
+        {#if volumeLoading && volumeBars.length > 0}
+          <p role="status" class="px-3 text-sm text-slate-300">{$t('market.refreshing')}</p>
+        {/if}
+        {#if volumeBars.length > 0}
+          <div role="group" class="relative" aria-label={$t('market.volumeKeys')}>
+            <button type="button" class="sr-only focus:not-sr-only focus:absolute focus:top-1 focus:left-3 focus:z-10 focus:min-h-11 focus:px-3 focus:rounded focus:bg-slate-900"
+              aria-label={$t('market.volumeKeys')} on:keydown={onNavigate}
+              on:click={() => { const idx = volumeHoverIndices[activeVolumeIndex]; if (idx >= 0) onSelectIndex(idx); }}>
+              {formatVolume(activeVolume)} {volumeTimes[activeVolumeIndex] ?? ''}
+            </button>
+            <svg role="img" aria-label={$language === 'en' ? 'Reported volume histogram' : 'Histogram volume sumber'} viewBox={`0 0 ${svgWidth} 100`} preserveAspectRatio="none" class="w-full h-24 block">
+              <line x1={paddingLeft} x2={svgWidth - paddingRight} y1="82" y2="82" stroke="#475569" />
+              <text x={svgWidth - paddingRight + 8} y="85" fill="#CBD5E1" font-size="11">0</text>
+              {#if volumeMax > 0}<text x={svgWidth - paddingRight + 8} y="16" fill="#CBD5E1" font-size="11">{volumeMax.toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: 1 })}</text>{/if}
+              {#each volumeBars as bar}
+                <rect x={bar.x - volumeWidth / 2} y={bar.y} width={volumeWidth} height={bar.height} fill="#94A3B8" />
+                {#if hoverIndex !== null && volumeHoverIndices[bar.index] === hoverIndex}
+                  <line x1={bar.x} x2={bar.x} y1="8" y2="84" stroke="#F1F5F9" stroke-dasharray="3 3" />
+                {/if}
+                <rect role="presentation" x={bar.x - Math.max(16, volumeWidth) / 2} y="8" width={Math.max(16, volumeWidth)} height="78" fill="transparent" class="cursor-crosshair"
+                  on:mouseenter={() => { if (volumeHoverIndices[bar.index] >= 0) onHoverIndex(volumeHoverIndices[bar.index]); }}
+                  on:mouseleave={() => onHoverIndex(null)}
+                  on:pointerdown={() => { if (volumeHoverIndices[bar.index] >= 0) onSelectIndex(volumeHoverIndices[bar.index]); }}>
+                  <title>{volumeTimes[bar.index] ?? ''}: {formatVolume(bar.value)}</title>
+                </rect>
+              {/each}
+            </svg>
+          </div>
+          <div class="px-3 text-xs text-slate-300 flex flex-wrap gap-x-3 gap-y-1">
+            <span>{$t('market.source')}: {volumeMetadata.source ?? ''}</span>
+            {#if volumeBars.length < volumeSeries.length}<span>{$language === 'en' ? 'Partial volume coverage:' : 'Cakupan volume parsial:'} {volumeBars.length}/{volumeSeries.length}</span>{/if}
+          </div>
+          <details class="px-3 mt-2 text-sm text-slate-200">
+            <summary class="min-h-11 flex items-center cursor-pointer">{$language === 'en' ? 'Volume data table' : 'Tabel data volume'}</summary>
+            <table class="w-full text-left text-xs">
+              <thead><tr><th class="py-2">{$language === 'en' ? 'Time' : 'Waktu'}</th><th class="py-2 text-right">Volume</th></tr></thead>
+              <tbody>{#each volumeSeries as candle, idx}<tr class="border-t border-white/10"><td class="py-2 pr-2">{volumeTimes[idx] ?? ''}</td><td class="py-2 text-right tabular-nums">{formatVolume(candle.volume)}</td></tr>{/each}</tbody>
+            </table>
+          </details>
+        {:else}
+          <p role="status" class="px-3 py-2 text-sm text-slate-300">{volumeLoading ? $t('market.volumeLoading') : volumeMessage || $t('market.volumeUnavailable')}</p>
+        {/if}
+      </section>
+    {/if}
+    {#if showRSI && totalBars >= 3}
       <div class="bg-[#060911]/85 border border-white/5 rounded px-3 py-2.5">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
           <div class="lg:col-span-8 min-w-0">
@@ -224,7 +302,7 @@
       </div>
     {/if}
 
-    {#if showMAReversal && maReversal}
+    {#if showMAReversal && maReversal && totalBars >= 3}
       <div class="bg-[#060911]/85 border border-white/5 rounded px-3 py-2.5">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
           <div class="lg:col-span-8 min-w-0">

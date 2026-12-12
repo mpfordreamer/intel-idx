@@ -3,7 +3,7 @@
  * Orchestrates API communication, daily IndexedDB fundamentals caching, search debounce, and view state.
  */
 
-import { writable, get } from 'svelte/store';
+import { writable, derived, get, type Writable } from 'svelte/store';
 import { stockGridService } from '../services/stockGridService';
 import { apiFetchSWR, getSyncCache, setSyncCache } from '../services/apiClient';
 import { saveStockFundamentals } from '../models/clientCacheDB';
@@ -11,6 +11,12 @@ import type {
   StockCardItem,
   MarketBarometerItem,
   MarketType,
+  ChartInstrumentDescriptor,
+  IndexOverviewResponse,
+  ForexOverviewResponse,
+  StockMoversResponse,
+  MarketOverviewEnvelope,
+  MarketPanelState,
 } from '../models/stockGrid.types';
 
 export const currentMarket = writable<MarketType>('home');
@@ -26,6 +32,60 @@ export const barometerList = writable<MarketBarometerItem[]>([]);
 export const selectedBarometer = writable<string>('IHSG');
 
 export const activeDetailStock = writable<StockCardItem | null>(null);
+export const selectedOverviewInstrument = writable<ChartInstrumentDescriptor | null>(null);
+const emptyPanel = <T>(): MarketPanelState<T> => ({ data: null, loading: false, error: null });
+export const indicesOverview = writable(emptyPanel<IndexOverviewResponse>());
+export const forexOverview = writable(emptyPanel<ForexOverviewResponse>());
+const idxMovers = writable(emptyPanel<StockMoversResponse>());
+const usMovers = writable(emptyPanel<StockMoversResponse>());
+export const moversByMarket = derived([idxMovers, usMovers], ([idx, us]) => ({ idx, us }));
+const panelRequests = new Map<string, Promise<void>>();
+const panelRequestIds = new Map<string, number>();
+const panelLoadedAt = new Map<string, number>();
+
+function loadPanel<T extends MarketOverviewEnvelope>(
+  key: string, store: Writable<MarketPanelState<T>>, fetcher: () => Promise<T>, force: boolean,
+): Promise<void> {
+  const pending = panelRequests.get(key);
+  if (pending) return pending;
+  const current = get(store);
+  const ttl = current.data?.availability === 'available' ? 300_000 : 30_000;
+  if (!force && current.data && Date.now() - (panelLoadedAt.get(key) || 0) < ttl) return Promise.resolve();
+  const id = (panelRequestIds.get(key) || 0) + 1;
+  panelRequestIds.set(key, id);
+  store.set({ ...current, loading: true, error: null });
+  const request = fetcher().then(data => {
+    if (panelRequestIds.get(key) !== id) return;
+    store.set({ data, loading: false, error: null });
+    panelLoadedAt.set(key, Date.now());
+  }).catch((error: unknown) => {
+    if (panelRequestIds.get(key) !== id) return;
+    const previous = get(store).data;
+    const message = error instanceof Error ? error.message : 'Market source request failed.';
+    store.set({ data: previous ? { ...previous, availability: 'stale' } : null, loading: false, error: message });
+  }).finally(() => {
+    if (panelRequestIds.get(key) === id) panelRequests.delete(key);
+  });
+  panelRequests.set(key, request);
+  return request;
+}
+
+export async function ensureMarketPanels(market: MarketType, force = false, panel?: 'indices' | 'movers' | 'forex'): Promise<void> {
+  if (typeof window === 'undefined') return;
+  if (market === 'idx' || market === 'us') {
+    const requests: Promise<void>[] = [];
+    if (!panel || panel === 'indices') requests.push(loadPanel('indices', indicesOverview, () => stockGridService.getIndicesOverview(market, force), force));
+    if (!panel || panel === 'movers') requests.push(loadPanel(`movers:${market}`, market === 'idx' ? idxMovers : usMovers, () => stockGridService.getMarketMovers(market, force), force));
+    await Promise.all(requests);
+  } else if (market === 'macro' && (!panel || panel === 'forex')) {
+    await loadPanel('forex', forexOverview, () => stockGridService.getForexOverview(force), force);
+  }
+}
+
+export function selectOverviewInstrument(instrument: ChartInstrumentDescriptor): void {
+  selectedOverviewInstrument.set(instrument);
+  selectedBarometer.set(instrument.symbol);
+}
 
 let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -184,6 +244,7 @@ export function prefetchMarketEndpoints(activeMarket: MarketType): void {
 }
 
 export function setMarketFilter(market: MarketType): void {
+  selectedOverviewInstrument.set(null);
   currentMarket.set(market);
   currentPage.set(1);
 
@@ -220,6 +281,7 @@ export function setGridPage(page: number): void {
 }
 
 export function selectBarometerTicker(ticker: string): void {
+  selectedOverviewInstrument.set(null);
   const clean = ticker.toUpperCase();
   selectedBarometer.set(clean);
 
