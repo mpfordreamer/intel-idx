@@ -105,15 +105,13 @@
 
   let cleanupWs: () => void = () => {};
   let isMasterRefreshing = false;
-  let panelsReady = false;
-  $: if (panelsReady) void ensureMarketPanels($currentMarket);
-  $: activeMovers = $currentMarket === 'us' ? $moversByMarket.us : $moversByMarket.idx;
+  // Hidden panels must not fetch histories or consume the chart provider's quota.
 
   async function handleMasterRefresh(): Promise<void> {
     if (isMasterRefreshing) return;
     isMasterRefreshing = true;
     triggerAdvisorRefresh();
-    try { await Promise.allSettled([fetchBarometer(), fetchStocks(), ensureMarketPanels($currentMarket, true)]); }
+    try { await Promise.allSettled([fetchBarometer(), fetchStocks()]); }
     finally { isMasterRefreshing = false; }
   }
 
@@ -135,7 +133,6 @@
   }
 
   onMount(() => {
-    panelsReady = true;
     cleanupWs = initMarketStream([
       "BTC", "IHSG", "SPX", "XAU", "CPO",
       "NVDA", "AAPL", "MSFT", "GOOGL", "AMZN", "TSLA", "META",

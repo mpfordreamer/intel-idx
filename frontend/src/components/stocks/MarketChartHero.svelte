@@ -104,11 +104,24 @@
   }
 
   function applyChartResponse(res: TimeframeChartResponse): void {
-    const sourceValid = typeof res?.source === 'string' && res.source.trim().length > 0 && !res.source.startsWith('postgresql_ssot_');
+    const sourceValid = typeof res?.source === 'string' && res.source.trim().length > 0 && res.source !== 'unavailable' && !res.source.startsWith('postgresql_ssot_');
     const pairs = sourceValid && res.availability !== 'unavailable'
       ? (res.points || []).map((close, i) => ({ close, time: res.timestamps?.[i] }))
         .filter((p) => Number.isFinite(p.close) && Number.isFinite(p.time) && p.time > 0)
       : [];
+    const reasonKeys: Record<string, string> = {
+      provider_rate_limited: 'market.providerRateLimited',
+      daily_reference_rates: 'market.dailyReferenceRates',
+      intraday_source_unavailable: 'market.intradayUnavailable',
+    };
+    const message = res.reason
+      ? $t(reasonKeys[res.reason] ?? 'market.unavailable') : null;
+    if (pairs.length === 0 && timeframePoints?.length && chartResponse) {
+      // loadChart resets these fields before an instrument or interval changes.
+      chartResponse = { ...chartResponse, availability: 'stale', reason: res.reason };
+      chartError = message ?? $t('market.stale');
+      return;
+    }
     timeframePoints = pairs.map((p) => p.close);
     timeframeTimestamps = pairs.map((p) => p.time);
     timeframeCandles = sourceValid && res.availability !== 'unavailable'
@@ -116,7 +129,7 @@
           [c.open, c.high, c.low, c.close].every(Number.isFinite))
       : [];
     chartResponse = sourceValid ? res : null;
-    chartError = sourceValid ? (res.reason ?? null) : ($language === 'en' ? 'Verified market data unavailable.' : 'Data pasar terverifikasi tidak tersedia.');
+    chartError = message ?? (sourceValid ? null : $t('market.unavailable'));
     chartFearGreed = !sourceValid || instrument?.market === 'forex' ? null : (res?.fear_greed ?? null);
     if (pairs.length > 0 && timeframeCandles.length === 0) chartType = 'line';
   }
@@ -147,6 +160,7 @@
       applyChartResponse(res);
     } catch (e) {
       if (activeReqKey === reqKey && requestId === chartRequestId) {
+        if (chartResponse && timeframePoints?.length) chartResponse = { ...chartResponse, availability: 'stale' };
         chartError = $language === 'en' ? 'Chart refresh failed. Last verified data is retained.' : 'Pembaruan chart gagal. Data terverifikasi terakhir dipertahankan.';
       }
     } finally {
@@ -481,6 +495,14 @@
 
   $: srcMeta = (() => {
     const meta = getSourceMeta(activeAsset.ticker, activeAsset.market);
+    const sources: Record<string, string> = {
+      ecb_frankfurter_fx: 'Frankfurter (ECB)',
+      cnbc_harmony_live: 'CNBC',
+      stooq_historical: 'Stooq',
+    };
+    if (chartResponse?.source && sources[chartResponse.source]) {
+      return { name: sources[chartResponse.source], portal: '', url: '', hideLink: true };
+    }
     if (chartResponse?.source && chartResponse.availability !== 'unavailable') return { ...meta, name: chartResponse.source };
     if (instrument?.source && instrument.price != null) return { name: instrument.source, portal: '', url: '', hideLink: true };
     return { name: $language === 'en' ? 'Awaiting verified source' : 'Menunggu sumber terverifikasi', portal: '', url: '', hideLink: true };

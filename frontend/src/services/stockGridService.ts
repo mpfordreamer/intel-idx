@@ -19,6 +19,7 @@ import type {
 
 const forensicMemoryCache = new Map<string, { data: any; expiresAt: number }>();
 const forensicInFlight = new Map<string, Promise<any>>();
+const chartInFlight = new Map<string, Promise<TimeframeChartResponse>>();
 
 export const stockGridService = {
   async getIndicesOverview(market: 'idx' | 'us', forceRefresh = false): Promise<IndexOverviewResponse> {
@@ -279,7 +280,13 @@ export const stockGridService = {
     if (options?.market) query.set('market', options.market);
     if (strict) query.set('strict_data', 'true');
     const fetchSym = sym === 'USD/IDR' || sym === 'USDIDR' ? 'USDIDR' : encodeURIComponent(sym);
-    const fresh = await apiFetch<TimeframeChartResponse>(`/api/v1/macro/charts/${fetchSym}?${query}`);
+    const endpoint = `/api/v1/macro/charts/${fetchSym}?${query}`;
+    let request = chartInFlight.get(endpoint);
+    if (!request) {
+      request = apiFetch<TimeframeChartResponse>(endpoint).finally(() => chartInFlight.delete(endpoint));
+      chartInFlight.set(endpoint, request);
+    }
+    const fresh = await request;
     if (strict && !genuine(fresh)) {
       return { ...fresh, status: 'unavailable', ticker: sym, timeframe: tf, currency: fresh?.currency || '',
         source: 'unavailable', points: [], timestamps: [], candles: [], volume_points: [], current_price: null, min_val: null, max_val: null,
