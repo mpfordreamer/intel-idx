@@ -7,7 +7,8 @@
     "dev": "vite dev --port 3000 --host",
     "build": "vite build",
     "preview": "vite preview --port 3000 --host",
-    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "test:market": "node --experimental-strip-types --test tests/marketPanels.test.mjs"
   },
   "dependencies": {
     "clsx": "^2.1.1",

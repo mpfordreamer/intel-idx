@@ -137,8 +137,10 @@ Thumbs.db
 *.swp
 *.swo
 
-# ------------------------------------------------------------------------------
-# 6. LOCAL PRESENTATION & BACKEND TESTS (KEEP LOCALLY, DO NOT TRACK/PUSH)
-# ------------------------------------------------------------------------------
+# Keep ad-hoc tests local; whitelist only maintained feature regressions.
 presentation/
-backend/tests/
+backend/tests/*
+!backend/tests/conftest.py
+!backend/tests/test_market_performance.py
+!backend/tests/test_market_movers.py
+!backend/tests/test_chart_volume.py

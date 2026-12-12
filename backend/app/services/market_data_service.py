@@ -6,9 +6,15 @@ Provides high-fidelity OHLCV and close points for interactive charts using:
 3. PostgreSQL SSOT baseline for calibrated resilience.
 """
 
+import asyncio
 import math
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from weakref import WeakValueDictionary
+
+from app.schemas.market_data_schema import DailyHistoryBar, DailyHistoryResult
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 import httpx
 
@@ -112,6 +118,11 @@ SYMBOL_MAP = {
     "US10Y": "^TNX",
     "US5Y": "^FVX",
     "US3M": "^IRX",
+    "IXIC": "^IXIC", "DJI": "^DJI", "RUT": "^RUT", "N225": "^N225",
+    "HSI": "^HSI", "STI": "^STI", "DAX": "^GDAXI", "FTSE": "^FTSE", "VIX": "^VIX",
+    "EUR/USD": "EURUSD=X", "GBP/USD": "GBPUSD=X", "USD/JPY": "JPY=X",
+    "USD/CNY": "CNY=X", "USD/KRW": "KRW=X", "USD/HKD": "HKD=X",
+    "USD/SGD": "SGD=X", "AUD/USD": "AUDUSD=X", "USD/CHF": "CHF=X",
 }
 
 # Multi-symbol resolution priority for commodities and macro indices.
@@ -347,13 +358,359 @@ class MarketDataService:
         vix_val = await cls._fetch_cached_vix() if sym not in ("BTC", "BTC-USD", "BTCUSDT", "US10Y", "^TNX", "USD/IDR", "USDIDR", "IDR=X") else None
         return cls.compute_fear_greed_sync(sym, closes, pct_change=pct_change, vix_price=vix_val, crypto_fng=crypto_fng)
 
+    _strict_loop: asyncio.AbstractEventLoop | None = None
+    _strict_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+    _strict_last: dict[str, DailyHistoryResult] = {}
+    _strict_semaphore: asyncio.Semaphore | None = None
+
+    @classmethod
+    def _strict_state(cls) -> asyncio.Semaphore:
+        loop = asyncio.get_running_loop()
+        if cls._strict_loop is not loop:
+            cls._strict_loop = loop
+            cls._strict_locks = WeakValueDictionary()
+            cls._strict_semaphore = asyncio.Semaphore(4)
+        assert cls._strict_semaphore is not None
+        return cls._strict_semaphore
+
+    @staticmethod
+    def _market_number(value: Any, positive: bool = False) -> float | None:
+        if value is None or isinstance(value, bool):
+            return None
+        try:
+            number = float(value)
+            return number if math.isfinite(number) and (not positive or number > 0) else None
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    @classmethod
+    def _build_volume_points(cls, bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        points = []
+        for bar in bars:
+            timestamp = cls._market_number(bar.get('time'), positive=True)
+            if timestamp is None:
+                continue
+            volume = cls._market_number(bar.get('volume'))
+            point = {'time': timestamp,
+                     'volume': volume if volume is not None and volume >= 0 else None}
+            end_time = cls._market_number(bar.get('end_time'), positive=True)
+            if end_time is not None and end_time >= timestamp:
+                point['end_time'] = end_time
+            count = cls._market_number(bar.get('source_bar_count'), positive=True)
+            if count is not None and count.is_integer():
+                point['source_bar_count'] = int(count)
+            points.append(point)
+        return points
+
+    @classmethod
+    def _strict_symbol(cls, ticker: str, market: str | None) -> str:
+        symbol = ticker.strip().upper()
+        if not symbol or len(symbol) > 64 or any(c in symbol for c in '\r\n'):
+            raise ValueError('Invalid market symbol')
+        if symbol in SYMBOL_MAP:
+            return SYMBOL_MAP[symbol]
+        if market == 'idx' and not symbol.endswith('.JK'):
+            return f'{symbol}.JK'
+        if market == 'us' and '.' in symbol and symbol.rsplit('.', 1)[-1] in ('A', 'B'):
+            return symbol.replace('.', '-')
+        return symbol
+
+    @classmethod
+    def _parse_strict_yahoo(
+        cls, result: Dict[str, Any], provider_symbol: str, market: str | None,
+    ) -> DailyHistoryResult:
+        now = time.time()
+        meta = result.get('meta') or {}
+        timestamps = result.get('timestamp') or []
+        indicators = result.get('indicators') or {}
+        if not isinstance(meta, dict) or not isinstance(timestamps, list) or not isinstance(indicators, dict):
+            return DailyHistoryResult(provider_symbol=provider_symbol, fetched_at=now,
+                                      reason='invalid_provider_payload')
+        reported = str(meta.get('symbol') or provider_symbol).upper()
+        if reported != provider_symbol.upper():
+            return DailyHistoryResult(provider_symbol=provider_symbol, fetched_at=now,
+                                      reason='provider_symbol_mismatch')
+        tz_name = meta.get('exchangeTimezoneName')
+        try:
+            exchange_tz = ZoneInfo(tz_name) if isinstance(tz_name, str) else None
+        except (ZoneInfoNotFoundError, ValueError):
+            exchange_tz = None
+        local_today = datetime.fromtimestamp(now, exchange_tz).date() if exchange_tz else None
+        periods = meta.get('currentTradingPeriod') or {}
+        regular = periods.get('regular') if isinstance(periods, dict) else None
+        regular = regular if isinstance(regular, dict) else {}
+        start = cls._market_number(regular.get('start'), positive=True)
+        end = cls._market_number(regular.get('end'), positive=True)
+        session = 'unknown'
+        if start is not None and end is not None:
+            if end > start:
+                session = 'open' if start <= now < end else 'closed'
+            else:
+                end = None
+        elif end is not None and now >= end:
+            session = 'closed'
+        quote_time = cls._market_number(meta.get('regularMarketTime'), positive=True)
+        if quote_time is not None and quote_time > now + 60:
+            quote_time = None
+        quote_price = cls._market_number(meta.get('regularMarketPrice'), positive=True)
+        if quote_time is None:
+            quote_price = None
+        instrument_type = str(meta.get('instrumentType') or '').upper()
+        kind, unit = 'unavailable', None
+        if instrument_type == 'FUTURE' or provider_symbol.endswith('=F'):
+            kind, unit = 'traded', 'contracts'
+        elif instrument_type == 'EQUITY' or (market in ('idx', 'us') and instrument_type not in (
+            'CRYPTOCURRENCY', 'CURRENCY', 'INDEX',
+        )):
+            kind, unit = 'traded', 'shares'
+        if market in ('forex', 'index'):
+            kind, unit = 'unavailable', None
+        quotes = indicators.get('quote') or []
+        fields = quotes[0] if isinstance(quotes, list) and quotes and isinstance(quotes[0], dict) else {}
+        bars: dict[int, DailyHistoryBar] = {}
+        for index, raw_time in enumerate(timestamps):
+            ts = cls._market_number(raw_time, positive=True)
+            if ts is None or ts > now + 60:
+                continue
+            def value(field: str, positive: bool = False) -> float | None:
+                values = fields.get(field)
+                return (cls._market_number(values[index], positive)
+                        if isinstance(values, list) and index < len(values) else None)
+            close = value('close', True)
+            if close is None:
+                continue
+            opening, high, low = value('open', True), value('high', True), value('low', True)
+            if (opening is not None and high is not None and low is not None
+                    and (high < max(opening, close) or low > min(opening, close) or high < low)):
+                opening, high, low = None, None, None
+            volume = value('volume') if kind != 'unavailable' else None
+            if volume is not None and volume < 0:
+                volume = None
+            day = datetime.fromtimestamp(ts, exchange_tz).date() if exchange_tz else None
+            completed = bool(day and local_today and (
+                day < local_today or (day == local_today and end is not None and now >= end)
+            ))
+            bars[int(ts)] = DailyHistoryBar(time=int(ts), close=close, open=opening,
+                                           high=high, low=low, volume=volume, completed=completed)
+        ordered = [bars[t] for t in sorted(bars)]
+        reason = None if exchange_tz else 'source_timezone_unavailable'
+        if not ordered:
+            reason = 'no_valid_source_bars'
+        return DailyHistoryResult(
+            provider_symbol=provider_symbol, fetched_at=now, bars=ordered,
+            quote_price=quote_price, quote_time=int(quote_time) if quote_time else None,
+            currency=meta.get('currency'), timezone=tz_name if exchange_tz else None,
+            session_status=session, availability=('available' if ordered and not reason
+                                                   else 'partial' if ordered else 'unavailable'),
+            reason=reason, volume_kind=kind, volume_unit=unit,
+        )
+
+    @classmethod
+    async def _fetch_strict_yahoo(
+        cls, provider_symbol: str, market: str | None, interval: str, lookback: str,
+    ) -> DailyHistoryResult:
+        unavailable = DailyHistoryResult(provider_symbol=provider_symbol, fetched_at=time.time(),
+                                         reason='provider_unavailable')
+        if not YahooRateLimiterAndCache.is_chart_circuit_available():
+            return unavailable.model_copy(update={'reason': 'provider_rate_limited'})
+        client = get_http_client()
+        for host in ('query1.finance.yahoo.com', 'query2.finance.yahoo.com'):
+            try:
+                await YahooRateLimiterAndCache.acquire_pacing(min_delay_seconds=1.5)
+                url = f'https://{host}/v8/finance/chart/{quote(provider_symbol, safe="^=-.")}'
+                params = {'interval': interval, 'range': lookback, 'includePrePost': 'false'}
+                response = await client.get(url, params=params, headers=BROWSER_HEADERS, timeout=6.0)
+                if response.status_code == 401:
+                    crumb, cookies = await YahooCrumbManager.get_crumb_and_cookies(client)
+                    if crumb:
+                        params['crumb'] = crumb
+                        response = await client.get(url, params=params, cookies=cookies,
+                                                    headers=BROWSER_HEADERS, timeout=6.0)
+                if response.status_code in (403, 429):
+                    YahooRateLimiterAndCache.record_chart_429(reason='Strict chart source restricted')
+                    return unavailable.model_copy(update={'reason': 'provider_rate_limited'})
+                if response.status_code != 200:
+                    continue
+                data = response.json()
+                chart = data.get('chart') if isinstance(data, dict) else None
+                results = chart.get('result') if isinstance(chart, dict) else None
+                if isinstance(results, list) and results and isinstance(results[0], dict):
+                    parsed = cls._parse_strict_yahoo(results[0], provider_symbol, market)
+                    if parsed.bars:
+                        YahooRateLimiterAndCache.record_chart_success()
+                    return parsed
+            except (httpx.HTTPError, ValueError, TypeError, KeyError):
+                continue
+        return unavailable
+
+    @classmethod
+    async def _strict_history(
+        cls, ticker: str, market: str | None, interval: str, lookback: str,
+        force_refresh: bool = False,
+    ) -> DailyHistoryResult:
+        provider_symbol = cls._strict_symbol(ticker, market)
+        semaphore = cls._strict_state()
+        key = f'market_history:v1:{market}:{provider_symbol}:{interval}:{lookback}'
+        previous = cls._strict_last.get(key)
+        if previous and not force_refresh and 0 <= time.time() - previous.fetched_at < 300:
+            return previous.model_copy(deep=True)
+        requested_at = time.time()
+        async with cls._strict_locks.setdefault(key, asyncio.Lock()):
+            previous = cls._strict_last.get(key)
+            if previous and (previous.fetched_at >= requested_at or (
+                not force_refresh and 0 <= time.time() - previous.fetched_at < 300
+            )):
+                return previous.model_copy(deep=True)
+            if not force_refresh:
+                try:
+                    cached = await YahooRateLimiterAndCache.get_cached(key)
+                    if isinstance(cached, dict):
+                        item = DailyHistoryResult.model_validate(cached)
+                        if item.bars and 0 <= time.time() - item.fetched_at < 300:
+                            cls._strict_last[key] = item
+                            return item.model_copy(deep=True)
+                except Exception:
+                    pass
+            async with semaphore:
+                result = await cls._fetch_strict_yahoo(provider_symbol, market, interval, lookback)
+            if result.bars:
+                if len(cls._strict_last) >= 512:
+                    cls._strict_last.pop(next(iter(cls._strict_last)))
+                cls._strict_last[key] = result
+                try:
+                    await YahooRateLimiterAndCache.set_cached(key, result.model_dump(), ttl_seconds=300)
+                except Exception:
+                    pass
+                return result.model_copy(deep=True)
+            if previous and previous.bars:
+                return previous.model_copy(deep=True, update={
+                    'availability': 'stale', 'reason': result.reason or 'provider_unavailable',
+                })
+            return result
+
+    @classmethod
+    async def get_daily_market_history(
+        cls, ticker: str, market: str, lookback: str = '2y', force_refresh: bool = False,
+    ) -> DailyHistoryResult:
+        if market not in ('index', 'forex', 'idx', 'us') or lookback not in ('2y', '3mo'):
+            raise ValueError('Unsupported daily history request')
+        return await cls._strict_history(ticker, market, '1d', lookback, force_refresh)
+
+    @classmethod
+    async def _get_strict_chart_data(
+        cls, ticker: str, timeframe: str, interval: str | None, market: str | None,
+    ) -> Dict[str, Any]:
+        symbol, tf = ticker.strip().upper(), timeframe.strip().upper()
+        if tf not in TIMEFRAME_CONFIG:
+            raise ValueError('Unsupported timeframe')
+        effective = cls._normalize_interval(tf, interval)
+        if market is not None and market not in ('index', 'forex', 'idx', 'us'):
+            raise ValueError('Unsupported chart market')
+        if market is None:
+            resolved = SYMBOL_MAP.get(symbol, symbol)
+            if resolved.startswith('^'):
+                market = 'index'
+            elif resolved.endswith('=X'):
+                market = 'forex'
+            elif symbol not in SYMBOL_MAP:
+                market = 'idx' if symbol.endswith('.JK') or symbol in _IDX_KNOWN_TICKERS else 'us'
+        if symbol in ('BTC', 'XAU'):
+            binance_symbol = 'BTCUSDT' if symbol == 'BTC' else 'PAXGUSDT'
+            data = await cls._fetch_binance_klines(binance_symbol, tf, symbol, interval=effective)
+            if data and data.get('candles'):
+                clean = []
+                for bar in data['candles']:
+                    values = {key: cls._market_number(bar.get(key), positive=True)
+                              for key in ('open', 'high', 'low', 'close', 'time')}
+                    if any(value is None for value in values.values()):
+                        continue
+                    if values['high'] < max(values['open'], values['close']) or values['low'] > min(values['open'], values['close']):
+                        continue
+                    volume = cls._market_number(bar.get('volume'))
+                    clean.append({**values, 'time': int(values['time']),
+                                  'volume': volume if volume is not None and volume >= 0 else None,
+                                  **({'end_time': bar['end_time']} if 'end_time' in bar else {}),
+                                  'source_bar_count': bar.get('source_bar_count', 1)})
+                if clean:
+                    bucket = INTERVAL_MAP[effective]['bucket_seconds'] if effective else 0
+                    candles = cls._bucket_and_cap_candles(clean, bucket_seconds=bucket, max_bars=180)
+                    points = [bar['close'] for bar in candles]
+                    volume_points = cls._build_volume_points(candles)
+                    known_volume = any(point['volume'] is not None for point in volume_points)
+                    missing_volume = any(point['volume'] is None for point in volume_points)
+                    return {
+                        'status': 'success', 'ticker': symbol, 'timeframe': tf,
+                        'points': points, 'timestamps': [bar['time'] for bar in candles],
+                        'candles': candles, 'volume_points': volume_points,
+                        'current_price': points[-1],
+                        'min_val': min(bar['low'] for bar in candles),
+                        'max_val': max(bar['high'] for bar in candles), 'currency': 'USDT',
+                        'source': data.get('source', 'binance_klines'),
+                        'volume_kind': 'traded' if known_volume else 'unavailable',
+                        'volume_unit': 'BTC' if symbol == 'BTC' else 'PAXG',
+                        'volume_source': binance_symbol,
+                        'volume_reason': ('partial_volume_coverage' if known_volume and missing_volume
+                                          else None if known_volume else 'source_volume_unavailable'),
+                        'availability': 'available' if len(clean) == len(data['candles']) else 'partial',
+                        'as_of': candles[-1].get('end_time', candles[-1]['time']),
+                        'reason': None if len(clean) == len(data['candles']) else 'invalid_source_bars',
+                        'aggregated_for_display': len(candles) < len(clean) or any(
+                            bar.get('source_bar_count', 1) > 1 for bar in candles),
+                    }
+        cfg = TIMEFRAME_CONFIG[tf]
+        yahoo_interval = INTERVAL_MAP[effective]['yahoo'] if effective else cfg['interval']
+        history = await cls._strict_history(symbol, market, yahoo_interval, cfg['range'])
+        bars = history.bars
+        raw_bars = [b.model_dump(exclude={'completed'}) for b in bars]
+        candles = raw_bars
+        valid_ohlc = all(b.open is not None and b.high is not None and b.low is not None for b in bars)
+        aggregated = False
+        if valid_ohlc:
+            original_count = len(candles)
+            bucket = INTERVAL_MAP[effective]['bucket_seconds'] if effective else 0
+            candles = cls._bucket_and_cap_candles(candles, bucket_seconds=bucket, max_bars=180)
+            aggregated = len(candles) < original_count
+            points = [c['close'] for c in candles]
+            timestamps = [c['time'] for c in candles]
+        else:
+            candles = []
+            points = [b.close for b in bars]
+            timestamps = [b.time for b in bars]
+        volume_points = cls._build_volume_points(candles if valid_ohlc else raw_bars)
+        known_volume = any(point['volume'] is not None for point in volume_points)
+        current = history.quote_price if history.quote_price is not None else points[-1] if points else None
+        return {
+            'status': 'success' if points else 'unavailable', 'ticker': symbol, 'timeframe': tf,
+            **({'market': market} if market is not None else {}),
+            'points': points, 'timestamps': timestamps, 'candles': candles,
+            'volume_points': volume_points, 'current_price': current,
+            'min_val': min(c['low'] for c in candles) if candles else min(points) if points else None,
+            'max_val': max(c['high'] for c in candles) if candles else max(points) if points else None,
+            'currency': history.currency or (
+                history.provider_symbol[:-2][-3:] if market == 'forex' and history.provider_symbol.endswith('=X')
+                else 'IDR' if market == 'idx' or symbol == 'IHSG'
+                else 'USD' if market == 'us' or symbol in ('SPX', 'IXIC', 'DJI', 'RUT', 'VIX') else ''
+            ),
+            'source': history.source, 'as_of': history.quote_time or (timestamps[-1] if timestamps else None),
+            'availability': history.availability, 'reason': history.reason,
+            'volume_kind': history.volume_kind if known_volume else 'unavailable',
+            'volume_unit': history.volume_unit, 'volume_source': history.provider_symbol,
+            'volume_reason': ('partial_volume_coverage' if known_volume and any(
+                point['volume'] is None for point in volume_points) else None if known_volume
+                else 'source_volume_unavailable'),
+            'aggregated_for_display': aggregated,
+        }
+
     @classmethod
     async def get_chart_data(
         cls,
         ticker: str,
         timeframe: str = "1D",
         interval: Optional[str] = None,
+        *, market: str | None = None, strict_data: bool = False,
     ) -> Dict[str, Any]:
+        if strict_data:
+            return await cls._get_strict_chart_data(ticker, timeframe, interval, market)
         payload = await cls._get_raw_chart_data(ticker=ticker, timeframe=timeframe, interval=interval)
         if isinstance(payload, dict):
             if _is_fiat_ticker(ticker):
@@ -965,39 +1322,33 @@ class MarketDataService:
         bucket_seconds: int = 0,
         max_bars: int = 100,
     ) -> List[Dict[str, Any]]:
-        """Aggregate high-frequency candles into fixed OHLCV buckets and cap visual bar count."""
-        if not candles:
+        """Merge adjacent real bars without dropping volume from sampled intervals."""
+        if not candles or max_bars < 1:
             return []
-        working = candles
-        if bucket_seconds > 0:
-            buckets: Dict[int, Dict[str, Any]] = {}
-            for bar in candles:
-                b_key = (int(bar["time"]) // bucket_seconds) * bucket_seconds
-                existing = buckets.get(b_key)
-                if not existing:
-                    buckets[b_key] = {
-                        "time": int(bar["time"]),
-                        "open": bar["open"],
-                        "high": bar["high"],
-                        "low": bar["low"],
-                        "close": bar["close"],
-                        "volume": bar["volume"],
-                    }
-                else:
-                    existing["high"] = max(existing["high"], bar["high"])
-                    existing["low"] = min(existing["low"], bar["low"])
-                    existing["close"] = bar["close"]
-                    existing["time"] = int(bar["time"])
-                    existing["volume"] += bar["volume"]
-            working = [buckets[k] for k in sorted(buckets.keys())]
 
-        if len(working) <= max_bars:
-            return working
-        step = max(1, len(working) // max_bars)
-        sampled = working[::step]
-        if sampled[-1]["time"] != working[-1]["time"]:
-            sampled.append(working[-1])
-        return sampled[-max_bars:]
+        def merge(group: List[Dict[str, Any]]) -> Dict[str, Any]:
+            volumes = [MarketDataService._market_number(b.get('volume')) for b in group]
+            volume = (MarketDataService._market_number(sum(volumes))
+                      if all(v is not None and v >= 0 for v in volumes) else None)
+            return {
+                'time': int(group[0]['time']),
+                'end_time': int(group[-1].get('end_time', group[-1]['time'])),
+                'open': group[0]['open'], 'high': max(b['high'] for b in group),
+                'low': min(b['low'] for b in group), 'close': group[-1]['close'],
+                'volume': volume,
+                'source_bar_count': sum(int(b.get('source_bar_count', 1)) for b in group),
+            }
+
+        ordered = sorted(candles, key=lambda bar: int(bar['time']))
+        buckets: Dict[int, List[Dict[str, Any]]] = {}
+        for index, bar in enumerate(ordered):
+            key = int(bar['time']) // bucket_seconds if bucket_seconds > 0 else index
+            buckets.setdefault(key, []).append(bar)
+        working = [merge(buckets[k]) for k in sorted(buckets)]
+        if len(working) > max_bars:
+            step = math.ceil(len(working) / max_bars)
+            working = [merge(working[i:i + step]) for i in range(0, len(working), step)]
+        return working
 
     @classmethod
     async def _fetch_cnbc_chart(

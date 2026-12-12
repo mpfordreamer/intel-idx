@@ -1,6 +1,6 @@
 // stockGridService.ts — Service Layer for Stocks Intelligence Grid & Multi-Asset Dashboard (MVC Service)
 
-import { apiFetch } from "./apiClient";
+import { apiFetch, apiFetchSWR } from "./apiClient";
 import { getAssetTimeframeChart, saveAssetTimeframeChart, clientCacheDB } from "../models/clientCacheDB";
 import type {
   StockBrowseResponse,
@@ -10,12 +10,28 @@ import type {
   AutocompleteResponse,
   CommoditiesChartsResponse,
   BrokerAnalysisResponse,
+  IndexOverviewResponse,
+  ForexOverviewResponse,
+  StockMoversResponse,
+  ChartMarket,
+  TimeframeChartResponse,
 } from "../models/stockGrid.types";
 
 const forensicMemoryCache = new Map<string, { data: any; expiresAt: number }>();
 const forensicInFlight = new Map<string, Promise<any>>();
 
 export const stockGridService = {
+  async getIndicesOverview(market: 'idx' | 'us', forceRefresh = false): Promise<IndexOverviewResponse> {
+    return apiFetchSWR<IndexOverviewResponse>(`/api/v1/${market}/indices${forceRefresh ? '?force_refresh=true' : ''}`, { forceRefresh, maxAgeMs: 300_000, minRevalidateIntervalMs: 30_000 });
+  },
+  async getForexOverview(forceRefresh = false): Promise<ForexOverviewResponse> {
+    return apiFetchSWR<ForexOverviewResponse>(`/api/v1/macro/forex${forceRefresh ? '?force_refresh=true' : ''}`, { forceRefresh, maxAgeMs: 300_000, minRevalidateIntervalMs: 30_000 });
+  },
+  async getMarketMovers(market: 'idx' | 'us', forceRefresh = false): Promise<StockMoversResponse> {
+    const response = await apiFetchSWR<StockMoversResponse>(`/api/v1/${market}/stocks/movers${forceRefresh ? '?force_refresh=true' : ''}`, { forceRefresh, maxAgeMs: 300_000, minRevalidateIntervalMs: 30_000 });
+    if (response.market !== market) throw new Error('Market response does not match the requested universe.');
+    return response;
+  },
   /**
    * Browse multi-asset stocks grid feed (IDX, US S&P 500, Congress Trades, BTC, XAU)
    */
@@ -231,101 +247,47 @@ export const stockGridService = {
    */
   async getMultiTimeframeChart(
     ticker: string,
-    timeframe: string = "1Y",
+    timeframe: string = '1Y',
     forceRefresh: boolean = false,
-    interval?: string
-  ): Promise<any> {
+    interval?: string,
+    options?: { market?: ChartMarket; strictData?: boolean },
+  ): Promise<TimeframeChartResponse> {
     const sym = ticker.toUpperCase();
     const tf = timeframe.toUpperCase();
-    const effItv = interval ? interval.trim() : "";
-    const cacheKeySuffix = effItv ? `${tf}_${effItv}` : tf;
-    const itvParam = effItv ? `&interval=${encodeURIComponent(effItv)}` : "";
-    const asset = ["BTC", "IHSG", "SPX", "XAU"].includes(sym) ? (sym as any) : null;
-
+    const effItv = interval?.trim() || '';
+    const strict = Boolean(options?.strictData);
+    const cacheKey = `${tf}_${effItv}_${options?.market || 'auto'}_${strict ? 'real-v2' : 'legacy'}`;
+    const asset = ['BTC', 'IHSG', 'SPX', 'XAU'].includes(sym) ? sym as 'BTC' | 'IHSG' | 'SPX' | 'XAU' : null;
+    const genuine = (data: Partial<TimeframeChartResponse> | null): boolean => Boolean(
+      data?.source && !['postgresql_ssot_baseline', 'postgresql_ssot_fallback', 'unavailable'].includes(data.source)
+      && data.availability !== 'unavailable'
+      && (!strict || ['available', 'partial', 'stale'].includes(data.availability || ''))
+      && data.points?.length
+      && data.timestamps?.length === data.points?.length
+      && data.points?.every(Number.isFinite) && data.timestamps?.every(Number.isFinite),
+    );
     if (asset && !forceRefresh) {
       try {
-        const cached = await getAssetTimeframeChart(asset, cacheKeySuffix);
-        const intervalTtlMap: Record<string, number> = {
-          "1m": 60_000,
-          "5m": 300_000,
-          "15m": 900_000,
-          "30m": 1_800_000,
-          "1h": 3_600_000,
-        };
-        const ttlMs =
-          tf === "1D"
-            ? (intervalTtlMap[effItv] ?? 300_000)
-            : tf === "1W"
-            ? 300000
-            : tf === "1M"
-            ? 900000
-            : tf === "YTD"
-            ? 1800000
-            : tf === "1Y"
-            ? 3600000
-            : tf === "3Y"
-            ? 7200000
-            : 21600000;
-
-        // Discard out-of-bounds cache entries outside 2026 index ranges
-        const isCorruptIhsg =
-          sym === "IHSG" &&
-          Array.isArray(cached?.points) &&
-          cached.points.length > 0 &&
-          (cached.points[cached.points.length - 1] <= 2500 || cached.points[cached.points.length - 1] > 15000);
-
-        const isCorruptSpx =
-          sym === "SPX" &&
-          Array.isArray(cached?.points) &&
-          cached.points.length > 0 &&
-          (cached.points[cached.points.length - 1] >= 12000 || cached.points[cached.points.length - 1] < 2500);
-
-        // Reject flat baseline caches so live multi-bar recovery takes effect immediately
-        const isStuckPoints =
-          Array.isArray(cached?.points) &&
-          cached.points.length >= 2 &&
-          Math.min(...cached.points) === Math.max(...cached.points);
-
-        const isBaselineFallback =
-          cached?.source === "postgresql_ssot_fallback" ||
-          cached?.source === "postgresql_ssot_baseline";
-
-        // Reject legacy cached series without OHLCV candles
-        const hasValidCandles =
-          Array.isArray(cached?.candles) && cached.candles.length > 0;
-
-        if (
-          cached &&
-          !isCorruptIhsg &&
-          !isCorruptSpx &&
-          !isStuckPoints &&
-          !isBaselineFallback &&
-          hasValidCandles &&
-          Date.now() - cached.cached_at < ttlMs &&
-          cached.points?.length > 0
-        ) {
-          return cached;
+        const cached = await getAssetTimeframeChart(asset, cacheKey);
+        if (cached && genuine(cached) && Date.now() - cached.cached_at < 300_000) {
+          return { ...cached, status: 'success' } as TimeframeChartResponse;
         }
-
-        const fetchSym = (sym === 'USD/IDR' || sym === 'USDIDR') ? 'USDIDR' : encodeURIComponent(sym);
-        const fresh = await apiFetch<any>(`/api/v1/macro/charts/${fetchSym}?timeframe=${tf}${itvParam}`);
-        const freshPoints: number[] = Array.isArray(fresh?.points) ? fresh.points : [];
-        const isFreshFlat = freshPoints.length >= 2 && Math.min(...freshPoints) === Math.max(...freshPoints);
-        if (freshPoints.length > 0 && !isFreshFlat && fresh?.source !== "postgresql_ssot_baseline") {
-          saveAssetTimeframeChart(asset, cacheKeySuffix, fresh);
-        }
-        return fresh;
-      } catch (err) {
-        console.warn(`Timeframe chart fetch error for ${sym} (${tf}):`, err);
-      }
+      } catch { /* Cache failure must not stop the source request. */ }
     }
-
-    const fallbackSym = (sym === 'USD/IDR' || sym === 'USDIDR') ? 'USDIDR' : encodeURIComponent(sym);
-    const fresh = await apiFetch<any>(`/api/v1/macro/charts/${fallbackSym}?timeframe=${tf}${itvParam}`);
-    const freshPoints: number[] = Array.isArray(fresh?.points) ? fresh.points : [];
-    const isFreshFlat = freshPoints.length >= 2 && Math.min(...freshPoints) === Math.max(...freshPoints);
-    if (asset && freshPoints.length > 0 && !isFreshFlat && fresh?.source !== "postgresql_ssot_baseline") {
-      saveAssetTimeframeChart(asset, cacheKeySuffix, fresh);
+    const query = new URLSearchParams({ timeframe: tf });
+    if (effItv) query.set('interval', effItv);
+    if (options?.market) query.set('market', options.market);
+    if (strict) query.set('strict_data', 'true');
+    const fetchSym = sym === 'USD/IDR' || sym === 'USDIDR' ? 'USDIDR' : encodeURIComponent(sym);
+    const fresh = await apiFetch<TimeframeChartResponse>(`/api/v1/macro/charts/${fetchSym}?${query}`);
+    if (strict && !genuine(fresh)) {
+      return { ...fresh, status: 'unavailable', ticker: sym, timeframe: tf, currency: fresh?.currency || '',
+        source: 'unavailable', points: [], timestamps: [], candles: [], volume_points: [], current_price: null, min_val: null, max_val: null,
+        as_of: null, fear_greed: null, availability: 'unavailable', reason: fresh?.reason || 'Verified timestamped market data is unavailable.',
+        volume_kind: 'unavailable', volume_unit: null, volume_source: null, volume_reason: fresh?.volume_reason || 'Verified volume is unavailable.' };
+    }
+    if (asset && genuine(fresh)) {
+      try { await saveAssetTimeframeChart(asset, cacheKey, fresh); } catch { /* Genuine data remains usable when browser storage fails. */ }
     }
     return fresh;
   },

@@ -9,8 +9,10 @@ from app.schemas.fundamental_schema import USFundamentalResponse
 from app.schemas.top_down_schema import USMacroSubagentOutput
 from app.services.sector_service import SectorIntelligenceService
 from app.services.fundamental_service import FundamentalAIService
-from app.services.us_stock_service import USStockService
+from app.services.us_stock_service import USStockService, USUniverseUnavailableError
 from app.utils.logger import get_logger
+from app.schemas.market_data_schema import IndexOverviewResponse, StockMoversResponse
+from app.services.market_overview_service import MarketOverviewService
 
 logger = get_logger("routers.us")
 
@@ -84,6 +86,26 @@ async def get_us_sector_detail(sector_key: str):
 
 
 # 2. 🏛️ SAHAM US, VALUASI ALL-IN-ONE & PENCARIAN S&P 500
+
+@router.get('/indices', response_model=IndexOverviewResponse)
+async def get_us_indices_overview(force_refresh: bool = Query(default=False)):
+    try:
+        return await MarketOverviewService.get_indices_overview(force_refresh=force_refresh)
+    except Exception:
+        logger.error('US indices overview failed', exc_info=True)
+        raise HTTPException(status_code=500, detail='Market overview unavailable')
+
+
+@router.get('/stocks/movers', response_model=StockMoversResponse)
+async def get_us_stock_movers(force_refresh: bool = Query(default=False)):
+    try:
+        return await MarketOverviewService.get_stock_movers('us', force_refresh=force_refresh)
+    except (FileNotFoundError, USUniverseUnavailableError):
+        raise HTTPException(status_code=503, detail='Local S&P 500 universe unavailable')
+    except Exception:
+        logger.error('US movers failed', exc_info=True)
+        raise HTTPException(status_code=500, detail='Market movers unavailable')
+
 
 @router.get(
     "/stocks/{ticker}",

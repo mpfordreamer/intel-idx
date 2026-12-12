@@ -231,7 +231,26 @@ export interface CandleDataPoint {
   high: number;
   low: number;
   close: number;
-  volume?: number;
+  volume?: number | null;
+  end_time?: number;
+  source_bar_count?: number;
+}
+
+export interface ChartVolumePoint {
+  time: number;
+  volume: number | null;
+  end_time?: number;
+  source_bar_count?: number;
+}
+
+export type MarketDataAvailability = 'available' | 'partial' | 'stale' | 'unavailable';
+export type ChartMarket = 'index' | 'forex' | 'idx' | 'us';
+export type VolumeKind = 'traded' | 'tick' | 'reported' | 'unavailable';
+export interface ChartVolumeMetadata {
+  kind: VolumeKind;
+  unit: string | null;
+  source: string | null;
+  reason: string | null;
 }
 
 export interface TimeframeChartResponse {
@@ -241,12 +260,114 @@ export interface TimeframeChartResponse {
   points: number[];
   timestamps: number[];
   candles?: CandleDataPoint[];
-  current_price: number;
-  min_val: number;
-  max_val: number;
+  volume_points?: ChartVolumePoint[];
+  current_price: number | null;
+  min_val: number | null;
+  max_val: number | null;
   currency: string;
   source: string;
+  market?: ChartMarket;
+  as_of?: number | null;
+  availability?: MarketDataAvailability;
+  reason?: string | null;
+  volume_kind?: VolumeKind;
+  volume_unit?: string | null;
+  volume_source?: string | null;
+  volume_reason?: string | null;
+  aggregated_for_display?: boolean;
   fear_greed?: FearGreedBadge | null;
+}
+
+export interface ChartInstrumentDescriptor {
+  symbol: string;
+  market: ChartMarket;
+  name: string;
+  currency: string;
+  precision?: number;
+  price?: number | null;
+  change_pct?: number | null;
+  source?: string;
+  as_of?: number | null;
+}
+
+export type PerformancePeriod = 'd1' | 'w1' | 'm1' | 'm3' | 'ytd' | 'y1';
+export type PerformanceReturns = Record<PerformancePeriod, number | null>;
+export interface MarketSeriesPoint { time: number; close: number }
+export interface MarketUniverseCoverage {
+  universe: string;
+  expected: number | null;
+  received: number;
+  complete: boolean;
+  missing_symbols: string[];
+}
+export interface MarketRowProvenance {
+  timezone?: string | null;
+  source: string;
+  as_of: number | null;
+  history_as_of: number | null;
+  availability: MarketDataAvailability;
+  session_status: 'open' | 'closed' | 'unknown';
+  reason?: string | null;
+}
+export interface IndexPerformanceRow extends MarketRowProvenance {
+  symbol: string;
+  provider_symbol: string;
+  name: string;
+  market: 'index';
+  region: string;
+  currency: string;
+  price: number | null;
+  returns: PerformanceReturns;
+  missing_periods: Partial<Record<PerformancePeriod, string>>;
+  sma50: number | null;
+  sma200: number | null;
+  trend: 'strong_up' | 'up' | 'strong_down' | 'down' | 'sideways' | 'unavailable';
+}
+export interface ForexPerformanceRow extends MarketRowProvenance {
+  symbol: string;
+  provider_symbol: string;
+  name: string;
+  market: 'forex';
+  currency: string;
+  base_currency: string;
+  quote_currency: string;
+  precision: number;
+  price: number | null;
+  returns: PerformanceReturns;
+  missing_periods: Partial<Record<PerformancePeriod, string>>;
+  sparkline: MarketSeriesPoint[];
+  range52w: { low: number; high: number; position_pct: number | null } | null;
+}
+export interface MarketMoverRow extends MarketRowProvenance {
+  symbol: string;
+  name: string;
+  market: 'idx' | 'us';
+  exchange: string;
+  currency: string;
+  price: number;
+  change_pct: number;
+  volume: number | null;
+  sparkline: MarketSeriesPoint[];
+}
+export interface MarketOverviewEnvelope {
+  source: string;
+  fetched_at: number;
+  as_of: number | null;
+  availability: MarketDataAvailability;
+  error: string | null;
+  coverage: MarketUniverseCoverage;
+}
+export interface IndexOverviewResponse extends MarketOverviewEnvelope { rows: IndexPerformanceRow[] }
+export interface ForexOverviewResponse extends MarketOverviewEnvelope { rows: ForexPerformanceRow[] }
+export interface StockMoversResponse extends MarketOverviewEnvelope {
+  market: 'idx' | 'us';
+  gainers: MarketMoverRow[];
+  losers: MarketMoverRow[];
+}
+export interface MarketPanelState<T> {
+  data: T | null;
+  loading: boolean;
+  error: string | null;
 }
 
 export interface BrokerRowItem {

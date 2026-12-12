@@ -123,19 +123,24 @@ function computeHMA(values: number[], length: number): (number | null)[] {
   return out;
 }
 
-function computeVWMA(closes: number[], volumes: number[], length: number): (number | null)[] {
+function computeVWMA(closes: number[], volumes: (number | null)[], length: number): (number | null)[] {
   const n = closes.length;
   const out: (number | null)[] = new Array(n).fill(null);
   if (length <= 0 || n < length) return out;
   for (let i = length - 1; i < n; i++) {
     let pv = 0;
     let volSum = 0;
+    let complete = true;
     for (let j = i - length + 1; j <= i; j++) {
-      const v = volumes[j] > 0 ? volumes[j] : 1;
+      const v = volumes[j];
+      if (v === null || !Number.isFinite(v) || v < 0) {
+        complete = false;
+        break;
+      }
       pv += closes[j] * v;
       volSum += v;
     }
-    if (volSum > 0) out[i] = pv / volSum;
+    if (complete && volSum > 0 && Number.isFinite(pv / volSum)) out[i] = pv / volSum;
   }
   return out;
 }
@@ -199,7 +204,11 @@ export function calculateMovingAverageReversals(
 ): MAReversalOutput {
   const n = candles.length;
   const closes = candles.map((c) => Number(c.close || 0));
-  const volumes = candles.map((c) => Number(c.volume || 1));
+  const volumes = candles.map((c) =>
+    typeof c.volume === 'number' && Number.isFinite(c.volume) && c.volume >= 0
+      ? c.volume
+      : null
+  );
 
   if (n === 0) {
     return {

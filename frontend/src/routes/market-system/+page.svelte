@@ -7,6 +7,8 @@
   import Footer from '../../components/layout/Footer.svelte';
   import GlobalLayoutDrawer from '../../components/layout/GlobalLayoutDrawer.svelte';
   import MarketChartHero from '../../components/stocks/MarketChartHero.svelte';
+  import MarketPerformanceTable from '../../components/stocks/MarketPerformanceTable.svelte';
+  import MarketMoversPanels from '../../components/stocks/MarketMoversPanels.svelte';
   import GlobalMarketTickerStrip from '../../components/stocks/GlobalMarketTickerStrip.svelte';
   import StockSearchBar from '../../components/stocks/StockSearchBar.svelte';
   import StockCardGrid from '../../components/stocks/StockCardGrid.svelte';
@@ -40,6 +42,12 @@
     setGridPage,
     openStockDetail,
     closeStockDetail,
+    indicesOverview,
+    forexOverview,
+    moversByMarket,
+    selectedOverviewInstrument,
+    selectOverviewInstrument,
+    ensureMarketPanels,
   } from '../../controllers/stockGridController';
 
   import { initMarketStream, marketTicks } from '../../controllers/marketStreamController';
@@ -97,17 +105,16 @@
 
   let cleanupWs: () => void = () => {};
   let isMasterRefreshing = false;
-  let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  let panelsReady = false;
+  $: if (panelsReady) void ensureMarketPanels($currentMarket);
+  $: activeMovers = $currentMarket === 'us' ? $moversByMarket.us : $moversByMarket.idx;
 
-  function handleMasterRefresh(): void {
+  async function handleMasterRefresh(): Promise<void> {
+    if (isMasterRefreshing) return;
     isMasterRefreshing = true;
-    fetchBarometer();
-    fetchStocks();
     triggerAdvisorRefresh();
-    if (refreshTimer) clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(() => {
-      isMasterRefreshing = false;
-    }, 650);
+    try { await Promise.allSettled([fetchBarometer(), fetchStocks(), ensureMarketPanels($currentMarket, true)]); }
+    finally { isMasterRefreshing = false; }
   }
 
   $: if (browser) {
@@ -128,6 +135,7 @@
   }
 
   onMount(() => {
+    panelsReady = true;
     cleanupWs = initMarketStream([
       "BTC", "IHSG", "SPX", "XAU", "CPO",
       "NVDA", "AAPL", "MSFT", "GOOGL", "AMZN", "TSLA", "META",
@@ -140,7 +148,6 @@
 
   onDestroy(() => {
     cleanupWs();
-    if (refreshTimer) clearTimeout(refreshTimer);
   });
 
   // Dynamic live price overlay from WebSocket stream
@@ -181,9 +188,10 @@
           <button
             type="button"
             on:click={handleMasterRefresh}
+            disabled={isMasterRefreshing}
             aria-label={$language === 'en' ? 'Refresh Data' : 'Segarkan Data'}
             title={$language === 'en' ? 'Refresh Data' : 'Segarkan Data'}
-            class="w-8 h-8 rounded flex items-center justify-center bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800 border border-white/10 transition-all cursor-pointer"
+            class="w-11 h-11 rounded flex items-center justify-center bg-slate-900/90 text-slate-300 hover:text-white hover:bg-slate-800 border border-white/10 transition-all cursor-pointer disabled:cursor-wait"
           >
             <ArrowsClockwise size={15} class={isMasterRefreshing ? 'animate-spin text-sky-400' : ''} />
           </button>
@@ -195,10 +203,11 @@
     <GlobalMarketTickerStrip />
 
     <!-- 1. Main Interactive Hero Live Chart with On-Demand Coordinates & Auto Context Filter (Omitted in Home & Macro modes) -->
-    {#if $currentMarket !== 'home'}
+    {#if $currentMarket !== 'home' || $selectedOverviewInstrument?.market === 'forex'}
       <MarketChartHero
         barometerItems={$barometerList}
         selectedTicker={$selectedBarometer}
+        instrument={$selectedOverviewInstrument}
       >
         <svelte:fragment slot="below-chart">
           {#if $currentMarket === 'btc' || $currentMarket === 'all' || $currentMarket === 'xau' || $currentMarket === 'macro'}
@@ -210,6 +219,27 @@
           {/if}
         </svelte:fragment>
       </MarketChartHero>
+    {/if}
+
+    {#if $currentMarket === 'idx' || $currentMarket === 'us'}
+      <!-- Global index performance and stock movers temporarily hidden at the user's request.
+      <MarketPerformanceTable variant="indices" rows={$indicesOverview.data?.rows ?? []}
+        loading={$indicesOverview.loading} error={$indicesOverview.error}
+        availability={$indicesOverview.data?.availability ?? null} coverage={$indicesOverview.data?.coverage ?? null}
+        asOf={$indicesOverview.data?.as_of ?? null} focusSymbol={$currentMarket === 'idx' ? 'IHSG' : 'SPX'}
+        onRetry={() => { void ensureMarketPanels($currentMarket, true, 'indices'); }} onSelectInstrument={selectOverviewInstrument} />
+      <MarketMoversPanels data={activeMovers.data} market={$currentMarket === 'us' ? 'us' : 'idx'}
+        loading={activeMovers.loading} error={activeMovers.error}
+        onRetry={() => { void ensureMarketPanels($currentMarket, true, 'movers'); }} onSelectInstrument={selectOverviewInstrument} />
+      -->
+    {:else if $currentMarket === 'macro'}
+      <!-- Forex display temporarily hidden at the user's request.
+      <MarketPerformanceTable variant="forex" rows={$forexOverview.data?.rows ?? []}
+        loading={$forexOverview.loading} error={$forexOverview.error}
+        availability={$forexOverview.data?.availability ?? null} coverage={$forexOverview.data?.coverage ?? null}
+        asOf={$forexOverview.data?.as_of ?? null}
+        onRetry={() => { void ensureMarketPanels($currentMarket, true, 'forex'); }} onSelectInstrument={selectOverviewInstrument} />
+      -->
     {/if}
 
     {#if $currentMarket === 'home'}
