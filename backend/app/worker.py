@@ -92,9 +92,11 @@ async def _startup_catchup() -> None:
 
 async def _sync_ai_setup_loop() -> None:
     from app.services.admin_service import sync_ai_setup_from_redis
+    from app.utils.llm_circuit_breaker import LLMCircuitBreaker
     while True:
         await asyncio.sleep(10)
         await sync_ai_setup_from_redis()
+        await LLMCircuitBreaker.pull_shared_state()
 
 
 async def run_worker() -> None:

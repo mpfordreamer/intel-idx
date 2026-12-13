@@ -51,6 +51,7 @@ _RECENT_AI_CALLS: Deque[Dict[str, Any]] = deque(maxlen=100)
 _LOCAL_AI_STATS: Dict[str, Dict[str, Any]] = {}
 _LOCAL_USER_STATS: Dict[str, Dict[str, Any]] = {}
 _LOCAL_USER_EVENTS: Dict[str, Deque[Dict[str, Any]]] = {}
+_MAX_LOCAL_USER_ENTRIES = 500
 
 
 def set_current_actor_username(username: Optional[str]) -> Token:
@@ -185,6 +186,10 @@ async def record_user_request_telemetry(
     now_iso = datetime.now(timezone.utc).isoformat()
     is_chat = path.startswith("/api/v1/ai/chat")
 
+    if clean_user not in _LOCAL_USER_STATS and len(_LOCAL_USER_STATS) >= _MAX_LOCAL_USER_ENTRIES:
+        oldest_key = next(iter(_LOCAL_USER_STATS))
+        _LOCAL_USER_STATS.pop(oldest_key, None)
+        _LOCAL_USER_EVENTS.pop(oldest_key, None)
     stat = _LOCAL_USER_STATS.setdefault(
         clean_user,
         {"request_count": 0, "ai_chat_count": 0},

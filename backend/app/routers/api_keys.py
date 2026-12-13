@@ -3,6 +3,7 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from app.services.api_key_service import ApiKeyService
+from app.services.auth_service import extract_client_ip, get_optional_account
 from app.utils.logger import get_logger
 
 logger = get_logger("routers.api_keys")
@@ -20,16 +21,7 @@ class CreateApiKeyRequest(BaseModel):
 
 
 def _extract_client_ip(request: Request) -> str:
-    cf_ip = request.headers.get("cf-connecting-ip")
-    x_fwd = request.headers.get("x-forwarded-for")
-    x_real = request.headers.get("x-real-ip")
-    if cf_ip:
-        return cf_ip.strip()
-    if x_fwd:
-        return x_fwd.split(",")[0].strip()
-    if x_real:
-        return x_real.strip()
-    return request.client.host if request.client else "127.0.0.1"
+    return extract_client_ip(request)
 
 
 def extract_api_token(
@@ -92,8 +84,20 @@ async def list_developer_api_keys():
     summary="Revoke an existing API key by ID",
     status_code=status.HTTP_200_OK,
 )
-async def revoke_developer_api_key(key_id: int):
+async def revoke_developer_api_key(key_id: int, request: Request):
     try:
+        caller_ip = _extract_client_ip(request)
+        account = await get_optional_account(request)
+        exists, owner_ip = await api_key_service.get_key_owner_info(key_id)
+        if not exists:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API key not found")
+        is_admin = account is not None and (account.role or "").strip().lower() == "admin"
+        same_ip_creator = bool(owner_ip and owner_ip == caller_ip)
+        if not (is_admin or same_ip_creator):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Hanya pembuat IP asal atau admin yang dapat mencabut API key ini.",
+            )
         revoked = await api_key_service.revoke_key(key_id)
         if not revoked:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API key not found")

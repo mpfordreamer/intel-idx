@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from typing import Optional, Dict, Any
 
 from app.schemas.sector_schema import (
@@ -11,6 +11,7 @@ from app.schemas.top_down_schema import (
     IndonesianMacroSubagentOutput,
     CommodityProxyRadarResponse,
 )
+from app.services.auth_service import require_admin_or_api_secret
 from app.services.sector_service import SectorIntelligenceService
 from app.services.ihsg_service import IHSGDossierService
 from app.services.fundamental_service import FundamentalAIService
@@ -374,6 +375,7 @@ async def get_idx_news(
     "/scrapers/run",
     summary="Trigger domestic news scrapers and refresh IDX intelligence",
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
 async def run_idx_scrapers(broadcast: bool = Query(default=False, description="Broadcast to IDX Intel AI channel if true")):
     """
@@ -400,6 +402,7 @@ async def run_idx_scrapers(broadcast: bool = Query(default=False, description="B
     "/broadcast",
     summary="Broadcast IDX sector intelligence to WhatsApp, Telegram, Discord, or Website",
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
 async def broadcast_idx_report(
     channel: str = Query(default="whatsapp", description="Target platform: 'whatsapp', 'telegram', 'discord', 'website', or 'all'"),
@@ -452,18 +455,18 @@ async def get_emiten_dossier_legacy(ticker: str):
         raise HTTPException(status_code=404, detail="Emiten not found")
     return {"ticker": clean_ticker, "profile": profile, "rag_prompt_injection": emiten_service.format_dossier_text(profile)}
 
-@router.post("/entities/seed", include_in_schema=False)
+@router.post("/entities/seed", include_in_schema=False, dependencies=[Depends(require_admin_or_api_secret)])
 async def seed_emiten_universe():
     from scripts.seed_ihsg_rag import run_seed
     return await run_seed()
 
-@router.delete("/entities/{ticker}/cache", include_in_schema=False)
+@router.delete("/entities/{ticker}/cache", include_in_schema=False, dependencies=[Depends(require_admin_or_api_secret)])
 async def invalidate_emiten_cache(ticker: str):
     clean_ticker = ticker.upper().replace("$", "").strip()
     cleared = await emiten_service.invalidate_cache(clean_ticker)
     return {"ticker": clean_ticker, "cache_invalidated": cleared}
 
-@router.delete("/entities/cache/all", include_in_schema=False)
+@router.delete("/entities/cache/all", include_in_schema=False, dependencies=[Depends(require_admin_or_api_secret)])
 async def invalidate_all_emiten_cache():
     count = await emiten_service.invalidate_all_cache()
     return {"keys_cleared": count}

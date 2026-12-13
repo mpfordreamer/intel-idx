@@ -3,7 +3,7 @@
 </script>
 
 <svelte:head>
-  <title>Sign In | IDX-Intel AI</title>
+  <title>Sign In | AI Market ID</title>
 </svelte:head>
 
 <AuthCardForm mode="login" />

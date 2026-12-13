@@ -83,7 +83,7 @@
 </script>
 
 <svelte:head>
-  <title>{$t("auth.account.title")} | IDX-Intel AI</title>
+  <title>{$t("auth.account.title")} | AI Market ID</title>
 </svelte:head>
 
 <div class="min-h-screen bg-[#090D16] text-white flex flex-col font-inter">

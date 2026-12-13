@@ -6,7 +6,7 @@ Strictly conforms to Controller-Service pattern: zero business logic in routes.
 """
 
 from typing import Any, Dict, List, Literal, Optional
-from fastapi import APIRouter, Body, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.responses import HTMLResponse
 
 from app.config import get_settings
@@ -20,6 +20,7 @@ from app.schemas.broadcast_schema import (
     UpdateBroadcastConfigRequest,
     WebsiteFeedListResponse,
 )
+from app.services.auth_service import require_admin_or_api_secret
 from app.services.broadcast_service import BroadcastService
 from app.services.waha import WAHAClient
 from app.utils.logger import get_logger
@@ -41,6 +42,7 @@ waha_client = WAHAClient()
     response_model=BroadcastResponse,
     responses=COMMON_ERROR_RESPONSES,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
 async def broadcast_whatsapp(
     request: Optional[PlatformBroadcastRequest] = Body(default=None),
@@ -84,6 +86,7 @@ async def broadcast_whatsapp(
     response_model=BroadcastResponse,
     responses=COMMON_ERROR_RESPONSES,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
 async def broadcast_mindset_community(
     mode: Literal["mindset", "mindset_macro"] = Query(
@@ -120,6 +123,7 @@ async def broadcast_mindset_community(
     summary="Broadcast news analysis to Telegram",
     response_model=BroadcastResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
 async def broadcast_telegram(
     request: Optional[PlatformBroadcastRequest] = Body(default=None),
@@ -162,6 +166,7 @@ async def broadcast_telegram(
     summary="Broadcast news analysis to Discord",
     response_model=BroadcastResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
 async def broadcast_discord(
     request: Optional[PlatformBroadcastRequest] = Body(default=None),
@@ -205,6 +210,7 @@ async def broadcast_discord(
     summary="Publish news analysis to website feed",
     response_model=BroadcastResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
 async def broadcast_website(
     request: Optional[PlatformBroadcastRequest] = Body(default=None),
@@ -266,6 +272,7 @@ async def get_website_broadcast_feed(
     summary="Unified multi-channel news analysis broadcast gateway",
     response_model=BroadcastResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
 @router.post(
     "/multi",
@@ -273,6 +280,7 @@ async def get_website_broadcast_feed(
     response_model=BroadcastResponse,
     status_code=status.HTTP_200_OK,
     include_in_schema=False,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
 async def broadcast_multichannel(request: MultiChannelBroadcastRequest):
     """
@@ -320,6 +328,7 @@ async def get_broadcast_config():
     "/config",
     summary="Update and persist multi-channel broadcast routing config (dynamic reload without restart)",
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
 async def update_broadcast_config(request: UpdateBroadcastConfigRequest):
     """

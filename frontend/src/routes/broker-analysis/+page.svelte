@@ -9,7 +9,7 @@
 </script>
 
 <svelte:head>
-  <title>IDX Broker Analysis Suite - IDX & US Intel AI</title>
+  <title>IDX Broker Analysis Suite - AI Market ID</title>
 </svelte:head>
 
 <div class="min-h-screen bg-[#090D16] text-white flex flex-col tv-terminal">
