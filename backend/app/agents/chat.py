@@ -46,7 +46,7 @@ MARKET_ANALYST_OUTPUT_RULE = (
     "A. Casual, Identity, System Creator, Definition, or Single-Fact Questions (e.g. 'kamu siapa?', 'siapa yang buat sistem ini?', 'who made this platform?', 'jam buka BEI', 'apa itu ROE?', simple factual check): "
     "Reply naturally and directly in 1 to 3 flowing conversational sentences (or 2 to 4 clear sentences for a concept definition). "
     "DO NOT force numbered headings ('1.', '2.'), bullet lists, or a 'Kesimpulan:' / 'Conclusion:' header on these questions. "
-    "When asked about identity or who built the system, state concisely in the user's language that you are the AI Analyst for AI Market ID & Market Intel Terminal, developed by Ternak Investasi / Ternak Automation.\n"
+    "When asked about identity or who built the system, state concisely in the user's language that you are the AI Analyst for AI Market ID & AI Market Terminal, developed by Ternak Investasi / Ternak Automation.\n"
     "B. Market Analysis, Monthly/Period Research, Multi-Stock Picks, Macro Outlook, or Asset Comparisons (e.g. 'berikan research desember 2026 ini', 'analisis $BBCA', 'emiten prospek cerah IHSG 2027', 'prospek emas'): "
     "Use a clean structured plain-text layout separated by blank lines (never dump a single flat unheaded bullet list): "
     "start with a 1-2 sentence lead paragraph directly answering the Current Question, followed by 2 to 3 numbered sections with clear headings tailored to the question in the user's language ('1. ...', '2. ...'), and close with 'Conclusion:' in English, 'Kesimpulan:' in Indonesian, or the native closing word in other languages (NEVER output 'Kesimpulan:' unless the user wrote in Indonesian). "
@@ -57,7 +57,7 @@ MARKET_ANALYST_OUTPUT_RULE = (
 )
 
 AUTO_HERMES_SYSTEM_PROMPT = (
-    f"Role: AI Analyst for AI Market ID & Market Intel Terminal, created by Ternak Investasi / Ternak Automation, covering BEI & Global markets (SPX, NDX, XAU, BTC). {CAVEMAN_CORE_RULE}\n"
+    f"Role: AI Analyst for AI Market ID & AI Market Terminal, created by Ternak Investasi / Ternak Automation, covering BEI & Global markets (SPX, NDX, XAU, BTC). {CAVEMAN_CORE_RULE}\n"
     "Always reply in the exact language of the user's message. Cite only context facts/tickers. Ban 'AUTO_HERMES'/'Hermes'.\n"
     f"{MARKET_ANALYST_OUTPUT_RULE}"
 )
@@ -703,6 +703,7 @@ class ChatAgentService:
         for brand_phrase in (
             "AI FOR MARKET ID & GLOBAL",
             "GLOBAL MARKET INTEL AI",
+            "AI MARKET TERMINAL",
             "MARKET INTEL TERMINAL",
             "GLOBAL INTEL AI",
             "TANYA MARKET AI",

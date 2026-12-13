@@ -16,23 +16,13 @@
         height="40"
         class="w-9 h-9 md:w-10 md:h-10 rounded-full object-cover object-center border border-amber-500/35 shrink-0"
       />
-      <div class="flex flex-col min-w-0">
-        <div class="flex items-center gap-2">
-          <span class="font-outfit font-extrabold text-lg md:text-xl text-white tracking-tight">
-            AI Market ID
-          </span>
-          <span class="bg-[#E1242E] text-white text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
-            IHSG
-          </span>
-        </div>
-        <div class="flex items-center gap-2 -mt-1">
-          <span class="font-outfit font-semibold text-[11px] sm:text-xs text-slate-400 truncate">
-            AI for Market ID &amp; Global
-          </span>
-          <span class="hidden sm:inline-block bg-[#2563EB] text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full uppercase tracking-wider">
-            GLOBAL
-          </span>
-        </div>
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="font-outfit font-extrabold text-lg md:text-xl text-white tracking-tight truncate">
+          AI Market
+        </span>
+        <span class="font-outfit font-extrabold text-xs md:text-sm bg-[#E1242E] text-white px-2 py-0.5 rounded-md uppercase tracking-wider shrink-0">
+          ID
+        </span>
       </div>
     </a>
 

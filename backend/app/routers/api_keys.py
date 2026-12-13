@@ -142,14 +142,14 @@ def render_swagger_docs_with_keygen() -> HTMLResponse:
     """Serve Swagger UI augmented with an inline self-service Create API Key toolbar."""
     base_resp = get_swagger_ui_html(
         openapi_url="/openapi.json",
-        title="Market Intel Terminal API - Swagger UI & API Keys",
+        title="AI Market Terminal API - Swagger UI & API Keys",
         swagger_ui_parameters={"persistAuthorization": True},
     )
     toolbar_html = """
 <div id="idx-keygen-bar" style="background:#0A0E17;border-bottom:1px solid rgba(255,255,255,0.1);padding:14px 20px;font-family:Inter,system-ui,sans-serif;color:#E2E8F0;">
   <div style="max-width:1420px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
     <div>
-      <div style="font-size:14px;font-weight:700;color:#FFFFFF;">Market Intel Terminal API</div>
+      <div style="font-size:14px;font-weight:700;color:#FFFFFF;">AI Market Terminal API</div>
       <div style="font-size:12px;color:#94A3B8;">Create a free public API key (60 req/min) to authenticate requests via Bearer or X-Api-Key.</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
