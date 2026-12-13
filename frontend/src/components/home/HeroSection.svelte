@@ -14,7 +14,7 @@
   >
     <img
       src="/assets/landingpage-hero.webp"
-      alt="Market Intel Terminal Platform Preview"
+      alt="AI Market Terminal Platform Preview"
       width="1280"
       height="720"
       fetchpriority="high"
@@ -65,7 +65,7 @@
     <div class="mt-8 md:hidden -mx-4 relative z-10 animate-fly-in-up delay-500 overflow-hidden border-y border-white/10 bg-slate-950/90 shadow-2xl">
       <img
         src="/assets/landingpage-hero.webp"
-        alt="Market Intel Terminal Platform Preview"
+        alt="AI Market Terminal Platform Preview"
         width="1280"
         height="720"
         fetchpriority="high"

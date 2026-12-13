@@ -263,7 +263,7 @@
           {#if isLanding}
             <button
               type="button"
-              on:click={() => setActiveInput($language === 'en' ? 'What is Market Intel Terminal and its features?' : 'Apa itu Market Intel Terminal dan fiturnya?')}
+              on:click={() => setActiveInput($language === 'en' ? 'What is AI Market Terminal and its features?' : 'Apa itu AI Market Terminal dan fiturnya?')}
               class="px-2.5 py-1 rounded bg-slate-800/80 hover:bg-slate-700 border border-emerald-500/20 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
             >
               {$language === 'en' ? 'Platform Features' : 'Fitur Platform'}
