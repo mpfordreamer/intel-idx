@@ -461,7 +461,7 @@ class SectorIntelligenceService:
             )
 
         body = "\n".join(items_text) if items_text else "• Sektor domestik BEI berkonsolidasi wajar."
-        return f"""🇮🇩 [IDX-INTEL AI] 🌐
+        return f"""🇮🇩 [AI MARKET ID] 🌐
 Tanggal: {today_str} | Sesi: Real-Time Market Update
 ------------------------------------------------
 

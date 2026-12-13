@@ -78,6 +78,13 @@ class ApiKeyService:
             records = await repo.list_keys(limit=limit)
             return [_serialize_key(r) for r in records]
 
+    async def get_key_owner_info(self, key_id: int) -> tuple[bool, str | None]:
+        async with async_session_factory() as session:
+            record = await ApiKeyRepository(session).get_by_id(key_id)
+            if not record:
+                return False, None
+            return True, record.created_by_ip
+
     async def revoke_key(self, key_id: int) -> dict[str, Any] | None:
         async with async_session_factory() as session:
             async with session.begin():

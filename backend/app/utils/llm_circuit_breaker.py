@@ -1,3 +1,5 @@
+import asyncio
+import json
 import time
 from typing import Optional, Union
 from app.utils.logger import get_logger
@@ -5,15 +7,81 @@ from app.utils.logger import get_logger
 logger = get_logger("agents.llm_circuit_breaker")
 
 TierKey = Union[int, str]
+CB_REDIS_HASH_KEY = "idx:llm:circuit_breakers"
+CB_RESET_EPOCH_KEY = "idx:llm:cb_reset_epoch"
 
 
 class LLMCircuitBreaker:
     """
     Per-tier circuit breaker protecting inference from LLM quota/budget errors and timeouts.
+    Mirrors tier transitions to Redis so separate backend/worker containers stay aligned.
     """
 
     _tier_data: dict[TierKey, dict] = {}
     _default_cooldown_seconds: float = 30.0
+    _last_reset_epoch: str = ""
+
+    @classmethod
+    def _schedule_sync_tier(cls, tier: TierKey, info: dict) -> None:
+        async def _push() -> None:
+            try:
+                from app.utils.redis import get_redis_client
+                r = await get_redis_client()
+                if r is not None:
+                    await r.hset(CB_REDIS_HASH_KEY, str(tier), json.dumps(info))
+            except Exception:
+                pass
+
+        try:
+            asyncio.get_running_loop().create_task(_push())
+        except RuntimeError:
+            pass
+
+    @classmethod
+    async def pull_shared_state(cls) -> None:
+        """Pull shared circuit breaker state or cluster resets from Redis."""
+        try:
+            from app.utils.redis import get_redis_client
+            r = await get_redis_client()
+            if r is None:
+                return
+            epoch = await r.get(CB_RESET_EPOCH_KEY)
+            epoch_str = str(epoch or "")
+            if epoch_str and epoch_str != cls._last_reset_epoch:
+                cls._tier_data.clear()
+                cls._last_reset_epoch = epoch_str
+                return
+            raw_map = await r.hgetall(CB_REDIS_HASH_KEY)
+            if not raw_map:
+                return
+            for raw_k, raw_v in raw_map.items():
+                try:
+                    parsed = json.loads(raw_v)
+                except Exception:
+                    continue
+                if not isinstance(parsed, dict):
+                    continue
+                k: TierKey = int(raw_k) if str(raw_k).isdigit() else str(raw_k)
+                local = cls._tier_data.get(k)
+                if local is None or float(parsed.get("last_state_change", 0.0)) > float(local.get("last_state_change", 0.0)):
+                    cls._tier_data[k] = parsed
+        except Exception:
+            pass
+
+    @classmethod
+    async def reset_all_shared(cls) -> None:
+        """Clear local and shared Redis circuit breakers across all containers."""
+        cls._tier_data.clear()
+        epoch_val = str(time.time())
+        cls._last_reset_epoch = epoch_val
+        try:
+            from app.utils.redis import get_redis_client
+            r = await get_redis_client()
+            if r is not None:
+                await r.delete(CB_REDIS_HASH_KEY)
+                await r.set(CB_RESET_EPOCH_KEY, epoch_val)
+        except Exception:
+            pass
 
     @classmethod
     def _get_tier_info(cls, tier: TierKey) -> dict:
@@ -34,6 +102,7 @@ class LLMCircuitBreaker:
             if now - info["last_state_change"] >= info["cooldown"]:
                 info["state"] = "HALF_OPEN"
                 info["last_state_change"] = now
+                cls._schedule_sync_tier(tier, dict(info))
                 logger.info(f"Tier {tier} Circuit Breaker switched to HALF_OPEN trial state.")
                 return True
             return False
@@ -59,6 +128,7 @@ class LLMCircuitBreaker:
                     f"Fast-failing to next tier for {info['cooldown']}s. Error: {error[:60]}"
                 )
             info["state"] = "OPEN"
+        cls._schedule_sync_tier(tier, dict(info))
 
     @classmethod
     def record_tier_success(cls, tier: TierKey):
@@ -68,6 +138,7 @@ class LLMCircuitBreaker:
         info["failure_count"] = 0
         info["state"] = "CLOSED"
         info["cooldown"] = cls._default_cooldown_seconds
+        cls._schedule_sync_tier(tier, dict(info))
 
     @classmethod
     def is_any_tier_available(cls, tiers: list[TierKey]) -> bool:
