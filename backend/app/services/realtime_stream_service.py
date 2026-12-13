@@ -9,7 +9,7 @@ from collections import deque
 from datetime import datetime, timezone
 import json
 import time
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, Optional, Set
 from fastapi import WebSocket
 import httpx
 import websockets
@@ -48,25 +48,34 @@ class ConnectionManager:
             self.client_subscriptions[websocket] = {a.upper() for a in assets}
 
     async def broadcast(self, payload: Dict[str, Any]):
-        """Broadcasts a tick to subscribed active clients."""
+        """Broadcasts a tick concurrently to subscribed active clients."""
         if not self.active_connections:
             return
 
         ticker = payload.get("ticker", "").upper()
-        disconnected = []
-
         message_str = json.dumps(payload)
-        for ws in self.active_connections:
-            subscribed = self.client_subscriptions.get(ws, set())
-            if not subscribed or ticker in subscribed or "ALL" in subscribed:
-                try:
-                    await ws.send_text(message_str)
-                except Exception as e:
-                    logger.debug(f"Failed to send to WebSocket client: {e}")
-                    disconnected.append(ws)
+        targets = [
+            ws
+            for ws in list(self.active_connections)
+            if not self.client_subscriptions.get(ws)
+            or ticker in self.client_subscriptions.get(ws, set())
+            or "ALL" in self.client_subscriptions.get(ws, set())
+        ]
+        if not targets:
+            return
 
-        for ws in disconnected:
-            self.disconnect(ws)
+        async def _send_safe(ws: WebSocket) -> Optional[WebSocket]:
+            try:
+                await asyncio.wait_for(ws.send_text(message_str), timeout=1.5)
+                return None
+            except Exception as e:
+                logger.debug(f"Failed to send to WebSocket client: {e}")
+                return ws
+
+        results = await asyncio.gather(*(_send_safe(ws) for ws in targets), return_exceptions=True)
+        for item in results:
+            if isinstance(item, WebSocket):
+                self.disconnect(item)
 
 
 # Global connection manager singleton

@@ -73,6 +73,6 @@ async def system_metrics():
         message="Metrics fetched",
         data={
             "uptime_seconds": round(time.time() - START_TIME, 2),
-            "service": "IDX-Intel AI Bot",
+            "service": "AI Market ID",
         },
     )

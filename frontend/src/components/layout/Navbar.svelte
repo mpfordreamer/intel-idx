@@ -8,22 +8,31 @@
 <header class="sticky top-0 z-50 backdrop-blur-md bg-[#090D16]/60 border-b border-white/5 px-4 md:px-8 py-3 animate-fly-in-down transition-colors">
   <div class="max-w-7xl mx-auto flex items-center justify-between">
     <!-- Brand Logo Stacked -->
-    <a href="/" class="flex flex-col group text-decoration-none">
-      <div class="flex items-center gap-2">
-        <span class="font-outfit font-extrabold text-lg md:text-xl text-white tracking-tight">
-          IDX-Intel AI
-        </span>
-        <span class="bg-[#E1242E] text-white text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
-          IHSG
-        </span>
-      </div>
-      <div class="flex items-center gap-2 -mt-1">
-        <span class="font-outfit font-semibold text-xs text-slate-400">
-          Global Market Intel AI
-        </span>
-        <span class="bg-[#2563EB] text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full uppercase tracking-wider">
-          GLOBAL
-        </span>
+    <a href="/" class="flex items-center gap-2.5 group text-decoration-none min-w-0">
+      <img
+        src="/assets/logos/aimarket-logo.webp"
+        alt="AI Market ID"
+        width="40"
+        height="40"
+        class="w-9 h-9 md:w-10 md:h-10 rounded-full object-cover object-center border border-amber-500/35 shrink-0"
+      />
+      <div class="flex flex-col min-w-0">
+        <div class="flex items-center gap-2">
+          <span class="font-outfit font-extrabold text-lg md:text-xl text-white tracking-tight">
+            AI Market ID
+          </span>
+          <span class="bg-[#E1242E] text-white text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
+            IHSG
+          </span>
+        </div>
+        <div class="flex items-center gap-2 -mt-1">
+          <span class="font-outfit font-semibold text-[11px] sm:text-xs text-slate-400 truncate">
+            AI for Market ID &amp; Global
+          </span>
+          <span class="hidden sm:inline-block bg-[#2563EB] text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full uppercase tracking-wider">
+            GLOBAL
+          </span>
+        </div>
       </div>
     </a>
 
@@ -52,12 +61,6 @@
         class="text-sm font-semibold text-slate-300 hover:text-white transition-colors"
       >
         {$t("nav.faq")}
-      </a>
-      <a
-        href="/docs"
-        class="text-sm font-semibold text-slate-300 hover:text-white transition-colors"
-      >
-        {$t("nav.docs") || "Docs"}
       </a>
 
       <!-- Bilingual Toggle Button -->
@@ -129,13 +132,6 @@
         class="text-sm font-semibold text-slate-200 py-1"
       >
         {$t("nav.faq")}
-      </a>
-      <a
-        href="/docs"
-        on:click={() => (mobileOpen = false)}
-        class="text-sm font-semibold text-slate-200 py-1"
-      >
-        {$t("nav.docs") || "Docs"}
       </a>
       <a
         href="/connect"

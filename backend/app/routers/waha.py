@@ -5,10 +5,11 @@ Follows Controller-Service pattern: controllers have zero business logic.
 """
 
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import HTMLResponse
 from app.config import get_settings
 from app.schemas.waha_schema import WAHASendTextRequest
+from app.services.auth_service import require_admin_or_api_secret
 from app.services.waha import WAHAClient
 from app.utils.logger import get_logger
 
@@ -55,7 +56,7 @@ async def view_waha_qr_page(session_id: Optional[str] = Query(default=None, desc
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>IDX-Intel AI — Tautkan WhatsApp Web ({target})</title>
+    <title>AI Market ID - Tautkan WhatsApp Web ({target})</title>
     {'' if is_connected else '<meta http-equiv="refresh" content="6">'}
     <style>
         body {{
@@ -184,6 +185,7 @@ async def get_waha_session_status(session_id: Optional[str] = Query(default=None
     "/start",
     summary="Start or revive a WAHA WhatsApp session",
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
 async def start_waha_session(session_id: Optional[str] = Query(default=None, description="WAHA session identifier")):
     """
@@ -197,6 +199,7 @@ async def start_waha_session(session_id: Optional[str] = Query(default=None, des
     "/restart",
     summary="Restart a WAHA WhatsApp session",
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
 async def restart_waha_session(session_id: Optional[str] = Query(default=None, description="WAHA session identifier")):
     """
@@ -210,6 +213,7 @@ async def restart_waha_session(session_id: Optional[str] = Query(default=None, d
     "/stop",
     summary="Stop a WAHA WhatsApp session",
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
 async def stop_waha_session(session_id: Optional[str] = Query(default=None, description="WAHA session identifier")):
     """
@@ -243,6 +247,7 @@ async def get_waha_chats(session_id: Optional[str] = Query(default=None, descrip
     "/send-text",
     summary="Send outbound WhatsApp text message via WAHA",
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
 async def send_waha_text(request: WAHASendTextRequest):
     """

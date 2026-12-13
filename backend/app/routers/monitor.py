@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Header, HTTPException, Query, status, Depends
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.schemas.response_schema import APIResponse
 from app.services.agent import AgentExecutionService
+from app.services.auth_service import require_admin_or_api_secret
 from app.services.scraper import ScraperCoordinatorService
 from app.repositories.event_repository import EventRepository
 from app.utils.logger import get_logger
@@ -19,18 +20,14 @@ scraper_coordinator = ScraperCoordinatorService()
     "/monitor",
     summary="Trigger manual scraper and AI pipeline cycle",
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
-async def trigger_monitor_cycle(
-    x_api_key: str | None = Header(default=None, alias="X-Api-Key"),
-):
+async def trigger_monitor_cycle():
     """
     Manually trigger corporate action collection across all 6 scrapers
     and process unindexed documents through the LangGraph AI intelligence pipeline.
     """
     try:
-        if settings.API_KEY_SECRET and x_api_key != settings.API_KEY_SECRET:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid API Key")
-
         logger.info("Manual monitor cycle triggered")
         new_docs = await scraper_coordinator.collect_new_documents()
 

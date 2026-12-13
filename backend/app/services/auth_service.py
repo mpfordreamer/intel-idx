@@ -4,6 +4,7 @@ import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
+import ipaddress
 import json
 import secrets
 import time
@@ -43,6 +44,10 @@ from app.utils.redis import get_redis_client
 
 logger = get_logger("services.auth")
 _IN_MEM_AUTH_RL_BUCKETS: Dict[str, tuple[int, float]] = {}
+_REVOKED_JTIS: Dict[str, int] = {}
+_USER_MIN_IAT_FLOOR: Dict[int, tuple[int, Optional[str]]] = {}
+_REVOKED_JTI_REDIS_PREFIX = "auth:revoked_jti:"
+_USER_MIN_IAT_REDIS_PREFIX = "auth:min_iat:"
 
 ROLE_BADGE_MAP: Dict[str, str] = {
     "member": "MEMBER",
@@ -187,6 +192,113 @@ def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _prune_revocation_cache(now_ts: int) -> None:
+    if len(_REVOKED_JTIS) > 2000:
+        expired = [k for k, exp in _REVOKED_JTIS.items() if exp < now_ts]
+        for k in expired:
+            _REVOKED_JTIS.pop(k, None)
+
+
+async def revoke_access_token(token: Optional[str]) -> None:
+    """Revoke a specific JWT by `jti` in Redis and local fallback until its expiration."""
+    if not token or not token.strip():
+        return
+    claims = decode_access_token(token)
+    if not claims:
+        return
+    jti = str(claims.get("jti") or "").strip()
+    if not jti:
+        return
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    exp_ts = int(claims.get("exp") or (now_ts + 3600))
+    ttl = max(60, exp_ts - now_ts)
+    _prune_revocation_cache(now_ts)
+    _REVOKED_JTIS[jti] = exp_ts
+    try:
+        r = await get_redis_client()
+        if r is not None:
+            await r.set(f"{_REVOKED_JTI_REDIS_PREFIX}{jti}", "1", ex=ttl)
+    except Exception as exc:
+        logger.debug(f"Redis JWT revocation store fallback active: {exc}")
+
+
+async def revoke_prior_user_tokens(account_id: int, keep_token: Optional[str] = None) -> None:
+    """Invalidate all JWTs issued before/at password rotation except an optional fresh token."""
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    keep_jti: Optional[str] = None
+    floor_iat = now_ts
+    if keep_token:
+        keep_claims = decode_access_token(keep_token)
+        if keep_claims:
+            keep_jti = str(keep_claims.get("jti") or "").strip() or None
+            floor_iat = max(now_ts, int(keep_claims.get("iat") or now_ts))
+    _USER_MIN_IAT_FLOOR[int(account_id)] = (floor_iat, keep_jti)
+    ttl = max(3600, int(get_settings().AUTH_TOKEN_TTL_SECONDS or 604800))
+    try:
+        r = await get_redis_client()
+        if r is not None:
+            payload = json.dumps({"min_iat": floor_iat, "keep_jti": keep_jti})
+            await r.set(f"{_USER_MIN_IAT_REDIS_PREFIX}{int(account_id)}", payload, ex=ttl)
+    except Exception as exc:
+        logger.debug(f"Redis user token floor store fallback active: {exc}")
+
+
+async def is_token_revoked(claims: Optional[Dict[str, Any]]) -> bool:
+    """Return True if JWT `jti` was explicitly logged out or superseded by a password change."""
+    if not claims:
+        return True
+    jti = str(claims.get("jti") or "").strip()
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    _prune_revocation_cache(now_ts)
+
+    if jti and _REVOKED_JTIS.get(jti, 0) >= now_ts:
+        return True
+
+    r = None
+    try:
+        r = await get_redis_client()
+    except Exception:
+        r = None
+
+    if jti and r is not None:
+        try:
+            if await r.exists(f"{_REVOKED_JTI_REDIS_PREFIX}{jti}"):
+                _REVOKED_JTIS[jti] = int(claims.get("exp") or (now_ts + 3600))
+                return True
+        except Exception:
+            pass
+
+    sub_raw = claims.get("sub")
+    if sub_raw is None:
+        return False
+    try:
+        account_id = int(sub_raw)
+    except (TypeError, ValueError):
+        return True
+    tok_iat = int(claims.get("iat") or 0)
+
+    floor_entry = _USER_MIN_IAT_FLOOR.get(account_id)
+    if r is not None:
+        try:
+            raw_floor = await r.get(f"{_USER_MIN_IAT_REDIS_PREFIX}{account_id}")
+            if raw_floor:
+                parsed = json.loads(raw_floor)
+                if isinstance(parsed, dict) and "min_iat" in parsed:
+                    floor_entry = (int(parsed["min_iat"]), parsed.get("keep_jti"))
+                    _USER_MIN_IAT_FLOOR[account_id] = floor_entry
+        except Exception:
+            pass
+
+    if floor_entry is not None:
+        min_iat, keep_jti = floor_entry
+        if tok_iat < min_iat:
+            return True
+        if tok_iat == min_iat and (not keep_jti or jti != keep_jti):
+            return True
+
+    return False
+
+
 def extract_bearer_or_cookie_token(request: Request) -> Optional[str]:
     """Read Bearer token from Authorization header first, falling back to HttpOnly cookie."""
     auth_header = request.headers.get("authorization")
@@ -300,16 +412,44 @@ def _raise_email_delivery_503(
     ) from exc
 
 
-def _extract_ip_from_request(request: Optional[Request], remote_ip: Optional[str] = None) -> str:
+_TRUSTED_PROXY_NETS = (
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("fc00::/7"),
+)
+
+
+def _is_trusted_proxy_peer(peer_host: Optional[str]) -> bool:
+    if not peer_host or not peer_host.strip():
+        return False
+    clean = peer_host.strip()
+    try:
+        addr = ipaddress.ip_address(clean)
+        return any(addr in net for net in _TRUSTED_PROXY_NETS)
+    except ValueError:
+        return clean.lower() in ("localhost", "testclient")
+
+
+def extract_client_ip(request: Optional[Request], remote_ip: Optional[str] = None) -> str:
+    """Resolve client IP from trusted reverse-proxy headers only when peer is a local/private proxy."""
     if remote_ip and remote_ip.strip():
-        return remote_ip.strip()
+        return remote_ip.split(",")[0].strip()
     if request is None:
         return "127.0.0.1"
-    for header_name in ("cf-connecting-ip", "x-forwarded-for", "x-real-ip"):
-        val = request.headers.get(header_name)
-        if val and val.strip():
-            return val.split(",")[0].strip()
-    return request.client.host if request.client else "127.0.0.1"
+    peer_host = request.client.host if request.client else None
+    if _is_trusted_proxy_peer(peer_host):
+        for header_name in ("cf-connecting-ip", "x-forwarded-for", "x-real-ip"):
+            val = request.headers.get(header_name)
+            if val and val.strip():
+                return val.split(",")[0].strip()
+    return peer_host or "127.0.0.1"
+
+
+def _extract_ip_from_request(request: Optional[Request], remote_ip: Optional[str] = None) -> str:
+    return extract_client_ip(request, remote_ip)
 
 
 def _audit_auth_event(
@@ -365,6 +505,8 @@ def _audit_auth_event(
 def _allowed_auth_origins(request: Optional[Request] = None) -> set[str]:
     settings = get_settings()
     allowed: set[str] = set()
+    trusted_hosts = set(_parse_allowed_turnstile_hosts(settings.TURNSTILE_ALLOWED_HOSTS))
+    trusted_hosts.update({"localhost", "127.0.0.1", "::1"})
     for candidate in (
         settings.APP_PUBLIC_URL,
         *(settings.APP_PUBLIC_URLS or "").split(","),
@@ -373,11 +515,17 @@ def _allowed_auth_origins(request: Optional[Request] = None) -> set[str]:
         norm = _normalize_origin(candidate)
         if norm:
             allowed.add(norm)
+            parsed_norm = urlsplit(norm)
+            if parsed_norm.hostname:
+                trusted_hosts.add(parsed_norm.hostname.lower().strip("."))
     if request is not None:
         host_hdr = (request.headers.get("host") or "").strip().lower()
         if host_hdr:
-            allowed.add(f"http://{host_hdr}")
-            allowed.add(f"https://{host_hdr}")
+            parsed_hdr = urlsplit(f"http://{host_hdr}")
+            hdr_hostname = (parsed_hdr.hostname or "").lower().strip(".")
+            if hdr_hostname in trusted_hosts:
+                allowed.add(f"http://{host_hdr}")
+                allowed.add(f"https://{host_hdr}")
     return allowed
 
 
@@ -796,6 +944,7 @@ class AuthService:
                 account_out = to_account_out(current)
                 token, ttl = issue_access_token(current)
 
+        await revoke_prior_user_tokens(current.id, keep_token=token)
         _audit_auth_event("password.changed", ip=client_ip, account_id=account_out.id, identifier=account_out.username)
         return AuthSessionResponse(
             status="password_updated",
@@ -1091,6 +1240,7 @@ class AuthService:
                 row.updated_at = now_dt
                 await session.flush()
 
+        await revoke_prior_user_tokens(row.id, keep_token=None)
         _audit_auth_event("password.reset_completed", ip=client_ip, account_id=row.id, identifier=row.username)
         return ActionMessageResponse(
             status="reset_complete",
@@ -1109,7 +1259,7 @@ class AuthService:
         if not raw_json:
             return 0
         try:
-            items = json.loads(raw_json)
+            items, _ = json.JSONDecoder().raw_decode(raw_json)
             if not isinstance(items, list):
                 return 0
         except Exception as exc:
@@ -1172,6 +1322,8 @@ async def get_optional_account(request: Request) -> Optional[AuthAccount]:
     claims = decode_access_token(token)
     if not claims or not claims.get("sub"):
         return None
+    if await is_token_revoked(claims):
+        return None
     try:
         account_id = int(claims["sub"])
     except (TypeError, ValueError):
@@ -1180,6 +1332,37 @@ async def get_optional_account(request: Request) -> Optional[AuthAccount]:
     if account is None or not account.is_active or not getattr(account, "email_verified", True):
         return None
     return account
+
+
+async def require_admin_or_api_secret(request: Request) -> Optional[AuthAccount]:
+    """Allow operational/admin mutations only via server `API_KEY_SECRET` or active admin account."""
+    settings = get_settings()
+    secret = (settings.API_KEY_SECRET or "").strip()
+    supplied_x_key = (request.headers.get("x-api-key") or "").strip()
+    auth_hdr = (request.headers.get("authorization") or "").strip()
+    bearer_tok = ""
+    if auth_hdr.lower().startswith("bearer "):
+        bearer_tok = auth_hdr[7:].strip()
+
+    if secret:
+        if supplied_x_key and hmac.compare_digest(supplied_x_key, secret):
+            return None
+        if bearer_tok and hmac.compare_digest(bearer_tok, secret):
+            return None
+
+    account = await get_optional_account(request)
+    if account is not None and (account.role or "").strip().lower() == "admin":
+        return account
+
+    if account is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Hak akses admin diperlukan untuk operasi ini.",
+        )
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Autentikasi admin atau X-Api-Key server diperlukan.",
+    )
 
 
 async def get_current_account(

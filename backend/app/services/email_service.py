@@ -43,6 +43,15 @@ def _normalize_locale(locale: str | None) -> str:
     return "en" if (locale or "").strip().lower().startswith("en") else "id"
 
 
+def _brand_name() -> str:
+    return (get_settings().APP_NAME or "AI Market ID").strip()
+
+
+def _sender_display_name() -> str:
+    settings = get_settings()
+    return (settings.SMTP_FROM_NAME or settings.APP_NAME or "AI Market ID").strip()
+
+
 def _render_html_template(
     *,
     lang: str = "id",
@@ -56,6 +65,7 @@ def _render_html_template(
     fallback_label: str,
 ) -> str:
     safe_lang = "en" if lang == "en" else "id"
+    safe_brand = html.escape(_brand_name())
     safe_title = html.escape(title)
     safe_greeting = html.escape(greeting)
     safe_intro = html.escape(intro)
@@ -79,7 +89,7 @@ def _render_html_template(
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#FFFFFF" style="max-width:520px;margin:0 auto;background-color:#FFFFFF;border:1px solid #E5E7EB;border-radius:10px;text-align:left;">
           <tr>
             <td style="padding:26px 28px 18px 28px;border-bottom:1px solid #E5E7EB;">
-              <h1 style="margin:0;font-size:18px;font-weight:700;color:#0F172A;letter-spacing:-0.01em;">IDX-Intel AI</h1>
+              <h1 style="margin:0;font-size:18px;font-weight:700;color:#0F172A;letter-spacing:-0.01em;">{safe_brand}</h1>
               <div style="font-size:13px;color:#475569;margin-top:4px;">{safe_title}</div>
             </td>
           </tr>
@@ -117,18 +127,19 @@ def _render_html_template(
 def _build_activation_message(full_name: str, activation_url: str, ttl_hours: int, locale: str) -> tuple[str, str, str]:
     lang = _normalize_locale(locale)
     name = (full_name or "Investor").strip()
+    brand = _brand_name()
     if lang == "en":
-        subject = "Activate your IDX-Intel AI account"
+        subject = f"Activate your {brand} account"
         greeting = f"Hello {name},"
-        intro = "Thank you for registering with IDX-Intel AI. Click the button below to verify your Gmail address and activate your account."
+        intro = f"Thank you for registering with {brand}. Click the button below to verify your Gmail address and activate your account."
         cta = "Activate Account"
         expiry = f"This activation link expires in {ttl_hours} hours."
         fallback = "If the button above does not open, copy and paste this URL into your browser:"
         ignore = "If you did not create this account, you can safely ignore this email."
     else:
-        subject = "Aktivasi Akun IDX-Intel AI Anda"
+        subject = f"Aktivasi Akun {brand} Anda"
         greeting = f"Halo {name},"
-        intro = "Terima kasih telah mendaftar di IDX-Intel AI. Klik tombol di bawah ini untuk memverifikasi alamat Gmail dan mengaktifkan akun Anda."
+        intro = f"Terima kasih telah mendaftar di {brand}. Klik tombol di bawah ini untuk memverifikasi alamat Gmail dan mengaktifkan akun Anda."
         cta = "Aktivasi Akun"
         expiry = f"Tautan aktivasi ini berlaku selama {ttl_hours} jam."
         fallback = "Jika tombol di atas tidak terbuka, salin dan tempel tautan berikut ke browser Anda:"
@@ -152,18 +163,19 @@ def _build_activation_message(full_name: str, activation_url: str, ttl_hours: in
 def _build_password_reset_message(full_name: str, reset_url: str, ttl_minutes: int, locale: str) -> tuple[str, str, str]:
     lang = _normalize_locale(locale)
     name = (full_name or "Investor").strip()
+    brand = _brand_name()
     if lang == "en":
-        subject = "Reset your IDX-Intel AI password"
+        subject = f"Reset your {brand} password"
         greeting = f"Hello {name},"
-        intro = "We received a request to reset the password for your IDX-Intel AI account. Click the button below to set a new password."
+        intro = f"We received a request to reset the password for your {brand} account. Click the button below to set a new password."
         cta = "Reset Password"
         expiry = f"This password reset link expires in {ttl_minutes} minutes and can only be used once."
         fallback = "If the button above does not open, copy and paste this URL into your browser:"
         ignore = "If you did not request a password reset, you can safely ignore this email. Your password will remain unchanged."
     else:
-        subject = "Atur Ulang Kata Sandi IDX-Intel AI"
+        subject = f"Atur Ulang Kata Sandi {brand}"
         greeting = f"Halo {name},"
-        intro = "Kami menerima permintaan untuk mengatur ulang kata sandi akun IDX-Intel AI Anda. Klik tombol di bawah ini untuk membuat kata sandi baru."
+        intro = f"Kami menerima permintaan untuk mengatur ulang kata sandi akun {brand} Anda. Klik tombol di bawah ini untuk membuat kata sandi baru."
         cta = "Atur Ulang Kata Sandi"
         expiry = f"Tautan reset kata sandi ini berlaku selama {ttl_minutes} menit dan hanya dapat digunakan satu kali."
         fallback = "Jika tombol di atas tidak terbuka, salin dan tempel tautan berikut ke browser Anda:"
@@ -188,7 +200,7 @@ async def _send_via_apps_script(recipient: str, subject: str, plain_body: str, h
     settings = get_settings()
     webhook_url = (settings.GMAIL_WEBHOOK_URL or "").strip()
     webhook_secret = (settings.GMAIL_WEBHOOK_SECRET or "").strip()
-    from_name = (settings.SMTP_FROM_NAME or "IDX-Intel AI").strip()
+    from_name = _sender_display_name()
 
     client = get_http_client()
     resp = await client.post(
@@ -219,7 +231,7 @@ async def _send_via_brevo(recipient: str, subject: str, plain_body: str, html_bo
     settings = get_settings()
     api_key = (settings.BREVO_API_KEY or "").strip()
     sender_email = (settings.SMTP_FROM_EMAIL or settings.SMTP_USER or "").strip()
-    sender_name = (settings.SMTP_FROM_NAME or "IDX-Intel AI").strip()
+    sender_name = _sender_display_name()
     if not sender_email:
         raise RuntimeError("SMTP_FROM_EMAIL or SMTP_USER is required for Brevo sender.")
 
@@ -272,7 +284,7 @@ def _send_smtp_sync(recipient: str, subject: str, plain_body: str, html_body: st
     user = (settings.SMTP_USER or "").strip()
     password = (settings.SMTP_PASSWORD or "").strip()
     from_email = (settings.SMTP_FROM_EMAIL or user).strip()
-    from_name = (settings.SMTP_FROM_NAME or "IDX-Intel AI").strip()
+    from_name = _sender_display_name()
 
     if not (host and user and password):
         raise RuntimeError("SMTP credentials are not configured.")

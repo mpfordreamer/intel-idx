@@ -320,9 +320,9 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
     Factory function for FastAPI application instance.
     """
     application = FastAPI(
-        title="IDX-Intel AI & Global Market Intel AI Enterprise API",
+        title="AI Market ID Enterprise API",
         description=(
-            "Multi-asset capital market intelligence REST & WebSocket API covering IDX (BEI), "
+            "Multi-asset capital market intelligence REST & WebSocket API for AI Market ID covering IDX (BEI), "
             "Wall Street, Global Macro, Precious Metals, Crypto, and automated multi-channel alerts."
         ),
         version="2.0.0",
@@ -548,7 +548,7 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
     async def custom_swagger_ui():
         return render_swagger_docs_with_keygen()
 
-    @application.get("/", summary="IDX-Intel AI Home & API Root", include_in_schema=False)
+    @application.get("/", summary="AI Market ID Home & API Root", include_in_schema=False)
     async def root_index():
         out_index = resolved_frontend_dir / "out" / "index.html"
         if out_index.exists():
@@ -559,7 +559,7 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
         return JSONResponse(
             status_code=200,
             content={
-                "service": "IDX-Intel AI Enterprise Corporate Action Intelligence API",
+                "service": "AI Market ID Enterprise API",
                 "version": "2.0.0",
                 "edition": "Merah Putih Edition",
                 "docs_url": "/docs",
@@ -593,11 +593,16 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
         for fav in (
             resolved_frontend_dir / "out" / "favicon.ico",
             resolved_frontend_dir / "static" / "favicon.ico",
+            resolved_frontend_dir / "out" / "assets" / "logos" / "aimarket-favicon.png",
+            resolved_frontend_dir / "static" / "assets" / "logos" / "aimarket-favicon.png",
+            resolved_frontend_dir / "out" / "assets" / "logos" / "aimarket-logo.webp",
+            resolved_frontend_dir / "static" / "assets" / "logos" / "aimarket-logo.webp",
             resolved_frontend_dir / "favicon.ico",
         ):
             if fav.exists():
-                return FileResponse(fav, headers=NO_CACHE_HEADERS)
-        svg_favicon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">I</text></svg>'
+                mtype = "image/png" if fav.suffix == ".png" else ("image/webp" if fav.suffix == ".webp" else "image/x-icon")
+                return FileResponse(fav, media_type=mtype, headers=NO_CACHE_HEADERS)
+        svg_favicon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">A</text></svg>'
         return Response(content=svg_favicon, media_type="image/svg+xml", headers=NO_CACHE_HEADERS)
 
     _mount_static_assets(application, resolved_frontend_dir)

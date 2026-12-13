@@ -46,7 +46,7 @@
 </script>
 
 <svelte:head>
-  <title>{$language === 'en' ? 'Market News & Analysis' : 'Berita & Analisis Pasar'} - IDX & US Intel AI</title>
+  <title>{$language === 'en' ? 'Market News & Analysis' : 'Berita & Analisis Pasar'} - AI Market ID</title>
 </svelte:head>
 
 <div class="min-h-screen bg-[#06090F] text-white flex flex-col tv-terminal">

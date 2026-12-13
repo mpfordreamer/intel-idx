@@ -434,7 +434,7 @@
 <svelte:window on:keydown={handleWindowKeydown} />
 
 <svelte:head>
-  <title>Super Admin Terminal | IDX-Intel AI</title>
+  <title>Super Admin Terminal | AI Market ID</title>
 </svelte:head>
 
 <div class="min-h-screen bg-[#090D16] text-white flex flex-col tv-terminal">
