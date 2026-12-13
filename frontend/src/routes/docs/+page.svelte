@@ -198,10 +198,10 @@
 </script>
 
 <svelte:head>
-  <title>Public API Documentation & Developer Keys - Market Intel Terminal</title>
+  <title>Public API Documentation & Developer Keys - AI Market Terminal</title>
   <meta
     name="description"
-    content="Official Public REST & WebSocket API Documentation for Market Intel Terminal: Multi-Asset AI Advisor, OHLCV charts, IDX & US macro, Gold/BTC, News, and self-service API Key management."
+    content="Official Public REST & WebSocket API Documentation for AI Market Terminal: Multi-Asset AI Advisor, OHLCV charts, IDX & US macro, Gold/BTC, News, and self-service API Key management."
   />
 </svelte:head>
 

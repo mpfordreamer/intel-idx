@@ -54,9 +54,8 @@
       </div>
     </div>
 
-    <!-- Landing Auth Gate CTA Below Fitur Utama -->
     <div
-      class="mt-10 max-w-2xl mx-auto text-center rounded-2xl border border-white/10 bg-[#0A0E17] p-6 sm:p-8 shadow-sm"
+      class="mt-10 max-w-5xl mx-auto text-center rounded-2xl border border-white/10 bg-[#0A0E17] p-6 sm:p-8 shadow-sm"
       use:reveal={{ delay: 420 }}
     >
       <h3 class="font-outfit font-bold text-lg sm:text-xl text-white mb-2">
