@@ -13,7 +13,7 @@
 </script>
 
 <svelte:head>
-  <title>Stock Fundamental | IDX-Intel AI</title>
+  <title>Stock Fundamental | AI Market ID</title>
   <meta
     name="description"
     content={$language === 'en'

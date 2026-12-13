@@ -82,7 +82,7 @@
 </script>
 
 <svelte:head>
-  <title>{$t("auth.reset.title")} | IDX-Intel AI</title>
+  <title>{$t("auth.reset.title")} | AI Market ID</title>
 </svelte:head>
 
 <div class="min-h-[100dvh] bg-[#090D16] text-white flex flex-col items-center justify-center p-4 relative">
@@ -102,10 +102,10 @@
     <div class="text-center mb-8">
       <a
         href="/"
-        class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#0A0E17] border border-white/10 shadow-lg mb-4 hover:border-[#E1242E]/40 transition-colors"
-        aria-label="IDX-Intel AI Home"
+        class="inline-flex items-center justify-center w-14 h-14 rounded-full overflow-hidden border border-amber-500/40 hover:border-[#E1242E]/60 mb-4 transition-all hover:scale-105"
+        aria-label="AI Market ID Home"
       >
-        <span class="text-3xl leading-none select-none" aria-hidden="true">💸</span>
+        <img src="/assets/logos/aimarket-logo.webp" alt="AI Market ID" width="56" height="56" class="w-full h-full object-cover rounded-full" />
       </a>
       <h1 class="text-2xl font-semibold text-white mb-2 font-outfit tracking-tight">
         {$t("auth.reset.title")}

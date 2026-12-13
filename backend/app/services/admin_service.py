@@ -32,7 +32,7 @@ from app.schemas.admin_schema import (
     ModelUsageStatOut,
     RecentModelCallOut,
 )
-from app.services.auth_service import ROLE_BADGE_MAP, decode_access_token, extract_bearer_or_cookie_token
+from app.services.auth_service import ROLE_BADGE_MAP, decode_access_token, extract_bearer_or_cookie_token, is_token_revoked
 from app.services.hermes.gateway import resolve_ai_router, resolve_hermes_endpoints
 from app.services.llm_factory import LLMFactory
 from app.utils.activity_logger import (
@@ -156,7 +156,7 @@ async def require_super_admin(request: Request) -> AuthAccount:
             detail="Autentikasi diperlukan untuk mengakses terminal admin.",
         )
     claims = decode_access_token(token)
-    if not claims:
+    if not claims or await is_token_revoked(claims):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Sesi tidak valid atau telah berakhir.",
@@ -607,6 +607,7 @@ class AdminService:
         return AdminLogsResponse(total=len(sliced), logs=sliced)
 
     async def get_ai_setup(self) -> AdminAiSetupResponse:
+        await LLMCircuitBreaker.pull_shared_state()
         updated_by: Optional[str] = None
         updated_at: Optional[str] = None
         try:
@@ -775,7 +776,7 @@ class AdminService:
         return results
 
     async def reset_circuit_breakers(self, *, current_admin: AuthAccount, request: Optional[Request] = None) -> Dict[str, Any]:
-        LLMCircuitBreaker._tier_data.clear()
+        await LLMCircuitBreaker.reset_all_shared()
         client_ip = _extract_ip(request)
         async with async_session_factory() as session:
             async with session.begin():

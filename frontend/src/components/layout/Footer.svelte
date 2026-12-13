@@ -24,22 +24,26 @@
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Mindrisk Trading Community"
-        class="w-11 h-11 rounded-full overflow-hidden flex items-center justify-center p-2 bg-slate-900/90 border border-white/10 shadow-sm transition-all hover:border-white/25 hover:scale-105 cursor-pointer"
+        class="w-11 h-11 rounded-full overflow-hidden flex items-center justify-center bg-black transition-transform hover:scale-105 cursor-pointer"
         title="Mindrisk Trading Community"
       >
         <img
           src="/assets/logos/mindrisklogo.svg"
           alt="Mindrisk Trading Community"
-          class="w-full h-full object-contain brightness-95 hover:brightness-110 transition-all"
+          width="44"
+          height="44"
+          class="w-full h-full object-cover object-center rounded-full brightness-95 hover:brightness-110 transition-all"
           loading="lazy"
         />
       </a>
       <span class="text-xs text-slate-500 font-mono font-bold">×</span>
-      <div class="w-11 h-11 rounded-full overflow-hidden flex items-center justify-center p-1.5 bg-slate-900/90 border border-white/10 shadow-sm transition-all hover:border-white/25 hover:scale-105" title="Ternak Automation">
+      <div class="w-11 h-11 rounded-full overflow-hidden flex items-center justify-center bg-black transition-transform hover:scale-105" title="Ternak Automation">
         <img
           src="/assets/logos/ternak-automation-logo.webp"
           alt="Ternak Automation"
-          class="w-full h-full object-contain rounded-full brightness-95 hover:brightness-110 transition-all"
+          width="44"
+          height="44"
+          class="w-full h-full object-cover object-center rounded-full brightness-95 hover:brightness-110 transition-all"
           loading="lazy"
         />
       </div>

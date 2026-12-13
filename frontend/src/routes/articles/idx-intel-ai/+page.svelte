@@ -13,12 +13,12 @@
 </script>
 
 <svelte:head>
-  <title>{$language === 'en' ? 'What Is IDX-Intel AI & Its Benefits | IDX-Intel AI' : 'Apa Itu IDX-Intel AI & Manfaatnya | IDX-Intel AI'}</title>
+  <title>{$language === 'en' ? 'What Is AI Market ID & Its Benefits | AI Market ID' : 'Apa Itu AI Market ID & Manfaatnya | AI Market ID'}</title>
   <meta
     name="description"
     content={$language === 'en'
-      ? 'IDX-Intel AI system purpose: automated 24/7 IDX disclosure scanning, block negotiation crossing & conglomerate accumulation detection, and instant WhatsApp briefs.'
-      : 'Tujuan sistem IDX-Intel AI: otomasi pemindaian keterbukaan informasi BEI 24/7, deteksi transaksi crossing negosiasi jumbo & akumulasi konglomerat, serta notifikasi instan WhatsApp.'}
+      ? 'AI Market ID purpose: automated 24/7 IDX disclosure scanning, block negotiation crossing & conglomerate accumulation detection, and instant WhatsApp briefs.'
+      : 'Tujuan sistem AI Market ID: otomasi pemindaian keterbukaan informasi BEI 24/7, deteksi transaksi crossing negosiasi jumbo & akumulasi konglomerat, serta notifikasi instan WhatsApp.'}
   />
 </svelte:head>
 
@@ -44,7 +44,7 @@
     <!-- Article Header & Hero Image -->
     <header class="mb-10">
       <h1 class="font-outfit font-extrabold text-3xl sm:text-4xl md:text-5xl text-white mb-4 tracking-tight leading-tight">
-        {$language === 'en' ? 'What Is IDX-Intel AI & Its Benefits' : 'Apa Itu IDX-Intel AI & Manfaatnya'}
+        {$language === 'en' ? 'What Is AI Market ID & Its Benefits' : 'Apa Itu AI Market ID & Manfaatnya'}
       </h1>
       <p class="text-slate-400 text-base md:text-lg leading-relaxed mb-8">
         {$t("articles.3.desc")}
@@ -53,7 +53,7 @@
       <div class="relative aspect-[16/10] w-full rounded overflow-hidden border border-white/10 shadow-2xl bg-[#111111]">
         <img
           src="/assets/article-3.webp"
-          alt="IDX-Intel AI System"
+          alt="AI Market ID System"
           class="w-full h-full object-cover"
         />
         <div class="absolute inset-0 bg-gradient-to-t from-[#090D16] via-transparent to-transparent opacity-60"></div>
@@ -99,11 +99,11 @@
 
       <section class="space-y-4">
         <h2 class="font-outfit font-bold text-2xl text-white">
-          {$language === 'en' ? 'How IDX-Intel AI Operates' : 'Bagaimana IDX-Intel AI Bekerja'}
+          {$language === 'en' ? 'How AI Market ID Operates' : 'Bagaimana AI Market ID Bekerja'}
         </h2>
         {#if $language === 'en'}
           <p>
-            IDX-Intel AI is engineered as an autonomous intelligence pipeline monitoring official exchange feeds around the clock:
+            AI Market ID is engineered as an autonomous intelligence pipeline monitoring official exchange feeds around the clock:
           </p>
           <ul class="list-disc list-inside space-y-2 text-slate-300 pl-2">
             <li><strong>Filtering &amp; Deduplication:</strong> Eliminates routine administrative clutter such as standard public-expose notices so you only inspect high-signal filings.</li>
@@ -112,7 +112,7 @@
           </ul>
         {:else}
           <p>
-            IDX-Intel AI dirancang sebagai sistem intelijen terotomasi yang bekerja memantau seluruh saluran resmi bursa 24 jam sehari tanpa henti:
+            AI Market ID dirancang sebagai sistem intelijen terotomasi yang bekerja memantau seluruh saluran resmi bursa 24 jam sehari tanpa henti:
           </p>
           <ul class="list-disc list-inside space-y-2 text-slate-300 pl-2">
             <li><strong>Penyaringan &amp; Deduplikasi:</strong> Menyingkirkan kebisingan data seperti jadwal paparan publik rutin atau pengumuman administratif biasa, sehingga Anda hanya menerima informasi bernilai strategis tinggi.</li>
@@ -135,7 +135,7 @@
           </p>
         {:else}
           <p>
-            Sistem ini bukan grup pemberi rekomendasi sinyal spekulatif. IDX-Intel AI adalah instrumen riset objektif. Dokumen bursa yang rumit disarikan menjadi ringkasan faktual 30 detik yang dikirim langsung ke WhatsApp Anda: siapa pihak pembeli, berapa volume dan harga transaksi, serta apa implikasi fundamentalnya bagi emiten tersebut.
+            Sistem ini bukan grup pemberi rekomendasi sinyal spekulatif. AI Market ID adalah instrumen riset objektif. Dokumen bursa yang rumit disarikan menjadi ringkasan faktual 30 detik yang dikirim langsung ke WhatsApp Anda: siapa pihak pembeli, berapa volume dan harga transaksi, serta apa implikasi fundamentalnya bagi emiten tersebut.
           </p>
           <p>
             Dengan fakta yang terverifikasi lebih awal, Anda memiliki ruang waktu untuk melakukan analisis mendalam secara mandiri sebelum pasar secara luas menyadari pergerakan modal tersebut.

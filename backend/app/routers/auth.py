@@ -26,6 +26,7 @@ from app.services.auth_service import (
     get_current_account,
     get_optional_account,
     issue_access_token,
+    revoke_access_token,
     to_account_out,
 )
 
@@ -146,9 +147,12 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
 
 @router.post(
     "/logout",
-    summary="Clear web session cookie",
+    summary="Clear web session cookie and revoke active JWT",
 )
-async def logout_account(response: Response):
+async def logout_account(request: Request, response: Response):
+    token = extract_bearer_or_cookie_token(request)
+    if token:
+        await revoke_access_token(token)
     cookie_name = get_settings().AUTH_COOKIE_NAME
     response.delete_cookie(key=cookie_name, path="/")
     return {"status": "logged_out"}

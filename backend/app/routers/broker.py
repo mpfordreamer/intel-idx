@@ -1,9 +1,10 @@
 """Zero-Logic Controller Router for standalone Broker Analysis Suite (/api/v1/idx/broker-analysis)."""
 
 from typing import Literal, Optional
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app.schemas.broker_schema import BrokerAnalysisResponse, BrokerImportRequest, BrokerSaveRequest
+from app.services.auth_service import get_current_account
 from app.services.broker_analysis_service import BrokerAnalysisService
 
 router = APIRouter(prefix="/api/v1/idx/broker-analysis", tags=["IDX Broker Analysis"])
@@ -34,12 +35,12 @@ async def get_broker_analysis(
     )
 
 
-@router.post("/import")
+@router.post("/import", dependencies=[Depends(get_current_account)])
 async def import_broker_snapshot(request: BrokerImportRequest):
     return await BrokerAnalysisService.import_user_snapshot(request)
 
 
-@router.post("/save")
+@router.post("/save", dependencies=[Depends(get_current_account)])
 async def save_broker_analysis(request: BrokerSaveRequest):
     return await BrokerAnalysisService.save_snapshot_bookmark(request)
 
@@ -57,7 +58,7 @@ async def get_saved_broker_analysis(saved_id: int):
     return item
 
 
-@router.delete("/saved/{saved_id}")
+@router.delete("/saved/{saved_id}", dependencies=[Depends(get_current_account)])
 async def delete_saved_broker_analysis(saved_id: int):
     return await BrokerAnalysisService.delete_saved_snapshot(saved_id)
 
