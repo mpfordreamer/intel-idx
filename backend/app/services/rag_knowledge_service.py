@@ -553,7 +553,7 @@ class RAGKnowledgeService:
         chunks = cls._parse_landing_guide_chunks(RAG_DIR / "landing_guide.md")
         if not chunks:
             return []
-        q_vec = cls._compute_deterministic_embedding(query_text or "platform market intel terminal")
+        q_vec = cls._compute_deterministic_embedding(query_text or "platform ai market terminal")
         scored: List[tuple[float, Dict[str, str]]] = []
         for ch in chunks:
             d_vec = cls._compute_deterministic_embedding(ch["content"])

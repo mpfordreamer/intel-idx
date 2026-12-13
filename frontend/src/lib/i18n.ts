@@ -17,7 +17,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "nav.global_macro": "Makro Global",
     "nav.commodities": "Komoditas",
     "nav.stocks": "Grid Saham",
-    "nav.demoSystem": "Market Intel Terminal",
+    "nav.demoSystem": "AI Market Terminal",
     "nav.docs": "Docs",
     "nav.why": "Kenapa",
     "nav.features": "Fitur",
@@ -28,7 +28,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "nav.getStarted": "Gabung Sekarang",
 
     // Stocks Grid Dashboard
-    "stocks.title": "Market Intel Terminal",
+    "stocks.title": "AI Market Terminal",
     "market.indices": "Kinerja indeks global",
     "market.forex": "Pasar forex",
     "market.movers": "Top gainers & losers",
@@ -175,7 +175,7 @@ export const translations: Record<Language, Record<string, string>> = {
       "Bangun Sistem yang Mengubah Informasi Pasar Menjadi Keputusan Investasi yang Tepat.",
     "hero.subtitle":
       "AI Market ID memantau pergerakan pasar saham BEI, Wall Street S&P 500 & NASDAQ, serta komoditas global 24/7 dan mengirimkan ringkasan penting langsung ke WhatsApp Anda.",
-    "hero.btn.primary": "Market Intel Terminal",
+    "hero.btn.primary": "AI Market Terminal",
     "hero.btn.secondary": "Gabung Komunitas",
 
     // Problem Section
@@ -224,8 +224,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "deliv.2.desc":
       "Analisis rotasi sektor Wall Street, Semikonduktor, Big Tech NASDAQ, Perbankan AS, serta pergerakan komoditas strategis seperti Emas, Minyak, Timah, dan Tembaga.",
     "deliv.cta.title": "Siap Memantau Radar Pasar Secara Live?",
-    "deliv.cta.desc": "Masuk ke Market Intel Terminal untuk analisis IHSG, S&P 500, Emas, dan AI Stock Picks terkalibrasi RL.",
-    "deliv.cta.btn": "Masuk ke Market Intel Terminal",
+    "deliv.cta.desc": "Masuk ke AI Market Terminal untuk analisis IHSG, S&P 500, Emas, dan AI Stock Picks terkalibrasi RL.",
+    "deliv.cta.btn": "Masuk ke AI Market Terminal",
 
     // Web Auth, Account Portal, User Dropdown & RL Localization
     "auth.login.title": "Masuk ke AI Market ID",
@@ -735,7 +735,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "nav.global_macro": "Global Macro",
     "nav.commodities": "Commodities",
     "nav.stocks": "Stocks Grid",
-    "nav.demoSystem": "Market Intel Terminal",
+    "nav.demoSystem": "AI Market Terminal",
     "nav.docs": "Docs",
     "nav.why": "Why Us",
     "nav.features": "Features",
@@ -746,7 +746,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "nav.getStarted": "Join Now",
 
     // Stocks Grid Dashboard
-    "stocks.title": "Market Intel Terminal",
+    "stocks.title": "AI Market Terminal",
     "stocks.subtitle": "Real-Time Market Intelligence for IDX, Wall Street S&P 500, US Congress, Bitcoin & Commodities",
     "stocks.ihsg_ai_analysis": "IHSG AI Analysis",
     "stocks.ihsg_ai_analysis_sub": "Synthesis of Domestic Macroeconomics & Historical Market Data Comparison",
@@ -827,7 +827,7 @@ export const translations: Record<Language, Record<string, string>> = {
       "Build a System That Turns Market Information Into Smarter Investment Decisions.",
     "hero.subtitle":
       "AI Market ID monitors IDX disclosures, Wall Street S&P 500 & NASDAQ, and global commodities 24/7, sending intelligent summaries directly to your WhatsApp.",
-    "hero.btn.primary": "Market Intel Terminal",
+    "hero.btn.primary": "AI Market Terminal",
     "hero.btn.secondary": "Join Community",
 
     // Problem Section
@@ -876,8 +876,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "deliv.2.desc":
       "Intelligence on Wall Street sector rotations, Semis, Big Tech NASDAQ, US Banks, and critical commodities including Gold, Crude Oil, Tin, and Copper.",
     "deliv.cta.title": "Ready to Monitor the Live Market Radar?",
-    "deliv.cta.desc": "Enter Market Intel Terminal for live IHSG, S&P 500, Gold, and RL-calibrated AI Stock Picks.",
-    "deliv.cta.btn": "Enter Market Intel Terminal",
+    "deliv.cta.desc": "Enter AI Market Terminal for live IHSG, S&P 500, Gold, and RL-calibrated AI Stock Picks.",
+    "deliv.cta.btn": "Enter AI Market Terminal",
 
     // Web Auth, Account Portal, User Dropdown & RL Localization
     "auth.login.title": "Sign In to AI Market ID",
