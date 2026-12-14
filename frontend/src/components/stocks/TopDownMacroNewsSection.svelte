@@ -193,26 +193,13 @@
 </script>
 
 <div class="space-y-8 mb-12">
-  <!-- Header Bar: Top-Down Intelligence Scope & Telemetry Refresh -->
-  <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-white/5">
-    <div>
-      <div class="flex items-center gap-2 mb-1">
-        <div class="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></div>
-        <span class="text-[11px] font-mono uppercase tracking-widest text-cyan-400 font-bold">
-          {$language === 'en' ? 'GLOBAL MACRO' : 'MAKRO GLOBAL'}
-        </span>
-      </div>
-      <h2 class="section-title-dashboard">
-        {$language === 'en' ? 'Global Macro Wire' : 'Berita Makro Global'}
-      </h2>
-    </div>
-
-    <div class="flex items-center gap-3 shrink-0">
-      <div class="text-[10px] font-mono text-slate-400 text-right hidden sm:block">
-        <div>{$language === 'en' ? 'LAST SYNC' : 'SINKRONISASI'}</div>
-        <div class="text-slate-200 font-bold">{lastSyncTime}</div>
-      </div>
-    </div>
+  <div class="flex items-center justify-between gap-4 pb-3 border-b border-white/5">
+    <h2 class="section-title-dashboard">
+      {$language === 'en' ? 'Global Macro Wire' : 'Berita Makro Global'}
+    </h2>
+    <span class="text-[11px] font-mono text-slate-400 hidden sm:inline">
+      {lastSyncTime}
+    </span>
   </div>
 
   <!-- LEVEL 1: Global Macro Anchors (4 Symmetrical Tonal Obsidian Cards) -->
@@ -227,7 +214,7 @@
         <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
           <span class="font-bold flex items-center gap-1.5 text-slate-300">
             <Bank size={14} class="text-purple-400" />
-            <span>THE FED POLICY</span>
+            <span>The Fed Rate</span>
           </span>
           <span class="text-cyan-400 font-semibold">{anchorMetrics.fedRate.delta || mapAnchorStatus(anchorMetrics.fedRate.status, $language === 'en')}</span>
         </div>
@@ -238,7 +225,7 @@
         <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
           <span class="font-bold flex items-center gap-1.5 text-slate-300">
             <CurrencyDollar size={14} class="text-emerald-400" />
-            <span>DXY INDEX</span>
+            <span>DXY Index</span>
           </span>
           <span class="text-emerald-400 font-semibold">{anchorMetrics.dxy.delta || mapAnchorStatus(anchorMetrics.dxy.status, $language === 'en')}</span>
         </div>
@@ -249,7 +236,7 @@
         <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
           <span class="font-bold flex items-center gap-1.5 text-slate-300">
             <ChartLine size={14} class="text-blue-400" />
-            <span>US 10Y YIELD</span>
+            <span>US 10Y Yield</span>
           </span>
           <span class="text-blue-400 font-semibold">{anchorMetrics.us10y.delta || mapAnchorStatus(anchorMetrics.us10y.status, $language === 'en')}</span>
         </div>
@@ -260,7 +247,7 @@
         <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
           <span class="font-bold flex items-center gap-1.5 text-slate-300">
             <Scales size={14} class="text-amber-400" />
-            <span>CPI INFLATION</span>
+            <span>CPI Inflation</span>
           </span>
           <span class="text-amber-400 font-semibold">{anchorMetrics.cpi.delta || mapAnchorStatus(anchorMetrics.cpi.status, $language === 'en')}</span>
         </div>
@@ -323,10 +310,7 @@
       <div class="flex items-center justify-between gap-2 mb-3 flex-wrap">
         <div class="flex items-center gap-2">
           <span class="px-2.5 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-            {$language === 'en' ? 'LEAD MACRO CATALYST' : 'KATALIS MAKRO UTAMA'}
-          </span>
-          <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-500/15 text-rose-300">
-            {$language === 'en' ? 'HIGH MARKET IMPACT' : 'DAMPAK PASAR TINGGI'}
+            {$language === 'en' ? 'Macro Catalyst' : 'Katalis Makro'}
           </span>
         </div>
         <div class="text-[11px] font-mono text-slate-400">
@@ -351,7 +335,7 @@
       {/if}
 
       {#if leadCatalyst.summary}
-        <div class="text-xs sm:text-sm text-slate-300 leading-relaxed mb-4 line-clamp-2 max-w-4xl">
+        <div class="text-xs sm:text-sm text-slate-300 leading-relaxed mb-4 line-clamp-1 max-w-4xl">
           {leadCatalyst.summary}
         </div>
       {/if}

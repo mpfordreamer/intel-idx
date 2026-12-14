@@ -1121,7 +1121,7 @@
           </span>
         </h2>
 
-        <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           {#each advisorData.current_vs_forecast as item}
             {@const bearish = isMetricBearish(item.direction)}
             <div
@@ -1166,134 +1166,51 @@
     {/if}
 
     <section
-      aria-label={$language === "en" ? "Cross-Market AI Workspace" : "Ruang Analisis AI Lintas Pasar"}
-      class="space-y-3"
-    >
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="section-title-dashboard flex items-center gap-2">
-          <Sparkle size={20} weight="fill" class="text-[#E1242E] shrink-0" />
-          <span>{$language === "en" ? "Cross-Market AI Analysis Workspace" : "Ruang Analisis AI Lintas Pasar"}</span>
-        </h2>
-        <span class="text-xs font-mono text-slate-400">IHSG · S&amp;P 500 · BTC · FX · XAU</span>
-      </div>
-
-      <div class="bg-[#0A0E17] rounded-xl p-4 sm:p-5 space-y-4">
-        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div class="space-y-1">
-            <h3 class="text-base font-semibold text-white">
-              {$language === "en"
-                ? "Analyze All Asset Classes in One Prompt"
-                : "Analisa Semua Pasar dalam Satu Ruang AI"}
-            </h3>
-            <p class="text-sm text-slate-300 leading-relaxed">
-              {$language === "en"
-                ? "Compare IDX equities, Wall Street, Bitcoin, Macro FX, and Gold simultaneously with direct streaming in Floating AI."
-                : "Bandingkan saham BEI, Wall Street, Bitcoin, Makro Kurs, dan Emas sekaligus dengan jawaban langsung di Tanya Market AI."}
-            </p>
-          </div>
-          <button
-            type="button"
-            on:click={() => triggerFloatingMarketAnalysis(
-              $language === "en"
-                ? "Analyze and compare all markets right now: IHSG, US S&P 500, Crypto BTC, Macro USD/IDR, and Spot Gold XAU. Highlight the strongest risk-reward asset class and what to watch next."
-                : "Analisa dan bandingkan semua market saat ini: IHSG, US S&P 500, Crypto BTC, Makro USD/IDR, dan Emas XAU. Jelaskan kelas aset terkuat dan apa yang perlu dipantau berikutnya.",
-              null,
-              "all"
-            )}
-            class="terminal-lamp-border inline-flex rounded-lg cursor-pointer shrink-0 group"
-          >
-            <span class="terminal-lamp-inner inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[6.5px] bg-[#09090B] group-hover:bg-[#141418] text-white text-sm font-semibold transition-colors min-h-[40px]">
-              <Sparkle size={16} weight="fill" class="text-[#E1242E] shrink-0" />
-              <span>{$language === "en" ? "Analyze All Markets" : "Analisa Semua Market"}</span>
-            </span>
-          </button>
-        </div>
-
-        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-2 border-t border-white/5">
-          <button
-            type="button"
-            on:click={() => triggerFloatingMarketAnalysis(
-              $language === "en"
-                ? "Analyze IHSG today, foreign flow, and top Indonesian equity sectors."
-                : "Analisa kondisi IHSG hari ini, arus dana asing, dan sektor saham BEI yang menarik.",
-              null,
-              "idx"
-            )}
-            class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-[#060911] hover:bg-slate-900 text-left text-xs font-semibold text-slate-200 hover:text-white transition-colors cursor-pointer min-h-[40px]"
-          >
-            <span>IHSG · BEI</span>
-            <ArrowUpRight size={14} class="text-red-400 shrink-0" />
-          </button>
-          <button
-            type="button"
-            on:click={() => triggerFloatingMarketAnalysis(
-              $language === "en"
-                ? "Analyze Wall Street S&P 500, NASDAQ rotation, and Fed policy impact."
-                : "Analisa rotasi pasar AS S&P 500, NASDAQ, dan dampak kebijakan The Fed.",
-              null,
-              "us"
-            )}
-            class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-[#060911] hover:bg-slate-900 text-left text-xs font-semibold text-slate-200 hover:text-white transition-colors cursor-pointer min-h-[40px]"
-          >
-            <span>S&amp;P 500 · US</span>
-            <ArrowUpRight size={14} class="text-sky-400 shrink-0" />
-          </button>
-          <button
-            type="button"
-            on:click={() => triggerFloatingMarketAnalysis(
-              $language === "en"
-                ? "Analyze Bitcoin BTC trend, global liquidity, and crypto risk sentiment."
-                : "Analisa tren Bitcoin BTC, likuiditas global, dan sentimen risiko kripto.",
-              "BTC",
-              "btc"
-            )}
-            class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-[#060911] hover:bg-slate-900 text-left text-xs font-semibold text-slate-200 hover:text-white transition-colors cursor-pointer min-h-[40px]"
-          >
-            <span>Crypto · BTC</span>
-            <ArrowUpRight size={14} class="text-amber-400 shrink-0" />
-          </button>
-          <button
-            type="button"
-            on:click={() => triggerFloatingMarketAnalysis(
-              $language === "en"
-                ? "Analyze US 10Y Treasury, DXY, BI Rate, and USD/IDR exchange rate outlook."
-                : "Analisa US 10Y Treasury, DXY, BI Rate, dan prospek kurs USD/IDR.",
-              null,
-              "macro"
-            )}
-            class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-[#060911] hover:bg-slate-900 text-left text-xs font-semibold text-slate-200 hover:text-white transition-colors cursor-pointer min-h-[40px]"
-          >
-            <span>{$language === "en" ? "Macro · FX" : "Makro · Kurs"}</span>
-            <ArrowUpRight size={14} class="text-emerald-400 shrink-0" />
-          </button>
-          <button
-            type="button"
-            on:click={() => triggerFloatingMarketAnalysis(
-              $language === "en"
-                ? "Analyze Spot Gold XAU/USD, real yields, and commodities momentum."
-                : "Analisa Emas Spot XAU/USD, imbal hasil riil, dan momentum komoditas.",
-              "XAU",
-              "xau"
-            )}
-            class="col-span-2 sm:col-span-1 flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-[#060911] hover:bg-slate-900 text-left text-xs font-semibold text-slate-200 hover:text-white transition-colors cursor-pointer min-h-[40px]"
-          >
-            <span>Gold · XAU</span>
-            <ArrowUpRight size={14} class="text-amber-300 shrink-0" />
-          </button>
-        </div>
-      </div>
-    </section>
-
-    <section
-      aria-label="AI Trader Expert Feature"
+      aria-label="AlterAI Market Expert Feature"
       class="space-y-3"
     >
       <h2 class="section-title-dashboard flex items-center gap-2">
         <Crown size={20} weight="fill" class="text-amber-400 shrink-0" />
-        <span>AI Trader Expert Feature</span>
+        <span>AlterAI Market Expert Feature</span>
       </h2>
-      <GoldAnalysisCtaCard />
+
+      <div class="space-y-3">
+        <div class="bg-[#0A0E17] rounded p-4 md:p-6 transition-all shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-3.5 md:gap-5">
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <div class="w-6 h-6 rounded-full bg-[#E1242E] flex items-center justify-center text-white shrink-0">
+                <Robot size={14} weight="fill" aria-hidden="true" />
+              </div>
+              <h3 class="section-title-dashboard">
+                Tanya Alter AI Market
+              </h3>
+            </div>
+          </div>
+
+          <div class="w-full md:w-auto shrink-0 flex items-center">
+            <button
+              type="button"
+              on:click={() => triggerFloatingMarketAnalysis(
+                $language === "en"
+                  ? "Analyze and compare all markets right now: IHSG, US S&P 500, Crypto BTC, Macro USD/IDR, and Spot Gold XAU. Highlight the strongest risk-reward asset class and what to watch next."
+                  : "Analisa dan bandingkan semua market saat ini: IHSG, US S&P 500, Crypto BTC, Makro USD/IDR, dan Emas XAU. Jelaskan kelas aset terkuat dan apa yang perlu dipantau berikutnya.",
+                null,
+                "all"
+              )}
+              class="terminal-lamp-border inline-flex w-full md:w-auto rounded-lg transition-transform hover:-translate-y-0.5 cursor-pointer group focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70"
+            >
+              <span class="terminal-lamp-inner inline-flex w-full md:w-auto items-center justify-center px-5 py-2.5 min-h-[44px] rounded-[6.5px] bg-[#09090B] group-hover:bg-[#141418] text-xs font-extrabold text-white transition-colors">
+                {$language === "en" ? "Analyze All Markets" : "Analisa Semua Market"}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <GoldAnalysisCtaCard />
+      </div>
     </section>
+
+    <slot name="before-news" />
 
     <CategorizedNewsSummarySection
       digests={advisorData.categorized_news_digests || []}

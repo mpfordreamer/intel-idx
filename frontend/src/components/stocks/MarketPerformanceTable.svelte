@@ -75,7 +75,7 @@
         </button>
       </div>
     {/if}
-    {#if availability === 'stale' || availability === 'partial' || availability === 'unavailable'}
+    {#if availability === 'stale' || availability === 'unavailable'}
       <p class="text-xs text-amber-300 bg-amber-500/10 rounded-lg px-3 py-2" role="status">{$t(`market.${availability}`)}</p>
     {/if}
     {#if loading && !rows.length}
@@ -237,9 +237,9 @@
   {/if}
 
   <footer class="pt-3 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
-    <span>{$t('market.asOf')}: {time(asOf)}</span>
+    <span>{time(asOf)}</span>
     {#if coverage}
-      <span>{$t('market.coverage')}: {coverage.received}{coverage.expected == null ? '' : ` / ${coverage.expected}`} · {coverage.complete ? $t('market.complete') : $t('market.partial')}</span>
+      <span>{coverage.received}{coverage.expected == null ? '' : `/${coverage.expected}`}</span>
     {/if}
   </footer>
   </div>
