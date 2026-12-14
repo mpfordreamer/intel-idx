@@ -616,3 +616,115 @@ select:-webkit-autofill {
   }
 }
 
+/* Scoped Terminal-Only Pure Zinc-Black Canvas (#09090B / #0E0E11) & Glowing Conic Border */
+html.terminal-dark-mode body {
+  background-color: #09090B;
+  background-image: none;
+}
+
+.terminal-shell {
+  position: relative;
+  z-index: 1;
+}
+
+.terminal-shell .min-h-screen,
+.terminal-shell footer {
+  background-color: #09090B !important;
+}
+
+.terminal-shell .bg-\[\#0A0E17\] {
+  background-color: #0E0E11;
+  background-image: none;
+}
+
+.terminal-shell .bg-\[\#060911\] {
+  background-color: #09090B;
+}
+
+.terminal-shell .bg-slate-900\/90,
+.terminal-shell .bg-slate-900 {
+  background-color: #141418;
+}
+
+.terminal-shell .border-slate-800 {
+  border-color: #27272A;
+}
+
+@keyframes terminal-lamp-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes terminal-lamp-sweep {
+  0%, 55% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+.terminal-lamp-border {
+  position: relative;
+  overflow: hidden;
+  padding: 1.5px;
+  isolation: isolate;
+  box-shadow: 0 0 18px -4px rgba(225, 36, 46, 0.28);
+  transition: box-shadow 0.25s ease, transform 0.2s ease;
+}
+
+.terminal-lamp-border:hover {
+  box-shadow: 0 0 24px -2px rgba(225, 36, 46, 0.44);
+}
+
+.terminal-lamp-border::before {
+  content: "";
+  position: absolute;
+  inset: -150%;
+  z-index: -1;
+  background: conic-gradient(
+    from 0deg,
+    #27272a 0deg,
+    #27272a 210deg,
+    #E1242E 265deg,
+    #FB7185 295deg,
+    #FFFFFF 315deg,
+    #E1242E 340deg,
+    #27272a 360deg
+  );
+  animation: terminal-lamp-rotate 4s linear infinite;
+  will-change: transform;
+}
+
+.terminal-lamp-inner {
+  position: relative;
+  overflow: hidden;
+  background-color: #09090B;
+}
+
+.terminal-lamp-inner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.1) 50%,
+    transparent 70%
+  );
+  transform: translateX(-120%);
+  animation: terminal-lamp-sweep 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .terminal-lamp-border::before,
+  .terminal-lamp-inner::after {
+    animation: none !important;
+  }
+  .terminal-lamp-border::before {
+    background: #27272A;
+  }
+}
+

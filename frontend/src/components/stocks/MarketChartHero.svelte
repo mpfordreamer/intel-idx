@@ -17,7 +17,7 @@
     buildOverlayBandFillPath,
     type MAType,
   } from '../../utils/technicalIndicators';
-  import { TrendUp, TrendDown, ChartLineUp, ChartBar, Clock, Calendar, CaretRight, ArrowUpRight } from 'phosphor-svelte';
+  import { TrendUp, TrendDown, ChartLineUp, ChartBar, Clock, Calendar, CaretRight } from 'phosphor-svelte';
 
   export let barometerItems: MarketBarometerItem[] = [];
   export let selectedTicker: string = 'IHSG';
@@ -104,24 +104,11 @@
   }
 
   function applyChartResponse(res: TimeframeChartResponse): void {
-    const sourceValid = typeof res?.source === 'string' && res.source.trim().length > 0 && res.source !== 'unavailable' && !res.source.startsWith('postgresql_ssot_');
+    const sourceValid = typeof res?.source === 'string' && res.source.trim().length > 0 && !res.source.startsWith('postgresql_ssot_');
     const pairs = sourceValid && res.availability !== 'unavailable'
       ? (res.points || []).map((close, i) => ({ close, time: res.timestamps?.[i] }))
         .filter((p) => Number.isFinite(p.close) && Number.isFinite(p.time) && p.time > 0)
       : [];
-    const reasonKeys: Record<string, string> = {
-      provider_rate_limited: 'market.providerRateLimited',
-      daily_reference_rates: 'market.dailyReferenceRates',
-      intraday_source_unavailable: 'market.intradayUnavailable',
-    };
-    const message = res.reason
-      ? $t(reasonKeys[res.reason] ?? 'market.unavailable') : null;
-    if (pairs.length === 0 && timeframePoints?.length && chartResponse) {
-      // loadChart resets these fields before an instrument or interval changes.
-      chartResponse = { ...chartResponse, availability: 'stale', reason: res.reason };
-      chartError = message ?? $t('market.stale');
-      return;
-    }
     timeframePoints = pairs.map((p) => p.close);
     timeframeTimestamps = pairs.map((p) => p.time);
     timeframeCandles = sourceValid && res.availability !== 'unavailable'
@@ -129,7 +116,7 @@
           [c.open, c.high, c.low, c.close].every(Number.isFinite))
       : [];
     chartResponse = sourceValid ? res : null;
-    chartError = message ?? (sourceValid ? null : $t('market.unavailable'));
+    chartError = sourceValid ? (res.reason ?? null) : ($language === 'en' ? 'Verified market data unavailable.' : 'Data pasar terverifikasi tidak tersedia.');
     chartFearGreed = !sourceValid || instrument?.market === 'forex' ? null : (res?.fear_greed ?? null);
     if (pairs.length > 0 && timeframeCandles.length === 0) chartType = 'line';
   }
@@ -160,7 +147,6 @@
       applyChartResponse(res);
     } catch (e) {
       if (activeReqKey === reqKey && requestId === chartRequestId) {
-        if (chartResponse && timeframePoints?.length) chartResponse = { ...chartResponse, availability: 'stale' };
         chartError = $language === 'en' ? 'Chart refresh failed. Last verified data is retained.' : 'Pembaruan chart gagal. Data terverifikasi terakhir dipertahankan.';
       }
     } finally {
@@ -234,168 +220,6 @@
     NGAS: { name: 'Gas Alam Henry Hub', currency: 'USD' },
     WHEAT: { name: 'Gandum US CBOT', currency: 'USD' },
   };
-
-  function getSourceMeta(ticker: string, market?: string): { name: string; portal: string; url: string; hideLink?: boolean } {
-    const sym = (ticker || 'IHSG').toUpperCase().trim();
-    if (market === 'forex' || market === 'index') {
-      return { name: 'Market data provider', portal: '', url: '', hideLink: true };
-    }
-    if (market === 'us') {
-      return { name: 'Yahoo Finance', portal: 'Yahoo Finance', url: `https://finance.yahoo.com/quote/${encodeURIComponent(sym.replace('.', '-'))}` };
-    }
-    if (chartResponse?.source?.toLowerCase().includes('binance') && (sym === 'BTC' || sym === 'XAU')) {
-      return {
-        name: 'Binance', portal: 'Binance',
-        url: `https://www.binance.com/en/trade/${sym === 'BTC' ? 'BTC' : 'PAXG'}_USDT`,
-      };
-    }
-
-    // 1. CPO: Sesuai arahan pengguna, bursa Malaysia TIDAK ditampilkan sebagai link sumber
-    if (sym === 'CPO') {
-      return {
-        name: 'Bursa Malaysia Derivatives (FCPO Benchmark)',
-        portal: 'Bursa Malaysia',
-        url: '',
-        hideLink: true
-      };
-    }
-
-    // 2. Indonesian Benchmark (IHSG)
-    if (sym === 'IHSG' || sym === '^JKSE') {
-      return {
-        name: 'Bursa Efek Indonesia (BEI / IDX) via Yahoo Finance v8',
-        portal: 'IDX & Yahoo Finance',
-        url: 'https://finance.yahoo.com/quote/%5EJKSE'
-      };
-    }
-    // FX Valas USD/IDR (Dolar AS / Rupiah)
-    if (sym === 'USD/IDR' || sym === 'USDIDR' || sym === 'IDR=X') {
-      return {
-        name: 'Kurs Transaksi Valas USD/IDR via Yahoo Finance & Bank Indonesia',
-        portal: 'Bank Indonesia & Yahoo Finance',
-        url: 'https://finance.yahoo.com/quote/IDR=X'
-      };
-    }
-    if (sym === 'US10Y' || sym === '^TNX') {
-      return {
-        name: 'US 10-Year Treasury Yield via Yahoo Finance',
-        portal: 'US Treasury & Yahoo',
-        url: 'https://finance.yahoo.com/quote/%5ETNX'
-      };
-    }
-    // 3. US Benchmarks (S&P 500, NASDAQ)
-    if (sym === 'SPX' || sym === '^GSPC') {
-      return {
-        name: 'S&P Dow Jones Indices via Yahoo Finance v8',
-        portal: 'S&P 500 & Yahoo',
-        url: 'https://finance.yahoo.com/quote/%5EGSPC'
-      };
-    }
-    if (sym === 'IXIC' || sym === '^IXIC') {
-      return {
-        name: 'NASDAQ Composite Index via Yahoo Finance v8',
-        portal: 'NASDAQ & Yahoo',
-        url: 'https://finance.yahoo.com/quote/%5EIXIC'
-      };
-    }
-    // 4. Cryptocurrencies
-    if (sym === 'BTC' || sym === 'BTC-USD' || sym === 'BTCUSDT') {
-      return {
-        name: 'Binance Spot Orderbook & CoinGecko Public API',
-        portal: 'Binance & Yahoo',
-        url: 'https://finance.yahoo.com/quote/BTC-USD'
-      };
-    }
-    // 5. Precious Metals
-    if (sym === 'XAU' || sym === 'GOLD' || sym === 'GC=F') {
-      return {
-        name: 'CME COMEX Gold Futures & Markets Insider',
-        portal: 'CME COMEX & Insider',
-        url: 'https://www.cmegroup.com/markets/metals/precious/gold.html'
-      };
-    }
-    if (sym === 'SILVER' || sym === 'SI=F') {
-      return {
-        name: 'CME COMEX Silver Futures',
-        portal: 'CME COMEX',
-        url: 'https://www.cmegroup.com/markets/metals/precious/silver.html'
-      };
-    }
-    // 6. Energy & Industrial Commodities
-    if (sym === 'BRENT' || sym === 'BZ=F') {
-      return {
-        name: 'ICE Europe Brent Crude Futures',
-        portal: 'ICE & Yahoo',
-        url: 'https://finance.yahoo.com/quote/BZ=F'
-      };
-    }
-    if (sym === 'WTI' || sym === 'CL=F') {
-      return {
-        name: 'NYMEX Light Sweet Crude Oil Futures',
-        portal: 'NYMEX & Yahoo',
-        url: 'https://finance.yahoo.com/quote/CL=F'
-      };
-    }
-    if (sym === 'COAL') {
-      return {
-        name: 'ICE Newcastle Coal Futures',
-        portal: 'ICE Newcastle',
-        url: 'https://markets.businessinsider.com/commodities/coal-price'
-      };
-    }
-    if (sym === 'NICKEL') {
-      return {
-        name: 'London Metal Exchange (LME Nickel)',
-        portal: 'LME London',
-        url: 'https://markets.businessinsider.com/commodities/nickel-price'
-      };
-    }
-    if (sym === 'COPPER') {
-      return {
-        name: 'COMEX / LME Grade A Copper',
-        portal: 'COMEX Copper',
-        url: 'https://markets.businessinsider.com/commodities/copper-price'
-      };
-    }
-    if (sym === 'TIN') {
-      return {
-        name: 'Indonesia Commodity & Derivatives Exchange (ICDX) / LME Tin',
-        portal: 'ICDX & LME',
-        url: 'https://markets.businessinsider.com/commodities/tin-price'
-      };
-    }
-    if (sym === 'NGAS') {
-      return {
-        name: 'Henry Hub Natural Gas NYMEX',
-        portal: 'NYMEX Gas',
-        url: 'https://finance.yahoo.com/quote/NG=F'
-      };
-    }
-    if (sym === 'WHEAT') {
-      return {
-        name: 'Chicago Board of Trade (CBOT) Wheat',
-        portal: 'CBOT Wheat',
-        url: 'https://finance.yahoo.com/quote/ZW=F'
-      };
-    }
-
-    // 7. US Tech Stocks
-    const usStocks = ['NVDA', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'TSLA', 'META', 'AMD', 'NFLX', 'INTC', 'BRK.B', 'JPM', 'V'];
-    if (usStocks.includes(sym) || market === 'US' || market === 'us') {
-      return {
-        name: `US Equities NASDAQ/NYSE via Yahoo Finance v8`,
-        portal: `NASDAQ: ${sym}`,
-        url: `https://finance.yahoo.com/quote/${sym}`
-      };
-    }
-
-    // 8. Default: Indonesian Equities (IDX)
-    return {
-      name: `Bursa Efek Indonesia (IDX: ${sym}) via Yahoo Finance v8`,
-      portal: `IDX: ${sym}`,
-      url: `https://finance.yahoo.com/quote/${sym}.JK`
-    };
-  }
 
   function getTradingViewChartUrl(ticker: string, market?: string): string {
     const sym = (ticker || 'IHSG').toUpperCase().trim();
@@ -493,20 +317,6 @@
 
   $: assetClassHighlight = getAssetClassHighlight(activeAsset.ticker, activeAsset.market);
 
-  $: srcMeta = (() => {
-    const meta = getSourceMeta(activeAsset.ticker, activeAsset.market);
-    const sources: Record<string, string> = {
-      ecb_frankfurter_fx: 'Frankfurter (ECB)',
-      cnbc_harmony_live: 'CNBC',
-      stooq_historical: 'Stooq',
-    };
-    if (chartResponse?.source && sources[chartResponse.source]) {
-      return { name: sources[chartResponse.source], portal: '', url: '', hideLink: true };
-    }
-    if (chartResponse?.source && chartResponse.availability !== 'unavailable') return { ...meta, name: chartResponse.source };
-    if (instrument?.source && instrument.price != null) return { name: instrument.source, portal: '', url: '', hideLink: true };
-    return { name: $language === 'en' ? 'Awaiting verified source' : 'Menunggu sumber terverifikasi', portal: '', url: '', hideLink: true };
-  })();
   $: tvChartUrl = getTradingViewChartUrl(activeAsset.ticker, activeAsset.market);
 
   $: if (activeAsset.ticker && timeframe && selectedInterval && instrument !== undefined) {
@@ -529,7 +339,6 @@
     return timeframe === '1D' && instrument?.change_pct != null && Number.isFinite(instrument.change_pct)
       ? instrument.change_pct : null;
   })();
-  $: displayedAsOf = points.length > 0 ? chartResponse?.as_of ?? timeframeTimestamps[timeframeTimestamps.length - 1] ?? null : instrument?.as_of ?? null;
   $: isPositive = activeChange !== null && activeChange >= 0;
   $: strokeColor = activeChange === null ? '#94A3B8' : isPositive ? '#10B981' : '#EF4444';
   $: volumeMetadata = {
@@ -543,8 +352,24 @@
     typeof volumeMetadata.unit === 'string' && volumeMetadata.unit.trim().length > 0;
   $: hasKnownVolume = hasVerifiedVolumeUnit && volumeSeries.some((point, index) =>
     point.volume !== null && Number.isFinite(volumeXPositions[index]));
+  $: if (!hasKnownVolume && showVolume) {
+    showVolume = false;
+  }
   $: hasCompleteVolume = hasVerifiedVolumeUnit && candles.length > 0 && candles.every((c) =>
     typeof c.volume === 'number' && Number.isFinite(c.volume) && c.volume >= 0);
+  $: hoveredVolumeIdx = hoverIndex !== null ? volumeHoverIndices.indexOf(hoverIndex) : -1;
+  $: currentHoverVolume = (() => {
+    if (!hasKnownVolume || hoverIndex === null) return null;
+    if (hoveredVolumeIdx >= 0) {
+      const vol = volumeSeries[hoveredVolumeIdx]?.volume;
+      if (typeof vol === 'number' && Number.isFinite(vol) && vol >= 0) return vol;
+    }
+    if (chartType === 'candlestick') {
+      const candleVol = candles[hoverIndex]?.volume;
+      if (typeof candleVol === 'number' && Number.isFinite(candleVol) && candleVol >= 0) return candleVol;
+    }
+    return null;
+  })();
   $: volumeUnavailableText = (isTimeframeLoading || isRefreshing) && !hasKnownVolume
     ? $t('market.volumeLoading')
     : chartError && (chartResponse?.availability === 'unavailable' || chartError !== chartResponse?.reason)
@@ -1335,12 +1160,14 @@
             </div>
           </div>
 
-          <div class="flex items-center justify-between gap-2 text-[11px] text-slate-300 pt-1 border-t border-slate-800/80">
-            <span>Volume:</span>
-            <span>{hasKnownVolume && c.raw.volume != null && Number.isFinite(c.raw.volume) && c.raw.volume >= 0
-              ? `${c.raw.volume.toLocaleString($language === 'en' ? 'en-US' : 'id-ID')} ${volumeMetadata.unit}`
-              : ($language === 'en' ? 'Unavailable' : 'Tidak tersedia')}</span>
-          </div>
+          {#if hasKnownVolume && c.raw.volume != null && Number.isFinite(c.raw.volume) && c.raw.volume >= 0}
+            <div class="flex items-center justify-between gap-2 text-[11px] text-slate-300 pt-1 border-t border-slate-800/80">
+              <span>{$t('market.volume')}:</span>
+              <span class="font-mono tabular-nums text-white font-semibold">
+                {c.raw.volume.toLocaleString($language === 'en' ? 'en-US' : 'id-ID')} {volumeMetadata.unit}
+              </span>
+            </div>
+          {/if}
 
           <!-- Interaction Hint -->
           <div class="text-[9px] text-slate-500 mt-1.5 flex items-center gap-1">
@@ -1366,6 +1193,15 @@
               {deltaBase >= 0 ? "+" : ""}{deltaBase.toFixed(2)}%
             </span>
           </div>
+
+          {#if hasKnownVolume && currentHoverVolume !== null}
+            <div class="flex items-center justify-between gap-2 text-[11px] text-slate-300 pt-1 mt-1 border-t border-slate-800/80">
+              <span>{$t('market.volume')}:</span>
+              <span class="font-mono tabular-nums text-white font-semibold">
+                {currentHoverVolume.toLocaleString($language === 'en' ? 'en-US' : 'id-ID')} {volumeMetadata.unit}
+              </span>
+            </div>
+          {/if}
 
           <!-- Interaction Hint -->
           <div class="text-[9px] text-slate-500 mt-1 flex items-center gap-1">
@@ -1449,14 +1285,14 @@
         >
           RSI (14)
         </button>
-        <!-- Volume option temporarily hidden at the user's request.
-        <button type="button" aria-pressed={showVolume}
-          title={hasKnownVolume ? `Volume (${volumeMetadata.unit})` : volumeUnavailableText}
-          on:click={() => (showVolume = !showVolume)}
-          class={`min-w-11 min-h-11 px-2.5 py-1 rounded border text-slate-200 cursor-pointer hover:bg-slate-800 active:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-300 ${showVolume ? 'bg-slate-700 border-slate-400' : 'bg-slate-950 border-slate-500'}`}>
-          {$t('market.volume')}
-        </button>
-        -->
+        {#if hasKnownVolume}
+          <button type="button" aria-pressed={showVolume}
+            title={`Volume (${volumeMetadata.unit})`}
+            on:click={() => (showVolume = !showVolume)}
+            class={`min-w-11 min-h-11 px-2.5 py-1 rounded border text-slate-200 cursor-pointer hover:bg-slate-800 active:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-300 ${showVolume ? 'bg-slate-700 border-slate-400' : 'bg-slate-950 border-slate-500'}`}>
+            {$t('market.volume')}
+          </button>
+        {/if}
         <button
           type="button"
           on:click={() => (showMAReversal = !showMAReversal)}
@@ -1505,15 +1341,10 @@
       </div>
     </div>
 
-    <!-- Keep the availability notice hidden with the Volume option.
-    {#if !showVolume && !isTimeframeLoading && !isRefreshing && !hasKnownVolume}
-      <p class="mt-2 text-xs text-slate-300">Volume: {volumeUnavailableText}</p>
-    {/if}
-    -->
     <ChartIndicatorSubPanes
       showRSI={!$$slots['right-panel'] && showRSI}
       showMAReversal={!$$slots['right-panel'] && showMAReversal && candles.length >= 3}
-      {showVolume}
+      showVolume={hasKnownVolume && showVolume}
       {volumeSeries}
       volumeLoading={isTimeframeLoading || isRefreshing}
       volumeMessage={volumeUnavailableText}
@@ -1535,32 +1366,6 @@
       {chartWidth}
     />
 
-    <!-- Authoritative Data Source Attribution Footer (Clickable Text Link) -->
-    <div class="mt-3 pt-2.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 font-mono select-none">
-      <div class="flex items-center gap-1.5">
-        <span class="text-slate-400 font-medium">{$language === 'en' ? 'Source:' : 'Sumber:'}</span>
-        {#if !srcMeta.hideLink && srcMeta.url}
-          <a
-            href={srcMeta.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="text-slate-300 hover:text-amber-400 font-semibold transition-colors inline-flex items-center gap-1 hover:underline"
-            title={$language === 'en' ? `Open official ${srcMeta.portal} portal` : `Buka portal resmi ${srcMeta.portal}`}
-          >
-            <span>{srcMeta.name}</span>
-            <ArrowUpRight size={11} class="text-slate-400" />
-          </a>
-        {:else}
-          <span class="text-slate-300 font-semibold">{srcMeta.name}</span>
-        {/if}
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        {#if displayedAsOf != null}<span>{$t('market.asOf')}: {formatSourceTime(displayedAsOf)}</span>{/if}
-        {#if chartResponse?.aggregated_for_display}<span>{$language === 'en' ? 'Aggregated source bars' : 'Agregasi batang sumber'}</span>{/if}
-        <span class="text-slate-300 font-semibold">1L: {selectedInterval} · {timeframe}</span>
-      </div>
-    </div>
-
     </div>
 
     {#if $$slots['right-panel']}
@@ -1570,12 +1375,22 @@
     {/if}
   </div>
 
-  {#if $$slots['right-panel'] && ((showRSI && points.length >= 3) || (showMAReversal && candles.length >= 3))}
+  {#if $$slots['right-panel'] && ((showRSI && points.length >= 3) || (showMAReversal && candles.length >= 3) || (hasKnownVolume && showVolume))}
     <div class="mt-4 bg-[#0A0E17] border border-white/10 rounded px-4 pb-4 pt-1 shadow-xl">
       <ChartIndicatorSubPanes
         {showRSI}
         showMAReversal={showMAReversal && candles.length >= 3}
-        showVolume={false}
+        showVolume={hasKnownVolume && showVolume}
+        {volumeSeries}
+        volumeLoading={isTimeframeLoading || isRefreshing}
+        volumeMessage={volumeUnavailableText}
+        {volumeMetadata}
+        {volumeXPositions}
+        {volumeHoverIndices}
+        {volumeTimes}
+        onHoverIndex={(idx) => { if (!isPinned) hoverIndex = idx; }}
+        onSelectIndex={handlePointSelect}
+        onNavigate={handleChartKeydown}
         {rsiSeries}
         maReversal={maReversalData}
         totalBars={chartType === 'candlestick' ? candles.length : points.length}

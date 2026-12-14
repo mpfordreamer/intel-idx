@@ -1,7 +1,8 @@
 // stockGridService.ts — Service Layer for Stocks Intelligence Grid & Multi-Asset Dashboard (MVC Service)
 
-import { apiFetch, apiFetchSWR } from "./apiClient";
+import { apiFetch, apiFetchSWR, setSyncCache } from "./apiClient";
 import { getAssetTimeframeChart, saveAssetTimeframeChart, clientCacheDB } from "../models/clientCacheDB";
+import { shouldPersistMarketPanel } from "../utils/marketPanels";
 import type {
   StockBrowseResponse,
   MarketBarometerItem,
@@ -21,15 +22,80 @@ const forensicMemoryCache = new Map<string, { data: any; expiresAt: number }>();
 const forensicInFlight = new Map<string, Promise<any>>();
 const chartInFlight = new Map<string, Promise<TimeframeChartResponse>>();
 
+const PANEL_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const PANEL_MIN_REVALIDATE_MS = 60_000;
+
+async function fetchOverviewPanel<T>(
+  baseEndpoint: string,
+  forceRefresh: boolean,
+  onCached?: (data: T) => void,
+  fallbackBaseEndpoint?: string,
+): Promise<T> {
+  const endpoint = forceRefresh ? `${baseEndpoint}?force_refresh=true` : baseEndpoint;
+  let result: T;
+  try {
+    result = await apiFetchSWR<T>(endpoint, {
+      forceRefresh,
+      maxAgeMs: PANEL_CACHE_MAX_AGE_MS,
+      minRevalidateIntervalMs: PANEL_MIN_REVALIDATE_MS,
+      onCached,
+    });
+  } catch (err: unknown) {
+    const isNotFound = err instanceof Error && /\b404\b|not found/i.test(err.message);
+    if (isNotFound && fallbackBaseEndpoint) {
+      const fbEndpoint = forceRefresh ? `${fallbackBaseEndpoint}?force_refresh=true` : fallbackBaseEndpoint;
+      result = await apiFetchSWR<T>(fbEndpoint, {
+        forceRefresh,
+        maxAgeMs: PANEL_CACHE_MAX_AGE_MS,
+        minRevalidateIntervalMs: PANEL_MIN_REVALIDATE_MS,
+        onCached,
+      });
+    } else {
+      throw err;
+    }
+  }
+  if (shouldPersistMarketPanel(result)) {
+    setSyncCache(baseEndpoint, result);
+    void clientCacheDB.saveNavbarCategoryCache("news", baseEndpoint, result, PANEL_CACHE_MAX_AGE_MS);
+  }
+  return result;
+}
+
 export const stockGridService = {
-  async getIndicesOverview(market: 'idx' | 'us', forceRefresh = false): Promise<IndexOverviewResponse> {
-    return apiFetchSWR<IndexOverviewResponse>(`/api/v1/${market}/indices${forceRefresh ? '?force_refresh=true' : ''}`, { forceRefresh, maxAgeMs: 300_000, minRevalidateIntervalMs: 30_000 });
+  async getIndicesOverview(
+    forceRefresh = false,
+    onCached?: (data: IndexOverviewResponse) => void,
+  ): Promise<IndexOverviewResponse> {
+    return fetchOverviewPanel<IndexOverviewResponse>(
+      "/api/v1/macro/indices",
+      forceRefresh,
+      onCached,
+      "/api/v1/idx/indices",
+    );
   },
-  async getForexOverview(forceRefresh = false): Promise<ForexOverviewResponse> {
-    return apiFetchSWR<ForexOverviewResponse>(`/api/v1/macro/forex${forceRefresh ? '?force_refresh=true' : ''}`, { forceRefresh, maxAgeMs: 300_000, minRevalidateIntervalMs: 30_000 });
+  async getForexOverview(
+    forceRefresh = false,
+    onCached?: (data: ForexOverviewResponse) => void,
+  ): Promise<ForexOverviewResponse> {
+    return fetchOverviewPanel<ForexOverviewResponse>(
+      "/api/v1/macro/forex",
+      forceRefresh,
+      onCached,
+    );
   },
-  async getMarketMovers(market: 'idx' | 'us', forceRefresh = false): Promise<StockMoversResponse> {
-    const response = await apiFetchSWR<StockMoversResponse>(`/api/v1/${market}/stocks/movers${forceRefresh ? '?force_refresh=true' : ''}`, { forceRefresh, maxAgeMs: 300_000, minRevalidateIntervalMs: 30_000 });
+  async getMarketMovers(
+    market: 'idx' | 'us' | 'all',
+    forceRefresh = false,
+    onCached?: (data: StockMoversResponse) => void,
+  ): Promise<StockMoversResponse> {
+    const baseEndpoint = market === 'all'
+      ? '/api/v1/macro/commodities/movers'
+      : `/api/v1/${market}/stocks/movers`;
+    const response = await fetchOverviewPanel<StockMoversResponse>(
+      baseEndpoint,
+      forceRefresh,
+      onCached,
+    );
     if (response.market !== market) throw new Error('Market response does not match the requested universe.');
     return response;
   },

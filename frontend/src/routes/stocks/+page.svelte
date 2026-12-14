@@ -3,7 +3,7 @@
   import { goto } from '$app/navigation';
 
   onMount(() => {
-    goto('/market-system?market=home', { replaceState: true });
+    goto('/markets', { replaceState: true });
   });
 </script>
 

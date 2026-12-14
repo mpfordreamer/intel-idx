@@ -95,6 +95,8 @@ export interface ChatMessagePayload {
   ticker?: string;
   include_scraped_context?: boolean;
   scope?: 'market' | 'landing';
+  market_context?: string;
+  is_initial_briefing?: boolean;
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;
 }
 

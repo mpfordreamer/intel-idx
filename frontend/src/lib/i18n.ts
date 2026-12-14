@@ -5,7 +5,7 @@ export type Language = 'id' | 'en';
 export const translations: Record<Language, Record<string, string>> = {
   id: {
     // Navbar
-    "nav.brand": "AI Market ID",
+    "nav.brand": "AlterAI Market ID",
     "nav.us_brand": "AI for Market ID & Global",
     "nav.badge": "IHSG",
     "nav.badge_us": "GLOBAL",
@@ -36,6 +36,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "market.losers": "Top losers",
     "market.idxUniverse": "Common stocks IDX; cakupan sesuai snapshot sumber",
     "market.usUniverse": "Konstituen S&P 500 dari CSV lokal; bukan seluruh saham US",
+    "market.allUniverse": "Komoditas acuan global; perubahan 1D dari sesi sumber",
+    "market.forexUniverse": "Pasangan valas global; diperingkat berdasarkan perubahan 1D",
     "market.indicesSource": "Benchmark global · return dari sesi pasar asli",
     "market.forexSource": "Yahoo Finance · snapshot, bukan live tick · cache server 5 menit",
     "market.index": "Indeks",
@@ -177,7 +179,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "hero.title":
       "Bangun Sistem yang Mengubah Informasi Pasar Menjadi Keputusan Investasi yang Tepat.",
     "hero.subtitle":
-      "AI Market ID memantau pergerakan pasar saham BEI, Wall Street S&P 500 & NASDAQ, serta komoditas global 24/7 dan mengirimkan ringkasan penting langsung ke WhatsApp Anda.",
+      "AlterAI Market ID memantau pergerakan pasar saham BEI, Wall Street S&P 500 & NASDAQ, serta komoditas global 24/7 dan mengirimkan ringkasan penting langsung ke WhatsApp Anda.",
     "hero.btn.primary": "AI Market Terminal",
     "hero.btn.secondary": "Gabung Komunitas",
 
@@ -206,7 +208,7 @@ export const translations: Record<Language, Record<string, string>> = {
       "Tanpa agen AI yang bekerja otomatis memfilter data bursa setiap detik, anomali pergerakan uang pintar dan akumulasi pengendali baru akan terus terlewat dari radar Anda.",
 
     // Filter Section
-    "filter.title": "AI Market ID bukan untuk semua orang.",
+    "filter.title": "AlterAI Market ID bukan untuk semua orang.",
     "filter.btn": "Gabung Komunitas",
     "filter.not.title": "Sistem ini bukan untuk Anda jika:",
     "filter.not.1": "Mencari sinyal beli instan tanpa analisa.",
@@ -231,7 +233,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "deliv.cta.btn": "Masuk ke AI Market Terminal",
 
     // Web Auth, Account Portal, User Dropdown & RL Localization
-    "auth.login.title": "Masuk ke AI Market ID",
+    "auth.login.title": "Masuk ke AlterAI Market ID",
     "auth.login.subtitle": "Masuk dengan username atau email untuk mengakses terminal pasar.",
     "auth.login.identifierLabel": "Username atau Email",
     "auth.login.identifierPlaceholder": "Masukkan username atau email",
@@ -277,7 +279,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "auth.verify.verifyingTitle": "Memverifikasi Akun Anda...",
     "auth.verify.verifyingSubtitle": "Mohon tunggu sebentar selagi kami mengaktifkan akses akun Anda.",
     "auth.verify.successTitle": "Akun Berhasil Diaktivasi",
-    "auth.verify.successSubtitle": "Alamat Gmail Anda sudah terverifikasi. Anda kini dapat masuk ke AI Market ID.",
+    "auth.verify.successSubtitle": "Alamat Gmail Anda sudah terverifikasi. Anda kini dapat masuk ke AlterAI Market ID.",
     "auth.verify.continueBtn": "Masuk ke Market Terminal",
     "auth.verify.errorTitle": "Aktivasi Belum Berhasil",
     "auth.verify.missingToken": "Token aktivasi tidak ditemukan pada tautan ini.",
@@ -354,7 +356,7 @@ export const translations: Record<Language, Record<string, string>> = {
     // Articles & Guides Section
     "articles.badge": "Artikel & Panduan",
     "articles.title": "Artikel & Panduan Eksklusif",
-    "articles.brand_title": "AI Market ID",
+    "articles.brand_title": "AlterAI Market ID",
     "articles.subtitle": "Edukasi esensial seputar mindset investor, analisis fundamental, dan sistem intelijen pasar modal.",
     "articles.read_more": "Selengkapnya",
     "articles.back_home": "Kembali ke Beranda",
@@ -378,8 +380,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "articles.2.title": "Stock Fundamental",
     "articles.2.desc": "Cara membedakan laba akuntansi semu vs Free Cash Flow riil, menguji rasio utang sehat DER, dan mengenali Economic Moat pada bisnis hebat.",
 
-    "articles.3.badge": "AI Market ID",
-    "articles.3.title": "Apa Itu AI Market ID & Manfaatnya",
+    "articles.3.badge": "AlterAI Market ID",
+    "articles.3.title": "Apa Itu AlterAI Market ID & Manfaatnya",
     "articles.3.desc": "Tujuan sistem, automasi pemindaian keterbukaan bursa 24/7, pelacakan crossing negosiasi jumbo & konglomerat, serta ringkasan instan ke WhatsApp.",
 
     // Pricing Section
@@ -396,12 +398,12 @@ export const translations: Record<Language, Record<string, string>> = {
 
     // FAQ Section
     "faq.title": "FAQ",
-    "faq.q1": "Apakah AI Market ID berbayar?",
+    "faq.q1": "Apakah AlterAI Market ID berbayar?",
     "faq.a1":
       "Tidak. Saat ini akses 100% GRATIS dari nilai normal Rp 999.000. Anda bisa langsung bergabung ke grup WhatsApp kami.",
     "faq.q2": "Apakah ini grup sinyal saham?",
     "faq.a2":
-      "Bukan. AI Market ID adalah sistem pemantau data dan penyaring informasi bursa, membantu Anda mendapatkan fakta lebih cepat dan objektif.",
+      "Bukan. AlterAI Market ID adalah sistem pemantau data dan penyaring informasi bursa, membantu Anda mendapatkan fakta lebih cepat dan objektif.",
     "faq.q3": "Dari mana data diambil?",
     "faq.a3":
       "Sistem memantau pengumuman resmi Bursa Efek Indonesia dan media finansial terpercaya secara real-time.",
@@ -666,6 +668,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "market.losers": "Top losers",
     "market.idxUniverse": "IDX common stocks; coverage follows the source snapshot",
     "market.usUniverse": "S&P 500 constituents from the local CSV, not all US equities",
+    "market.allUniverse": "Global benchmark commodities; 1D change from source sessions",
+    "market.forexUniverse": "Global FX pairs; ranked by 1D return",
     "market.indicesSource": "Global benchmarks · returns from actual market sessions",
     "market.forexSource": "Yahoo Finance · snapshot, not live ticks · 5-minute server cache",
     "market.index": "Index",
@@ -729,7 +733,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "market.vwmaUnavailable": "VWMA requires OHLC candles with complete volume.",
     "market.volumeKeys": "Use left/right arrows to read volume",
     // Navbar
-    "nav.brand": "AI Market ID",
+    "nav.brand": "AlterAI Market ID",
     "nav.us_brand": "AI for Market ID & Global",
     "nav.badge": "IHSG",
     "nav.badge_us": "GLOBAL",
@@ -832,7 +836,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "hero.title":
       "Build a System That Turns Market Information Into Smarter Investment Decisions.",
     "hero.subtitle":
-      "AI Market ID monitors IDX disclosures, Wall Street S&P 500 & NASDAQ, and global commodities 24/7, sending intelligent summaries directly to your WhatsApp.",
+      "AlterAI Market ID monitors IDX disclosures, Wall Street S&P 500 & NASDAQ, and global commodities 24/7, sending intelligent summaries directly to your WhatsApp.",
     "hero.btn.primary": "AI Market Terminal",
     "hero.btn.secondary": "Join Community",
 
@@ -861,7 +865,7 @@ export const translations: Record<Language, Record<string, string>> = {
       "Without autonomous AI agents filtering exchange data every second, critical smart money signals and major controlling shareholder shifts will slip past your radar.",
 
     // Filter Section
-    "filter.title": "AI Market ID is not for everyone.",
+    "filter.title": "AlterAI Market ID is not for everyone.",
     "filter.btn": "Join Community",
     "filter.not.title": "This system is not for you if you:",
     "filter.not.1": "Are looking for instant buy signals without analysis.",
@@ -886,7 +890,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "deliv.cta.btn": "Enter AI Market Terminal",
 
     // Web Auth, Account Portal, User Dropdown & RL Localization
-    "auth.login.title": "Sign In to AI Market ID",
+    "auth.login.title": "Sign In to AlterAI Market ID",
     "auth.login.subtitle": "Sign in with your username or email to access the market terminal.",
     "auth.login.identifierLabel": "Username or Email",
     "auth.login.identifierPlaceholder": "Enter username or email",
@@ -932,7 +936,7 @@ export const translations: Record<Language, Record<string, string>> = {
     "auth.verify.verifyingTitle": "Activating Your Account...",
     "auth.verify.verifyingSubtitle": "Please wait a moment while we verify your email address.",
     "auth.verify.successTitle": "Account Activated",
-    "auth.verify.successSubtitle": "Your Gmail address is verified. You can now use AI Market ID.",
+    "auth.verify.successSubtitle": "Your Gmail address is verified. You can now use AlterAI Market ID.",
     "auth.verify.continueBtn": "Open Market Terminal",
     "auth.verify.errorTitle": "Activation Failed",
     "auth.verify.missingToken": "No activation token was found in this link.",
@@ -1009,7 +1013,7 @@ export const translations: Record<Language, Record<string, string>> = {
     // Articles & Guides Section
     "articles.badge": "Articles & Guides",
     "articles.title": "Exclusive Articles & Guides",
-    "articles.brand_title": "AI Market ID",
+    "articles.brand_title": "AlterAI Market ID",
     "articles.subtitle": "Essential education on investment mindset, fundamental analysis, and market intelligence systems.",
     "articles.read_more": "Read More",
     "articles.back_home": "Back to Home",
@@ -1033,8 +1037,8 @@ export const translations: Record<Language, Record<string, string>> = {
     "articles.2.title": "Stock Fundamental",
     "articles.2.desc": "How to separate accounting profits from real Free Cash Flow, evaluate debt leverage DER, and screen durable Economic Moats in quality businesses.",
 
-    "articles.3.badge": "AI Market ID",
-    "articles.3.title": "What AI Market ID Is For & Its Benefits",
+    "articles.3.badge": "AlterAI Market ID",
+    "articles.3.title": "What AlterAI Market ID Is For & Its Benefits",
     "articles.3.desc": "System purpose, 24/7 disclosure automation, tracking jumbo negotiated crossing trades and conglomerate accumulation directly to WhatsApp.",
 
     // Pricing Section
@@ -1056,7 +1060,7 @@ export const translations: Record<Language, Record<string, string>> = {
       "No. Currently, access is 100% FREE from a normal value of Rp 999.000. You can join our WhatsApp groups right away.",
     "faq.q2": "Are these stock signal groups?",
     "faq.a2":
-      "No. AI Market ID is a data monitoring and filtering platform, helping you get facts faster and objectively.",
+      "No. AlterAI Market ID is a data monitoring and filtering platform, helping you get facts faster and objectively.",
     "faq.q3": "Where is the data sourced from?",
     "faq.a3":
       "The system monitors official Indonesia Stock Exchange announcements, Wall Street indices, and trusted global financial media in real-time.",

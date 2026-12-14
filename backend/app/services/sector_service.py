@@ -461,7 +461,7 @@ class SectorIntelligenceService:
             )
 
         body = "\n".join(items_text) if items_text else "• Sektor domestik BEI berkonsolidasi wajar."
-        return f"""🇮🇩 [AI MARKET ID] 🌐
+        return f"""🇮🇩 [ALTERAI MARKET ID] 🌐
 Tanggal: {today_str} | Sesi: Real-Time Market Update
 ------------------------------------------------
 
@@ -1588,47 +1588,58 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
         coal = data.get("Batubara", {"price": 151.15, "pct": 0.40})
         return float(coal["price"]), float(coal["pct"])
 
+    _COMMODITY_CATALOG: list[tuple[str, str, str, str]] = [
+        ("Emas", "GC=F", "Logam Mulia", "USD/oz"),
+        ("Perak", "SI=F", "Logam Mulia", "USD/oz"),
+        ("Minyak Mentah WTI", "CL=F", "Energi", "USD/bbl"),
+        ("Minyak Mentah Brent", "BZ=F", "Energi", "USD/bbl"),
+        ("Gas Alam", "NG=F", "Energi", "USD/MMBtu"),
+        ("Batubara", "MTF=F", "Energi", "USD/ton"),
+        ("Nikel", "NI=F", "Logam Industri", "USD/ton"),
+        ("Timah", "TIN", "Logam Industri", "USD/ton"),
+        ("Tembaga", "HG=F", "Logam Industri", "USD/lb"),
+        ("Aluminium", "ALI=F", "Logam Industri", "USD/ton"),
+        ("Gandum", "ZW=F", "Agrikultur", "USD/bu"),
+        ("Jagung", "ZC=F", "Agrikultur", "USD/bu"),
+        ("CPO", "FCPO.KL", "Agrikultur", "USD/ton"),
+    ]
+
+    _MOMENTUM_TIERS: list[tuple[float, str, str]] = [
+        (1.0, "📈", "Strong Buyer Momentum"),
+        (0.2, "📈", "Moderate Buying Interest"),
+        (-0.2, "↔️", "Consolidation Range"),
+        (-1.0, "📉", "Minor Seller Pressure"),
+        (-float("inf"), "📉", "Sellers In Control"),
+    ]
+
     @classmethod
-    async def get_live_commodities_movement_id(cls, force_refresh: bool = False) -> str:
+    async def get_live_commodities_movement_data(cls, force_refresh: bool = False) -> dict[str, Any]:
         """
-        Fetches live physical prices for 13 global benchmark commodities in Indonesian names:
-        Emas, Perak, Minyak Mentah WTI, Minyak Mentah Brent, Gas Alam, Batubara, Nikel,
-        Timah, Tembaga, Aluminium, Gandum, Jagung, and CPO.
-        Pure mathematical calculation of changes vs yesterday:
-        - delta = price_now - price_yesterday
-        - pct = (delta / price_yesterday) * 100
-        - Strict 0% format if price is unchanged from yesterday: '(0%)'
-        - Zero if-else ladder: declarative MOMENTUM_TIERS lookup table.
+        Single Source of Truth for benchmark commodity movements used by both
+        WhatsApp broadcasts and Web Market Top Gainers & Losers.
         """
+        import math
+        import time as _time
+
         te_data = await cls.fetch_trading_economics_commodities(force_refresh=force_refresh)
         yesterday_snapshot = cls.get_previous_daily_snapshot()
 
-        ordered_names = [
-            "Emas", "Perak", "Minyak Mentah WTI", "Minyak Mentah Brent", "Gas Alam",
-            "Batubara", "Nikel", "Timah", "Tembaga", "Aluminium", "Gandum", "Jagung", "CPO"
-        ]
-
-        MOMENTUM_TIERS = [
-            (1.0, "📈", "Strong Buyer Momentum"),
-            (0.2, "📈", "Moderate Buying Interest"),
-            (-0.2, "↔️", "Consolidation Range"),
-            (-1.0, "📉", "Minor Seller Pressure"),
-            (-float("inf"), "📉", "Sellers In Control"),
-        ]
-
-        items = []
-        parsed_results = []
-        base_data = {}
+        base_data: dict[str, Any] = {}
         if BASELINE_COMMODITIES_FILE.exists():
             try:
                 base_data = json.loads(BASELINE_COMMODITIES_FILE.read_text(encoding="utf-8"))
             except Exception:
                 pass
 
-        for name in ordered_names:
-            info = te_data.get(name) or {}
-            price_now = float(info.get("price", 0.0))
-            if price_now <= 0:
+        items: list[dict[str, Any]] = []
+        for name, symbol, category, unit in cls._COMMODITY_CATALOG:
+            info = (te_data.get(name) if isinstance(te_data, dict) else None) or {}
+            raw_price = info.get("price", 0.0) if isinstance(info, dict) else 0.0
+            try:
+                price_now = float(raw_price)
+            except (TypeError, ValueError):
+                price_now = 0.0
+            if not math.isfinite(price_now) or price_now <= 0:
                 if name in yesterday_snapshot and float(yesterday_snapshot[name].get("price", 0.0)) > 0:
                     info = yesterday_snapshot[name]
                     price_now = float(info.get("price", 0.0))
@@ -1636,7 +1647,6 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
                     info = base_data[name]
                     price_now = float(info.get("price", 0.0))
 
-            # 1. Determine real yesterday price: prioritize exchange feed metrics, then historical snapshot SSOT
             if "prev_price" in info and float(info["prev_price"]) > 0 and "pct" in info:
                 price_yesterday = float(info["prev_price"])
                 pct = float(info["pct"])
@@ -1646,21 +1656,29 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
                 delta = price_now - price_yesterday
                 pct = round((delta / price_yesterday) * 100.0, 2) if price_yesterday > 0 else 0.0
             else:
-                pct = float(info.get("pct", 0.0))
-                price_yesterday = round(price_now / (1.0 + pct / 100.0), 2) if (pct != 0 and (1.0 + pct / 100.0) != 0) else price_now
+                pct = float(info.get("pct", 0.0) or 0.0)
+                price_yesterday = (
+                    round(price_now / (1.0 + pct / 100.0), 2)
+                    if (pct != 0 and (1.0 + pct / 100.0) != 0)
+                    else price_now
+                )
                 delta = price_now - price_yesterday
 
-            # Strict 0% condition: price unchanged from yesterday (delta == 0) or pct rounds to 0.0%
+            if not math.isfinite(pct):
+                pct = 0.0
+
             if abs(delta) < 0.0001:
-                # Weekend or market holiday condition where snapshot price equals current price
-                # Fallback to the official active session change from the exchange feed
-                feed_pct = float(info.get("pct", 0.0))
-                if abs(feed_pct) >= 0.01:
+                feed_pct = float(info.get("pct", 0.0) or 0.0)
+                if math.isfinite(feed_pct) and abs(feed_pct) >= 0.01:
                     pct = feed_pct
                     if "prev_price" in info and float(info["prev_price"]) > 0:
                         price_yesterday = float(info["prev_price"])
                     else:
-                        price_yesterday = round(price_now / (1.0 + pct / 100.0), 2) if (pct != 0 and (1.0 + pct / 100.0) != 0) else price_now
+                        price_yesterday = (
+                            round(price_now / (1.0 + pct / 100.0), 2)
+                            if (pct != 0 and (1.0 + pct / 100.0) != 0)
+                            else price_now
+                        )
                     delta = price_now - price_yesterday
                     is_zero = False
                 else:
@@ -1671,24 +1689,59 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
                 if is_zero:
                     pct = 0.0
 
-            pct_str = "0%" if is_zero else f"{pct:+.2f}%"
             emoji, trend = ("↔️", "Consolidation Range") if is_zero else next(
-                (e, t) for threshold, e, t in MOMENTUM_TIERS if pct >= threshold
+                (e, t) for threshold, e, t in cls._MOMENTUM_TIERS if pct >= threshold
             )
 
-            unit = "USD"
-            items.append(f"{emoji} {name}: {price_now:,.2f} {unit} ({pct_str}) — {trend}")
-            parsed_results.append({"name": name, "pct": pct, "is_zero": is_zero})
+            items.append({
+                "name": name,
+                "symbol": symbol,
+                "category": category,
+                "unit": unit,
+                "price": price_now if (math.isfinite(price_now) and price_now > 0) else 0.0,
+                "prev_price": price_yesterday,
+                "delta": delta,
+                "pct": pct,
+                "is_zero": is_zero,
+                "emoji": emoji,
+                "trend": trend,
+            })
 
-        # Calculate Top Kenaikan and Top Penurunan with parentheses
-        sorted_by_pct = sorted(parsed_results, key=lambda x: x["pct"], reverse=True)
-        top_gainers = [c for c in sorted_by_pct if c["pct"] > 0 and not c["is_zero"]][:3]
-        top_losers = [c for c in reversed(sorted_by_pct) if c["pct"] < 0 and not c["is_zero"]][:3]
+        valid_items = [c for c in items if c["price"] > 0]
+        top_gainers = sorted(
+            [c for c in valid_items if c["pct"] > 0 and not c["is_zero"]],
+            key=lambda x: (-x["pct"], x["symbol"]),
+        )
+        top_losers = sorted(
+            [c for c in valid_items if c["pct"] < 0 and not c["is_zero"]],
+            key=lambda x: (x["pct"], x["symbol"]),
+        )
+        return {
+            "items": items,
+            "expected": len(cls._COMMODITY_CATALOG),
+            "top_gainers": top_gainers,
+            "top_losers": top_losers,
+            "fetched_at": int(_time.time()),
+        }
 
+    @classmethod
+    async def get_live_commodities_movement_id(cls, force_refresh: bool = False) -> str:
+        """
+        Formats live physical benchmark commodities movement + Top Kenaikan/Penurunan
+        in Indonesian directly from get_live_commodities_movement_data().
+        """
+        snapshot = await cls.get_live_commodities_movement_data(force_refresh=force_refresh)
+        line_items: list[str] = []
+        for c in snapshot["items"]:
+            pct_str = "0%" if c["is_zero"] else f"{c['pct']:+.2f}%"
+            line_items.append(f"{c['emoji']} {c['name']}: {c['price']:,.2f} USD ({pct_str}) - {c['trend']}")
+
+        top_gainers = snapshot["top_gainers"][:3]
+        top_losers = snapshot["top_losers"][:3]
         gainers_str = ", ".join([f"{c['name']} ({c['pct']:+.2f}%)" for c in top_gainers]) if top_gainers else "-"
         losers_str = ", ".join([f"{c['name']} ({c['pct']:+.2f}%)" for c in top_losers]) if top_losers else "-"
 
-        body = "\n".join(items)
+        body = "\n".join(line_items)
         return (
             "🛢️ LIVE PERGERAKAN HARGA KOMODITAS DUNIA:\n"
             f"{body}\n\n"

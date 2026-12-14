@@ -705,3 +705,49 @@ scheduler.add_job(
     misfire_grace_time=36000,
 )
 logger.info("Scheduled daily rollover Week/Month Sector Recap -> Qdrant RAG sync (06:25 WIB / 23:25 UTC)")
+
+
+async def scheduled_market_overview_warmup():
+    """Refresh global indices, forex, and stock/commodity movers every 5m into shared Redis/SQLite cache."""
+    try:
+        from app.services.market_overview_service import MarketOverviewService
+        summary = await MarketOverviewService.warmup_all_overviews(force_refresh=True)
+        logger.debug(f"5m MarketOverview warmup done: {summary}")
+    except Exception as exc:
+        logger.warning(f"Failed 5m MarketOverview warmup: {exc}")
+
+
+scheduler.add_job(
+    scheduled_market_overview_warmup,
+    'interval',
+    minutes=5,
+    id="market_overview_5m_warmup",
+    replace_existing=True,
+    misfire_grace_time=300,
+)
+logger.info("Scheduled 5m MarketOverview persistent Redis/SQLite warmup (indices, forex, idx/us/commodities movers)")
+
+
+async def scheduled_weekly_app_promo_broadcast():
+    """Dispatches weekly AlterAI Market ID promo announcement to BROADCAST_CHAT_ID_ANNOUNCEMENTS on Saturday 09:00 WIB."""
+    logger.info("Executing scheduled Weekly App Promo Broadcast to Announcements group...")
+    try:
+        from app.services.broadcast_service import BroadcastService
+        svc = BroadcastService()
+        result = await svc.broadcast_multichannel(category="announcements", channels=["whatsapp"])
+        logger.info(f"Weekly App Promo Broadcast completed: status={result.status}")
+    except Exception as e:
+        logger.error(f"Failed to execute Weekly App Promo Broadcast: {e}")
+
+
+scheduler.add_job(
+    scheduled_weekly_app_promo_broadcast,
+    'cron',
+    day_of_week='sat',
+    hour=2,
+    minute=0,
+    id="weekly_app_promo_announcements_broadcast",
+    replace_existing=True,
+    misfire_grace_time=36000,
+)
+logger.info("Scheduled Weekly App Promo Broadcast to BROADCAST_CHAT_ID_ANNOUNCEMENTS (Sat 09:00 WIB / 02:00 UTC)")

@@ -48,7 +48,7 @@ class Settings(BaseSettings):
 
     # Application Meta
     ENVIRONMENT: str = Field(default="development", description="Run environment (development/staging/production)")
-    APP_NAME: str = Field(default="AI Market ID", description="Application service name")
+    APP_NAME: str = Field(default="AlterAI Market ID", description="Application service name")
     DEBUG: bool = Field(default=True, description="Enable debug logging and tracebacks")
 
     @field_validator("DEBUG", mode="before")
@@ -241,7 +241,7 @@ class Settings(BaseSettings):
     SMTP_USER: str | None = Field(default=None, description="SMTP login username / Gmail address")
     SMTP_PASSWORD: str | None = Field(default=None, description="SMTP password / Gmail App Password")
     SMTP_FROM_EMAIL: str | None = Field(default=None, description="Sender email address for outgoing auth emails")
-    SMTP_FROM_NAME: str = Field(default="AI Market ID", description="Display name for outgoing auth emails")
+    SMTP_FROM_NAME: str = Field(default="AlterAI Market ID", description="Display name for outgoing auth emails")
     GMAIL_WEBHOOK_URL: str | None = Field(
         default=None,
         description="Optional Google Apps Script HTTPS Web App URL to send Gmail over port 443",

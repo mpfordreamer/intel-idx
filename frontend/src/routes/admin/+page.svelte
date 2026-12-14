@@ -434,7 +434,7 @@
 <svelte:window on:keydown={handleWindowKeydown} />
 
 <svelte:head>
-  <title>Super Admin Terminal | AI Market ID</title>
+  <title>Super Admin Terminal | AlterAI Market ID</title>
 </svelte:head>
 
 <div class="min-h-screen bg-[#090D16] text-white flex flex-col tv-terminal">
@@ -460,7 +460,7 @@
         {/if}
 
         <a
-          href="/market-system?market=home"
+          href="/markets"
           class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-sm font-semibold text-slate-200 hover:text-white transition-all min-h-[40px] sm:min-h-0"
           aria-label={$language === "en" ? "Back to Dashboard" : "Kembali ke Dashboard"}
         >
@@ -526,7 +526,7 @@
             : `Terminal ini hanya dapat diakses oleh akun @${SUPER_ADMIN_USERNAME}. Akun aktif saat ini: @${currentAccount?.username || "unknown"}.`}
         </p>
         <a
-          href="/market-system?market=home"
+          href="/markets"
           class="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-lg bg-[#E1242E] hover:bg-[#c81e27] text-xs font-semibold text-white transition-colors"
         >
           {$language === "en" ? "Return to Dashboard" : "Kembali ke Dashboard"}

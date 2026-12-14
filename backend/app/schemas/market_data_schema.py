@@ -109,9 +109,10 @@ class ForexPerformanceRow(MarketRowProvenance):
 class MarketMoverRow(MarketRowProvenance):
     symbol: str
     name: str
-    market: Literal['idx', 'us']
+    market: Literal['idx', 'us', 'all', 'macro']
     exchange: str
     currency: str
+    precision: int | None = None
     price: float = Field(gt=0)
     change_pct: float
     volume: float | None = None
@@ -136,7 +137,7 @@ class ForexOverviewResponse(MarketOverviewEnvelope):
 
 
 class StockMoversResponse(MarketOverviewEnvelope):
-    market: Literal['idx', 'us']
+    market: Literal['idx', 'us', 'all', 'macro']
     gainers: list[MarketMoverRow]
     losers: list[MarketMoverRow]
 

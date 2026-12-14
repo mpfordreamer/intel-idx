@@ -3,7 +3,7 @@
   import { Users } from "phosphor-svelte";
   import { authState, getProtectedHref } from "../../controllers/authController";
 
-  $: terminalHref = getProtectedHref("/market-system?market=home", $authState.authenticated);
+  $: terminalHref = getProtectedHref("/markets", $authState.authenticated);
 </script>
 
 <section

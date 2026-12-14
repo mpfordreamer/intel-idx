@@ -20,6 +20,8 @@ credentials/
 secrets/
 hermes-agent/
 hermes-agent/**
+reference/skills/
+reference/skills/**
 
 # ------------------------------------------------------------------------------
 # 2. PYTHON RUNTIME, BYTECODE & PACKAGING
@@ -32,7 +34,10 @@ __pycache__/
 build/
 develop-eggs/
 dist/
-downloads/
+/downloads/
+!frontend/static/downloads/
+frontend/static/downloads/*
+!frontend/static/downloads/.gitkeep
 eggs/
 .eggs/
 /lib/

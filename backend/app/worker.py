@@ -25,6 +25,13 @@ async def _initial_sync_and_warmup() -> None:
     except Exception as se:
         logger.warning(f"Worker initial real-time sync failed: {se}")
 
+    try:
+        from app.services.market_overview_service import MarketOverviewService
+        ov_summary = await MarketOverviewService.warmup_all_overviews(force_refresh=False)
+        logger.info(f"Worker market overview warmup completed: {ov_summary}")
+    except Exception as oe:
+        logger.warning(f"Worker market overview warmup failed: {oe}")
+
     await asyncio.sleep(3)
     try:
         root_cache = Path(__file__).resolve().parent.parent / "cache"

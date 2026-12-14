@@ -48,7 +48,7 @@ async def lifespan(app: FastAPI):
     Handles startup initialization and graceful shutdown of async database connection pooling.
     """
     logger.info(
-        "Starting IDX-Intel AI Service",
+        "Starting AlterAI Market ID Service",
         environment=settings.ENVIRONMENT,
         debug=settings.DEBUG,
     )
@@ -256,8 +256,15 @@ FRONTEND_PAGE_ROUTES: dict[str, tuple[str, ...]] = {
     "/account/password": ("account/password",),
     "/chat": ("chat",),
     "/demo": ("demo",),
-    "/stocks": ("stocks", "market-system"),
+    "/stocks": ("stocks", "markets", "market-system"),
     "/connect": ("connect",),
+    "/markets": ("markets",),
+    "/markets/idx": ("markets/idx",),
+    "/markets/us": ("markets/us",),
+    "/markets/crypto": ("markets/crypto",),
+    "/markets/commodities": ("markets/commodities",),
+    "/markets/gold": ("markets/gold",),
+    "/markets/macro": ("markets/macro",),
     "/market-system": ("market-system",),
     "/gold-analysis": ("gold-analysis",),
     "/broker-analysis": ("broker-analysis",),
@@ -314,18 +321,27 @@ def _mount_static_assets(application: FastAPI, frontend_dir: Path) -> None:
             application.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets_static")
             break
 
+    for downloads_dir in (
+        out_dir / "downloads",
+        frontend_dir / "static" / "downloads",
+        frontend_dir / "public" / "downloads",
+    ):
+        if downloads_dir.exists():
+            application.mount("/downloads", StaticFiles(directory=str(downloads_dir)), name="downloads_static")
+            break
+
 
 def create_app(frontend_dir: Path | None = None) -> FastAPI:
     """
     Factory function for FastAPI application instance.
     """
     application = FastAPI(
-        title="AI Market ID Enterprise API",
+        title="AlterAI Market ID Enterprise API",
         description=(
-            "Multi-asset capital market intelligence REST & WebSocket API for AI Market ID covering IDX (BEI), "
+            "Multi-asset capital market intelligence REST & WebSocket API for AlterAI Market ID covering IDX (BEI), "
             "Wall Street, Global Macro, Precious Metals, Crypto, and automated multi-channel alerts."
         ),
-        version="2.0.0",
+        version="1.0.0",
         openapi_tags=OPENAPI_TAGS,
         docs_url=None,
         lifespan=lifespan,
@@ -548,7 +564,7 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
     async def custom_swagger_ui():
         return render_swagger_docs_with_keygen()
 
-    @application.get("/", summary="AI Market ID Home & API Root", include_in_schema=False)
+    @application.get("/", summary="AlterAI Market ID Home & API Root", include_in_schema=False)
     async def root_index():
         out_index = resolved_frontend_dir / "out" / "index.html"
         if out_index.exists():
@@ -559,8 +575,8 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
         return JSONResponse(
             status_code=200,
             content={
-                "service": "AI Market ID Enterprise API",
-                "version": "2.0.0",
+                "service": "AlterAI Market ID Enterprise API",
+                "version": "1.0.0",
                 "edition": "Merah Putih Edition",
                 "docs_url": "/docs",
                 "health_url": "/health",

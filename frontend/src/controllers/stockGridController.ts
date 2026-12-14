@@ -6,7 +6,8 @@
 import { writable, derived, get, type Writable } from 'svelte/store';
 import { stockGridService } from '../services/stockGridService';
 import { apiFetchSWR, getSyncCache, setSyncCache } from '../services/apiClient';
-import { saveStockFundamentals } from '../models/clientCacheDB';
+import { saveStockFundamentals, clientCacheDB } from '../models/clientCacheDB';
+import { shouldPersistMarketPanel } from '../utils/marketPanels';
 import type {
   StockCardItem,
   MarketBarometerItem,
@@ -14,6 +15,8 @@ import type {
   ChartInstrumentDescriptor,
   IndexOverviewResponse,
   ForexOverviewResponse,
+  ForexPerformanceRow,
+  MarketMoverRow,
   StockMoversResponse,
   MarketOverviewEnvelope,
   MarketPanelState,
@@ -38,31 +41,125 @@ export const indicesOverview = writable(emptyPanel<IndexOverviewResponse>());
 export const forexOverview = writable(emptyPanel<ForexOverviewResponse>());
 const idxMovers = writable(emptyPanel<StockMoversResponse>());
 const usMovers = writable(emptyPanel<StockMoversResponse>());
-export const moversByMarket = derived([idxMovers, usMovers], ([idx, us]) => ({ idx, us }));
+const allMovers = writable(emptyPanel<StockMoversResponse>());
+const forexMovers = derived(forexOverview, ($forex): MarketPanelState<StockMoversResponse> => {
+  const resp = $forex.data;
+  if (!resp) return { data: null, loading: $forex.loading, error: $forex.error };
+  const eligible = resp.rows.filter(
+    (r) => r.price != null && Number.isFinite(r.price) && r.returns.d1 != null && Number.isFinite(r.returns.d1),
+  );
+  const toMover = (r: ForexPerformanceRow): MarketMoverRow => ({
+    symbol: r.symbol,
+    name: r.name,
+    market: 'macro',
+    exchange: 'FX',
+    currency: r.quote_currency || r.currency,
+    precision: r.precision,
+    price: r.price as number,
+    change_pct: r.returns.d1 as number,
+    volume: null,
+    sparkline: r.sparkline,
+    timezone: r.timezone,
+    source: r.source,
+    as_of: r.as_of,
+    history_as_of: r.history_as_of,
+    availability: r.availability,
+    session_status: r.session_status,
+    reason: r.reason,
+  });
+  const gainers = eligible
+    .filter((r) => (r.returns.d1 as number) > 0)
+    .sort((a, b) => (b.returns.d1 as number) - (a.returns.d1 as number))
+    .map(toMover);
+  const losers = eligible
+    .filter((r) => (r.returns.d1 as number) < 0)
+    .sort((a, b) => (a.returns.d1 as number) - (b.returns.d1 as number))
+    .map(toMover);
+  return {
+    data: {
+      market: 'macro',
+      source: resp.source,
+      fetched_at: resp.fetched_at,
+      as_of: resp.as_of,
+      availability: resp.availability,
+      error: resp.error,
+      coverage: resp.coverage,
+      gainers,
+      losers,
+    },
+    loading: $forex.loading,
+    error: $forex.error,
+  };
+});
+export const moversByMarket = derived([idxMovers, usMovers, allMovers, forexMovers], ([idx, us, all, macro]) => ({ idx, us, all, macro }));
 const panelRequests = new Map<string, Promise<void>>();
 const panelRequestIds = new Map<string, number>();
 const panelLoadedAt = new Map<string, number>();
 
+const PANEL_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
 function loadPanel<T extends MarketOverviewEnvelope>(
-  key: string, store: Writable<MarketPanelState<T>>, fetcher: () => Promise<T>, force: boolean,
+  key: string,
+  store: Writable<MarketPanelState<T>>,
+  endpoint: string,
+  fetcher: (onCached: (cached: T) => void) => Promise<T>,
+  force: boolean,
 ): Promise<void> {
   const pending = panelRequests.get(key);
   if (pending) return pending;
-  const current = get(store);
+
+  let current = get(store);
+  if (!force && !shouldPersistMarketPanel(current.data)) {
+    const l1Cached = getSyncCache<T>(endpoint, PANEL_CACHE_MAX_AGE_MS);
+    if (shouldPersistMarketPanel(l1Cached)) {
+      store.set({ data: l1Cached, loading: false, error: null });
+      current = get(store);
+    }
+  }
+
   const ttl = current.data?.availability === 'available' ? 300_000 : 30_000;
-  if (!force && current.data && Date.now() - (panelLoadedAt.get(key) || 0) < ttl) return Promise.resolve();
+  if (!force && shouldPersistMarketPanel(current.data) && Date.now() - (panelLoadedAt.get(key) || 0) < ttl) {
+    return Promise.resolve();
+  }
+
   const id = (panelRequestIds.get(key) || 0) + 1;
   panelRequestIds.set(key, id);
-  store.set({ ...current, loading: true, error: null });
-  const request = fetcher().then(data => {
+  const hasWarmData = Boolean(current.data && shouldPersistMarketPanel(current.data));
+  store.set({ ...current, loading: force || !hasWarmData, error: null });
+
+  if (!force && !hasWarmData) {
+    void clientCacheDB.getNavbarCategoryCache<T>('news', endpoint).then((idbHit) => {
+      if (panelRequestIds.get(key) !== id) return;
+      if (!get(store).data && idbHit && !idbHit.isExpired && shouldPersistMarketPanel(idbHit.data)) {
+        setSyncCache(endpoint, idbHit.data);
+        store.set({ data: idbHit.data, loading: false, error: null });
+      }
+    }).catch(() => {});
+  }
+
+  const request = fetcher((cached) => {
     if (panelRequestIds.get(key) !== id) return;
+    if (!get(store).data && shouldPersistMarketPanel(cached)) {
+      store.set({ data: cached, loading: false, error: null });
+    }
+  }).then(data => {
+    if (panelRequestIds.get(key) !== id) return;
+    const prev = get(store).data;
+    if (!shouldPersistMarketPanel(data) && prev && shouldPersistMarketPanel(prev)) {
+      store.set({ data: { ...prev, availability: 'stale' }, loading: false, error: null });
+      return;
+    }
     store.set({ data, loading: false, error: null });
     panelLoadedAt.set(key, Date.now());
   }).catch((error: unknown) => {
     if (panelRequestIds.get(key) !== id) return;
     const previous = get(store).data;
     const message = error instanceof Error ? error.message : 'Market source request failed.';
-    store.set({ data: previous ? { ...previous, availability: 'stale' } : null, loading: false, error: message });
+    store.set({
+      data: previous ? { ...previous, availability: 'stale' } : null,
+      loading: false,
+      error: previous ? null : message,
+    });
   }).finally(() => {
     if (panelRequestIds.get(key) === id) panelRequests.delete(key);
   });
@@ -72,14 +169,65 @@ function loadPanel<T extends MarketOverviewEnvelope>(
 
 export async function ensureMarketPanels(market: MarketType, force = false, panel?: 'indices' | 'movers' | 'forex'): Promise<void> {
   if (typeof window === 'undefined') return;
-  if (market === 'idx' || market === 'us') {
+  if (market === 'home') {
+    if (!panel || panel === 'indices') {
+      await loadPanel(
+        'indices',
+        indicesOverview,
+        '/api/v1/macro/indices',
+        (onCached) => stockGridService.getIndicesOverview(force, onCached),
+        force,
+      );
+    }
+  } else if (market === 'idx' || market === 'us') {
+    if (!panel || panel === 'movers') {
+      await loadPanel(
+        `movers:${market}`,
+        market === 'idx' ? idxMovers : usMovers,
+        `/api/v1/${market}/stocks/movers`,
+        (onCached) => stockGridService.getMarketMovers(market, force, onCached),
+        force,
+      );
+    }
+  } else if (market === 'all' && (!panel || panel === 'movers')) {
+    await loadPanel(
+      'movers:all',
+      allMovers,
+      '/api/v1/macro/commodities/movers',
+      (onCached) => stockGridService.getMarketMovers('all', force, onCached),
+      force,
+    );
+  } else if (market === 'macro') {
     const requests: Promise<void>[] = [];
-    if (!panel || panel === 'indices') requests.push(loadPanel('indices', indicesOverview, () => stockGridService.getIndicesOverview(market, force), force));
-    if (!panel || panel === 'movers') requests.push(loadPanel(`movers:${market}`, market === 'idx' ? idxMovers : usMovers, () => stockGridService.getMarketMovers(market, force), force));
+    if (!panel || panel === 'indices') {
+      requests.push(
+        loadPanel(
+          'indices',
+          indicesOverview,
+          '/api/v1/macro/indices',
+          (onCached) => stockGridService.getIndicesOverview(force, onCached),
+          force,
+        ),
+      );
+    }
+    if (!panel || panel === 'forex') {
+      requests.push(
+        loadPanel(
+          'forex',
+          forexOverview,
+          '/api/v1/macro/forex',
+          (onCached) => stockGridService.getForexOverview(force, onCached),
+          force,
+        ),
+      );
+    }
     await Promise.all(requests);
-  } else if (market === 'macro' && (!panel || panel === 'forex')) {
-    await loadPanel('forex', forexOverview, () => stockGridService.getForexOverview(force), force);
   }
+}
+
+export async function invalidateAndRefreshMarketPanels(activeMarket: MarketType): Promise<void> {
+  panelLoadedAt.clear();
+  await ensureMarketPanels(activeMarket, true);
 }
 
 export function selectOverviewInstrument(instrument: ChartInstrumentDescriptor): void {
@@ -202,6 +350,11 @@ export function prefetchMarketEndpoints(activeMarket: MarketType): void {
     activeMarket === "home"
       ? [
           ...homeCoreEndpoints,
+          "/api/v1/macro/indices",
+          "/api/v1/macro/forex",
+          "/api/v1/idx/stocks/movers",
+          "/api/v1/us/stocks/movers",
+          "/api/v1/macro/commodities/movers",
           "/api/v1/idx/macro-subagent",
           "/api/v1/us/macro-subagent",
           "/api/v1/idx/news?limit=20",
@@ -210,6 +363,7 @@ export function prefetchMarketEndpoints(activeMarket: MarketType): void {
         ]
       : activeMarket === "idx"
       ? [
+          "/api/v1/idx/stocks/movers",
           "/api/v1/idx/macro-subagent",
           "/api/v1/idx/commodity-proxies",
           "/api/v1/idx/news?limit=20",
@@ -218,6 +372,7 @@ export function prefetchMarketEndpoints(activeMarket: MarketType): void {
         ]
       : activeMarket === "us"
       ? [
+          "/api/v1/us/stocks/movers",
           "/api/v1/us/macro-subagent",
           "/api/v1/us/news",
           "/api/v1/idx/macro-subagent",
@@ -225,21 +380,33 @@ export function prefetchMarketEndpoints(activeMarket: MarketType): void {
         ]
       : activeMarket === "macro"
       ? [
+          "/api/v1/macro/indices",
+          "/api/v1/macro/forex",
           "/api/v1/news/ai-decision",
           "/api/v1/macro/commodities/charts?timeframe=1D",
           ...homeCoreEndpoints,
         ]
       : [
+          "/api/v1/macro/commodities/movers",
           "/api/v1/idx/macro-subagent",
           ...homeCoreEndpoints,
         ];
 
   const uniqueEndpoints = Array.from(new Set(tabEndpoints));
   for (const ep of uniqueEndpoints) {
-    apiFetchSWR(ep, {
-      maxAgeMs: PREFETCH_MAX_AGE_MS,
-      minRevalidateIntervalMs: PREFETCH_MIN_REVALIDATE_MS,
-    }).catch(() => {});
+    const isOverviewEp = ep.endsWith('/indices') || ep.endsWith('/forex') || ep.endsWith('/movers');
+    void (
+      isOverviewEp && ep === '/api/v1/macro/indices'
+        ? stockGridService.getIndicesOverview(false)
+        : apiFetchSWR(ep, {
+            maxAgeMs: PREFETCH_MAX_AGE_MS,
+            minRevalidateIntervalMs: PREFETCH_MIN_REVALIDATE_MS,
+          }).then((res) => {
+            if (isOverviewEp && shouldPersistMarketPanel(res)) {
+              void clientCacheDB.saveNavbarCategoryCache('news', ep, res, PREFETCH_MAX_AGE_MS);
+            }
+          })
+    ).catch(() => {});
   }
 }
 

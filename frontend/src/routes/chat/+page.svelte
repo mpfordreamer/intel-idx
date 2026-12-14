@@ -7,6 +7,7 @@ import { t, language } from '../../lib/i18n';
     chatMessages,
     inputChatText,
     selectedChatTicker,
+    activeChatMarketContext,
     isChatLoading,
     submitChatMessage,
     ensureChatHistory,
@@ -24,6 +25,7 @@ import { t, language } from '../../lib/i18n';
   let copiedId: string | null = null;
 
   onMount(() => {
+    activeChatMarketContext.set('all');
     ensureChatHistory('market');
   });
 
