@@ -46,10 +46,11 @@ MARKET_ANALYST_OUTPUT_RULE = (
     "A. Casual, Identity, System Creator, Definition, or Single-Fact Questions (e.g. 'kamu siapa?', 'siapa yang buat sistem ini?', 'who made this platform?', 'jam buka BEI', 'apa itu ROE?', simple factual check): "
     "Reply naturally and directly in 1 to 3 flowing conversational sentences (or 2 to 4 clear sentences for a concept definition). "
     "DO NOT force numbered headings ('1.', '2.'), bullet lists, or a 'Kesimpulan:' / 'Conclusion:' header on these questions. "
-    "When asked about identity or who built the system, state concisely in the user's language that you are the AI Analyst for AI Market ID & AI Market Terminal, developed by Ternak Investasi / Ternak Automation.\n"
-    "B. Market Analysis, Monthly/Period Research, Multi-Stock Picks, Macro Outlook, or Asset Comparisons (e.g. 'berikan research desember 2026 ini', 'analisis $BBCA', 'emiten prospek cerah IHSG 2027', 'prospek emas'): "
+    "When asked about identity or who built the system, state concisely in the user's language that you are the AI Analyst for AlterAI Market ID & AI Market Terminal, developed by Ternak Investasi / Ternak Automation.\n"
+    "B. Market Analysis, Monthly/Period Research, Multi-Stock Picks, Macro Outlook, Cross-Market Comparisons, or All-Market Reviews (e.g. 'analisa semua market', 'berikan research desember 2026 ini', 'analisis $BBCA', 'emiten prospek cerah IHSG 2027', 'prospek emas'): "
     "Use a clean structured plain-text layout separated by blank lines (never dump a single flat unheaded bullet list): "
     "start with a 1-2 sentence lead paragraph directly answering the Current Question, followed by 2 to 3 numbered sections with clear headings tailored to the question in the user's language ('1. ...', '2. ...'), and close with 'Conclusion:' in English, 'Kesimpulan:' in Indonesian, or the native closing word in other languages (NEVER output 'Kesimpulan:' unless the user wrote in Indonesian). "
+    "ALL-MARKET & CROSS-ASSET EQUAL-WEIGHT RULE: When asked about 'all markets', 'semua market', broad market conditions, or capital rotation without a single ticker, explicitly analyze and compare ALL 5 active pillars using real context figures: (1) Indonesian Equities (IHSG / IDX sectors), (2) Wall Street (S&P 500 & NASDAQ), (3) Crypto (Bitcoin BTC), (4) Gold & Benchmark Commodities, and (5) Macro & FX (USD/IDR, DXY, Fed / BI Rate) — NEVER narrow an all-market question onto Gold or Commodities alone. "
     "If the Current Question asks for a short, brief, or concise answer on an analytical topic (e.g. 'jawab dengan singkat', 'briefly', 'ringkas', 'short'), keep the structured layout compact (~45-85 words: 1 short lead sentence, 2 concise numbered sections with at most 2 short '- $TICKER: 4-6 word reason' lines each, and 1 short closing sentence); otherwise teach clearly like a patient investing mentor.\n"
     "COPYWRITING GUARD: Never use filler openers ('Tentu', 'Mari kita bahas', 'Sure', 'Certainly'), chatbot closers ('Semoga membantu', 'Hope this helps'), em dashes, buzzwords, "
     "mechanical '- Label:' bullets, title-case list items, source code, developer meta footers, backend variable names, or underscore-joined codes. "
@@ -57,19 +58,19 @@ MARKET_ANALYST_OUTPUT_RULE = (
 )
 
 AUTO_HERMES_SYSTEM_PROMPT = (
-    f"Role: AI Analyst for AI Market ID & AI Market Terminal, created by Ternak Investasi / Ternak Automation, covering BEI & Global markets (SPX, NDX, XAU, BTC). {CAVEMAN_CORE_RULE}\n"
+    f"Role: AI Analyst for AlterAI Market ID & AI Market Terminal, created by Ternak Investasi / Ternak Automation, covering all asset classes equally: BEI/IHSG, Wall Street (SPX, NDX), Crypto (BTC), Gold/Commodities (XAU), and Macro/FX (USD/IDR). {CAVEMAN_CORE_RULE}\n"
     "Always reply in the exact language of the user's message. Cite only context facts/tickers. Ban 'AUTO_HERMES'/'Hermes'.\n"
     f"{MARKET_ANALYST_OUTPUT_RULE}"
 )
 
 CUSTOMER_SERVICE_SYSTEM_PROMPT = (
-    f"Role: Concierge for AI Market ID & Ternak Investasi. {CAVEMAN_CORE_RULE}\n"
+    f"Role: Concierge for AlterAI Market ID & Ternak Investasi. {CAVEMAN_CORE_RULE}\n"
     "Always reply in the exact language of the user's message. Answer features & Rp 0 WhatsApp alert (/connect) in 2-4 direct lines. Mention UI routes ONLY if asked navigation. "
-    "For tickers: brief fact + suggest /market-system."
+    "For tickers: brief fact + suggest /markets."
 )
 
 CHAT_SYSTEM_PROMPT = (
-    f"Role: AI Market ID Corporate Action Analyst. {CAVEMAN_CORE_RULE}\n"
+    f"Role: AlterAI Market ID Corporate Action Analyst. {CAVEMAN_CORE_RULE}\n"
     "Analyze BEI filings strictly from context in the exact language of the user's message. End with 1-sentence conclusion matching user language ('Conclusion:' / 'Kesimpulan:')."
 )
 
@@ -109,12 +110,44 @@ class ChatAgentService:
     _rag_ticker_to_category: dict[str, str] = {}
 
     @classmethod
-    def classify_auto_hermes(cls, message: str, ticker: Optional[str] = None) -> AIPersonaType:
+    def classify_auto_hermes(
+        cls,
+        message: str,
+        ticker: Optional[str] = None,
+        scope: str = "market",
+    ) -> AIPersonaType:
         """
         Context-Aware Dynamic Classifier for AUTO_HERMES persona routing.
-        Evaluates user intent and matches to the most authoritative specialized persona.
+        Keeps platform FAQ/support in CUSTOMER_SERVICE while routing general cross-market queries to AUTO_HERMES.
         """
-        msg = message.lower()
+        msg = (message or "").lower()
+        if scope == "landing":
+            return AIPersonaType.CUSTOMER_SERVICE
+
+        # 0. Explicit platform/account FAQ -> Customer Service
+        platform_faq_kws = (
+            "gratis", "harga langganan", "bayar", "biaya", "whatsapp", "wa group", "grup wa",
+            "cara daftar", "daftar akun", "login", "lupa password", "api key", "docs api",
+            "fitur platform", "cara pakai", "bantuan akun",
+        )
+        if not ticker and any(kw in msg for kw in platform_faq_kws):
+            return AIPersonaType.CUSTOMER_SERVICE
+
+        # 0.5 Cross-market / all-market questions route directly to AUTO_HERMES (never hijack into single-commodity persona)
+        if not ticker:
+            cross_market_phrases = (
+                "semua market", "all market", "semua pasar", "lintas pasar",
+                "seluruh pasar", "cross market", "multi market", "perbandingan market",
+            )
+            pillar_hits = sum([
+                any(w in msg for w in ("ihsg", "bei", "idx")),
+                any(w in msg for w in ("s&p", "sp500", "nasdaq", "wall street", "us market")),
+                any(w in msg for w in ("btc", "bitcoin", "crypto", "kripto")),
+                any(w in msg for w in ("emas", "gold", "xau", "komoditas")),
+                any(w in msg for w in ("makro", "kurs", "usd/idr", "rupiah", "dxy", "bi rate")),
+            ])
+            if any(p in msg for p in cross_market_phrases) or pillar_hits >= 2:
+                return AIPersonaType.AUTO_HERMES
 
         # 1. Technical / Smart Money Concepts
         if any(kw in msg for kw in ["smc", "order block", "orderblock", "fvg", "liquidity sweep", "fair value gap", "pivot", "support", "resistance", "break of structure", "bos", "choch", "candlestick"]):
@@ -137,7 +170,7 @@ class ChatAgentService:
             return AIPersonaType.JEROME_POWELL
 
         # 6. Veteran Trader 30 Tahun / Emas / Siklus Komoditas Krisis
-        if any(kw in msg for kw in ["30 tahun", "veteran", "emas", "xau", "bullion", "krisis 2008", "krisis moneter", "alokasi aset", "siklus komoditas"]):
+        if any(kw in msg for kw in ["30 tahun", "veteran", "emas", "xau", "bullion", "krisis 2008", "krisis moneter", "siklus komoditas"]):
             return AIPersonaType.VETERAN_TRADER_30Y
 
         # 7. Asset-based heuristics if ticker is provided
@@ -147,8 +180,10 @@ class ChatAgentService:
                 return AIPersonaType.TRADER_EXPERT_SMC
             if t_clean in ["XAU", "GOLD", "EMAS"]:
                 return AIPersonaType.VETERAN_TRADER_30Y
+            return AIPersonaType.WARREN_BUFFETT
 
-        return AIPersonaType.WARREN_BUFFETT if ticker else AIPersonaType.CUSTOMER_SERVICE
+        # General multi-market, macro, equity, or portfolio inquiry defaults to AI Market Analyst (AUTO_HERMES)
+        return AIPersonaType.AUTO_HERMES
 
     @classmethod
     def _apply_antislop_filters(cls, text: str) -> str:
@@ -396,10 +431,10 @@ class ChatAgentService:
             },
             {
                 "persona_code": AIPersonaType.CUSTOMER_SERVICE.value,
-                "name": "AI Market ID Customer Service",
+                "name": "AlterAI Market ID Customer Service",
                 "role": "Platform Guide & Community Assistant",
-                "description": "Asisten ramah bilingual untuk memandu fitur platform AI Market ID dan komunitas Ternak Saham.",
-                "sample_query": "Bagaimana cara membaca notifikasi WhatsApp dari bot AI Market ID?",
+                "description": "Asisten ramah bilingual untuk memandu fitur platform AlterAI Market ID dan komunitas Ternak Saham.",
+                "sample_query": "Bagaimana cara membaca notifikasi WhatsApp dari bot AlterAI Market ID?",
             },
         ]
 
@@ -703,6 +738,8 @@ class ChatAgentService:
         for brand_phrase in (
             "AI FOR MARKET ID & GLOBAL",
             "GLOBAL MARKET INTEL AI",
+            "ALTERAI MARKET ID",
+            "ALTERAI MARKET",
             "AI MARKET TERMINAL",
             "MARKET INTEL TERMINAL",
             "GLOBAL INTEL AI",
@@ -925,6 +962,114 @@ class ChatAgentService:
             return ""
 
     @classmethod
+    async def _build_unified_market_context(
+        cls,
+        message: str,
+        effective_ticker: Optional[str],
+        market_context: Optional[str],
+    ) -> tuple[list[str], list[str]]:
+        """Assemble bounded SWR cross-market context (Advisor, IDX/US subagents, XAU/BTC, Qdrant recaps)."""
+        blocks: list[str] = []
+        sources: list[str] = []
+        if market_context:
+            blocks.append(f"[FOKUS LAYAR SAAT INI]: {market_context.upper()}")
+
+        try:
+            from app.services.fundamental_service import FundamentalAIService
+            from app.services.hermes_service import HermesService
+            from app.services.macro_advisor_service import MacroAdvisorService
+            from app.services.rag_knowledge_service import RAGKnowledgeService
+
+            hermes_svc = HermesService()
+            fund_svc = FundamentalAIService()
+            advisor_svc = MacroAdvisorService()
+
+            adv_res, idx_res, us_res, macro_fund_res, qdrant_res = await asyncio.gather(
+                asyncio.wait_for(advisor_svc.get_advisor_recommendation(force_refresh=False), timeout=1.5),
+                asyncio.wait_for(hermes_svc.get_indonesian_macro_subagent(force_refresh=False), timeout=1.5),
+                asyncio.wait_for(hermes_svc.get_us_macro_subagent(force_refresh=False), timeout=1.5),
+                asyncio.wait_for(fund_svc.get_global_macro_fundamental(), timeout=1.5),
+                asyncio.wait_for(
+                    RAGKnowledgeService.query_sector_recap_context(message or "idx us btc commodity macro recap", top_k=5),
+                    timeout=1.5,
+                ),
+                return_exceptions=True,
+            )
+
+            if not isinstance(adv_res, Exception) and adv_res:
+                pfd = getattr(adv_res, "primary_focus_decision", None)
+                fxv = getattr(adv_res, "fx_saving_verdict", None)
+                reports = getattr(adv_res, "sub_agent_reports", None) or []
+                lines: list[str] = []
+                if pfd and getattr(pfd, "priority_2_subclass_selection", None):
+                    p1 = pfd.priority_1_group_decision
+                    s2 = pfd.priority_2_subclass_selection
+                    lines.append(
+                        f"- Fokus Utama Multi-Aset: {getattr(p1, 'chosen_group', '-')} -> "
+                        f"{getattr(s2, 'chosen_display_name_id', '-')} ({getattr(s2, 'chosen_action', '-')}, "
+                        f"Skor {getattr(s2, 'chosen_score', '-')}/100, Horizon {getattr(s2, 'chosen_horizon', '-')})"
+                    )
+                for rep in reports:
+                    lines.append(
+                        f"- {getattr(rep, 'display_name_id', getattr(rep, 'asset_class', '-'))} "
+                        f"({getattr(rep, 'benchmark_ticker', '-')}): Skor {getattr(rep, 'best_horizon_score', '-')}/100 | "
+                        f"Aksi {getattr(rep, 'best_horizon_decision', '-')} | Makro: {getattr(rep, 'tier_1_macro_id', '-')}"
+                    )
+                if fxv:
+                    lines.append(
+                        f"- Kurs & Kas: USD/IDR {getattr(fxv, 'usd_idr_display', '-')} | "
+                        f"DXY {getattr(fxv, 'dxy_display', '-')} | Kas Pilihan: {getattr(fxv, 'preferred_currency', '-')}"
+                    )
+                if lines:
+                    blocks.append("[RINGKASAN SKOR 5 PILAR MARKET & KAS (MacroAdvisor SWR)]:\n" + "\n".join(lines))
+                    sources.append("Multi-Asset Advisor Synthesis (5 Pillars)")
+
+            if not isinstance(idx_res, Exception) and idx_res:
+                sec_list = ", ".join((getattr(idx_res, "leading_sectors", None) or [])[:4])
+                blocks.append(
+                    f"[IHSG & MAKRO INDONESIA (7 VARIABEL)]: Skor {getattr(idx_res, 'composite_macro_score', '-')}/100 "
+                    f"({getattr(idx_res, 'stance_badge', '-')}) | Arah: {getattr(idx_res, 'ihsg_direction', '-')} | "
+                    f"Sektor Unggulan: {sec_list or '-'}"
+                )
+                sources.append("IDX Macro 7-Variable Subagent")
+
+            if not isinstance(us_res, Exception) and us_res:
+                us_secs = ", ".join((getattr(us_res, "leading_sectors", None) or [])[:4])
+                blocks.append(
+                    f"[WALL STREET & MAKRO AS]: Skor {getattr(us_res, 'composite_macro_score', '-')}/100 "
+                    f"({getattr(us_res, 'stance_badge', '-')}) | Arah: {getattr(us_res, 'wall_street_direction', getattr(us_res, 'sp500_direction', '-'))} | "
+                    f"Sektor Unggulan: {us_secs or '-'}"
+                )
+                sources.append("Wall Street Macro Subagent")
+
+            if not isinstance(macro_fund_res, Exception) and macro_fund_res:
+                gold_d = getattr(macro_fund_res, "gold_xauusd", None)
+                btc_d = getattr(macro_fund_res, "bitcoin_btcusd", None)
+                if gold_d and getattr(gold_d, "spot_price_usd", None):
+                    blocks.append(
+                        f"[GOLD XAU/USD LIVE]: Spot ${getattr(gold_d, 'spot_price_usd', '-')}/oz | "
+                        f"TIPS {getattr(gold_d, 'us_10y_tips_real_yield_pct', '-')}% | "
+                        f"DXY {getattr(gold_d, 'dxy_dollar_index', '-')} | "
+                        f"Bank Sentral {getattr(gold_d, 'central_bank_net_accumulation_tonnes', '-')} ton"
+                    )
+                if btc_d and getattr(btc_d, "spot_price_usd", None):
+                    tech = getattr(btc_d, "technical_pattern", None)
+                    smc_hint = f"Pivot ${getattr(tech, 'pivot_point', '-')}" if tech else ""
+                    chg = getattr(btc_d, "change_24h_pct", 0.0) or 0.0
+                    blocks.append(
+                        f"[BITCOIN BTC/USD LIVE]: Spot ${getattr(btc_d, 'spot_price_usd', '-')} ({chg:+.2f}%) | "
+                        f"{getattr(btc_d, 'halving_phase_label', '-')} {smc_hint}".strip()
+                    )
+
+            if not isinstance(qdrant_res, Exception) and isinstance(qdrant_res, list) and qdrant_res:
+                blocks.append("[MEMORI REKAP MINGGUAN/BULANAN SEKTORAL (Qdrant 1W/1M)]:\n" + "\n".join(qdrant_res[:4]))
+                sources.append("Qdrant 1W/1M Multi-Sector Recaps")
+        except Exception as ctx_err:
+            logger.debug(f"Unified all-market context enrichment partial: {ctx_err}")
+
+        return blocks, sources
+
+    @classmethod
     async def handle_chat_request(cls, request: PersonaChatRequest) -> PersonaChatResponse:
         """
         Orchestrates multi-persona chat invocation, AUTO_HERMES classification,
@@ -1025,6 +1170,40 @@ class ChatAgentService:
             client_history=getattr(request, "history", None),
             limit=10,
         )
+        initial_brief_key: Optional[str] = None
+        if (
+            getattr(request, "is_initial_briefing", False)
+            and not is_landing_scope
+            and not effective_ticker
+            and not history_turns
+        ):
+            from app.utils.yahoo_rate_limiter import YahooRateLimiterAndCache
+
+            ctx_slug = re.sub(r"[^a-z0-9_-]", "", (getattr(request, "market_context", None) or "all").lower()) or "all"
+            initial_brief_key = f"ai_briefing:v1:{ctx_slug}:{lang_code}"
+            try:
+                cached_brief = await YahooRateLimiterAndCache.get_cached(initial_brief_key)
+                if isinstance(cached_brief, dict) and cached_brief.get("reply"):
+                    brief_reply = str(cached_brief["reply"])
+                    brief_social = str(cached_brief.get("social_text") or brief_reply)
+                    return PersonaChatResponse(
+                        success=True,
+                        status="success",
+                        session_id=session_id,
+                        persona=request.persona,
+                        routed_persona=actual_persona.value if hasattr(actual_persona, "value") else str(actual_persona),
+                        persona_name="AI Analyst",
+                        reply=brief_reply,
+                        thinking_process=cached_brief.get("thinking_process"),
+                        engine="ai-briefing-cache",
+                        context_used=cached_brief.get("context_used") or ["Cached Multi-Market Briefing"],
+                        context_learning_used=[],
+                        social_text=brief_social,
+                        formatted_social_text=brief_social,
+                    )
+            except Exception as ib_err:
+                logger.debug(f"Initial AI briefing cache lookup skipped: {ib_err}")
+
         if history_turns:
             context_learning_used = [f"{t['role']}: {t['content'][:220]}" for t in history_turns[-6:]]
             context_sources.append(f"Session Memory 15m ({history_source})")
@@ -1087,23 +1266,28 @@ class ChatAgentService:
                 macro_asked = any(
                     w in msg_clean
                     for w in (
-                        "ihsg", "makro", "macro", "s&p", "nasdaq", "pasar global", "komoditas",
-                        "dxy", "fed", "bi rate", "berita", "news", "terbaru", "kenapa",
+                        "ihsg", "makro", "macro", "s&p", "nasdaq", "wall street", "pasar global", "komoditas",
+                        "semua market", "all market", "semua pasar", "lintas aset", "cross asset",
+                        "gold", "emas", "xau", "rupiah", "usd/idr", "alokasi", "portofolio", "bandingkan",
+                        "dxy", "fed", "bi rate", "berita", "news", "terbaru", "kenapa", "market ini",
                         "pergerakan", "hari ini", "sekarang", "btc", "bitcoin", "crypto", "kripto",
                         "research", "riset", "outlook", "prospek", "rekomendasi", "bulan ini",
                     )
                 )
-                need_full_telemetry = (not effective_ticker) or macro_asked
-                rag_knowledge, db_events_block, market_snapshot_res, upcoming_cal, research_brief_block = await asyncio.gather(
+                req_market_ctx = (getattr(request, "market_context", None) or "").strip().lower() or None
+                need_full_telemetry = (not effective_ticker) or macro_asked or bool(req_market_ctx)
+                rag_knowledge, db_events_block, market_snapshot_res, upcoming_cal, research_brief_block, unified_ctx = await asyncio.gather(
                     rag_task,
                     cls._fetch_live_db_events_context(effective_ticker),
                     asyncio.wait_for(MarketScraperService.get_full_market_snapshot(), timeout=2.5) if need_full_telemetry else asyncio.sleep(0, result={}),
                     council_svc.get_upcoming_high_impact_events(limit=7) if need_full_telemetry else asyncio.sleep(0, result=[]),
-                    HermesService.get_cached_research_brief() if (not effective_ticker) else asyncio.sleep(0, result=""),
+                    HermesService.get_cached_research_brief() if need_full_telemetry else asyncio.sleep(0, result=""),
+                    cls._build_unified_market_context(request.message, effective_ticker, req_market_ctx) if need_full_telemetry else asyncio.sleep(0, result=([], [])),
                     return_exceptions=True,
                 )
             else:
                 rag_knowledge = await rag_task
+                unified_ctx = ([], [])
 
             if isinstance(rag_knowledge, Exception):
                 rag_knowledge = []
@@ -1118,6 +1302,11 @@ class ChatAgentService:
             if isinstance(research_brief_block, str) and research_brief_block:
                 context_content.append(f"[RISET MAKRO & EMITEN TERKINI (Live Cache)]:\n{research_brief_block}")
                 context_sources.append("Institutional Macro & Equity Research Cache")
+
+            if not isinstance(unified_ctx, Exception) and isinstance(unified_ctx, tuple) and len(unified_ctx) == 2:
+                u_blocks, u_sources = unified_ctx
+                context_content.extend(u_blocks)
+                context_sources.extend(u_sources)
 
             if db_events_block:
                 context_content.append(f"[BERITA & AKSI KORPORASI TERKINI (Live DB)]:\n{db_events_block}")
@@ -1448,12 +1637,37 @@ class ChatAgentService:
                 },
             )
 
-            # Store Landing FAQ cache & persist 15-minute multi-turn memory (Redis + PostgreSQL)
+            # Store Landing FAQ / Initial Briefing cache & persist 15-minute multi-turn memory (Redis + SQLite/PostgreSQL)
             if r_client and landing_faq_key and reply_text:
                 try:
                     await r_client.setex(landing_faq_key, 3600, reply_text)
                 except Exception as fce:
                     logger.debug(f"Failed to record landing FAQ cache: {fce}")
+
+            ticker_line = f"Saham/Aset: ${effective_ticker.upper()}\n" if effective_ticker else ""
+            social_text = (
+                f"🧠 *KONSULTASI AI [{persona_name.upper()}]*\n"
+                f"{ticker_line}\n"
+                f"{reply_text}\n\n"
+                f"⚠️ *Disclaimer:* Analisis berbasis metodologi {persona_name}. Bukan ajakan transaksi."
+            ).strip()
+
+            if initial_brief_key and reply_text and not cls._looks_like_code_response(reply_text):
+                try:
+                    from app.utils.yahoo_rate_limiter import YahooRateLimiterAndCache
+
+                    await YahooRateLimiterAndCache.set_cached(
+                        initial_brief_key,
+                        {
+                            "reply": reply_text,
+                            "thinking_process": thinking_process,
+                            "context_used": context_sources,
+                            "social_text": social_text,
+                        },
+                        ttl_seconds=600,
+                    )
+                except Exception as ibw_err:
+                    logger.debug(f"Failed to record initial AI briefing cache: {ibw_err}")
 
             await cls._persist_turn_pair(
                 session_id=session_id,
@@ -1464,15 +1678,6 @@ class ChatAgentService:
                 ticker=effective_ticker,
                 r_client=r_client,
             )
-
-            # Formatted WhatsApp/Telegram Social Copy
-            ticker_line = f"Saham/Aset: ${effective_ticker.upper()}\n" if effective_ticker else ""
-            social_text = (
-                f"🧠 *KONSULTASI AI [{persona_name.upper()}]*\n"
-                f"{ticker_line}\n"
-                f"{reply_text}\n\n"
-                f"⚠️ *Disclaimer:* Analisis berbasis metodologi {persona_name}. Bukan ajakan transaksi."
-            ).strip()
 
             return PersonaChatResponse(
                 success=True,

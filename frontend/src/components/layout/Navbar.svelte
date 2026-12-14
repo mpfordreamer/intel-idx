@@ -11,14 +11,14 @@
     <a href="/" class="flex items-center gap-2.5 group text-decoration-none min-w-0">
       <img
         src="/assets/logos/aimarket-logo.webp"
-        alt="AI Market ID"
+        alt="AlterAI Market ID"
         width="40"
         height="40"
         class="w-9 h-9 md:w-10 md:h-10 rounded-full object-cover object-center border border-amber-500/35 shrink-0"
       />
       <div class="flex items-center gap-1.5 min-w-0">
         <span class="font-outfit font-extrabold text-lg md:text-xl text-white tracking-tight truncate">
-          AI Market
+          AlterAI Market
         </span>
         <span class="font-outfit font-extrabold text-xs md:text-sm bg-[#E1242E] text-white px-2 py-0.5 rounded-md uppercase tracking-wider shrink-0">
           ID

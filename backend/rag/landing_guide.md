@@ -1,6 +1,6 @@
-# Panduan Resmi AI Market Terminal (AI Market ID & Global)
+# Panduan Resmi AI Market Terminal (AlterAI Market ID & Global)
 
-## Apa Itu AI Market Terminal (AI Market ID & Global)
+## Apa Itu AI Market Terminal (AlterAI Market ID & Global)
 AI Market Terminal adalah platform intelijen pasar modal multi-aset yang bekerja otomatis 24/7.
 Sistem ini menggabungkan dua pilar utama:
 1. **IDX-Intel AI (IHSG / Bursa Efek Indonesia):** Memantau pengumuman resmi BEI, aksi korporasi, pergerakan Top 200 Konglomerat (*Konglo Move*), *Backdoor Listing*, *crossing* negosiasi jumbo, serta 7 indikator makroekonomi Indonesia secara otomatis.

@@ -29,7 +29,12 @@ from app.schemas.council_schema import (
     MacroRegimeResponse,
 )
 from app.utils.logger import get_logger
-from app.schemas.market_data_schema import ChartMarket, ForexOverviewResponse
+from app.schemas.market_data_schema import (
+    ChartMarket,
+    ForexOverviewResponse,
+    IndexOverviewResponse,
+    StockMoversResponse,
+)
 from app.services.market_overview_service import MarketOverviewService
 
 logger = get_logger("routers.macro")
@@ -112,6 +117,11 @@ async def get_commodities_charts(
         )
 
 
+@router.get('/indices', response_model=IndexOverviewResponse)
+async def get_macro_indices_overview(force_refresh: bool = Query(default=False)):
+    return await MarketOverviewService.get_indices_overview(force_refresh=force_refresh)
+
+
 @router.get('/forex', response_model=ForexOverviewResponse)
 async def get_forex_overview(force_refresh: bool = Query(default=False)):
     try:
@@ -119,6 +129,11 @@ async def get_forex_overview(force_refresh: bool = Query(default=False)):
     except Exception:
         logger.error('Forex overview failed', exc_info=True)
         raise HTTPException(status_code=500, detail='Forex overview unavailable')
+
+
+@router.get('/commodities/movers', response_model=StockMoversResponse)
+async def get_commodity_movers(force_refresh: bool = Query(default=False)):
+    return await MarketOverviewService.get_commodity_movers(force_refresh=force_refresh)
 
 
 @router.get(

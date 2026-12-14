@@ -1,7 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareNullableNumbers, rangePosition, volumeGeometry, getChartVolumeSeries, alignVolumeToPrice } from '../src/utils/marketPanels.ts';
+import {
+  compareNullableNumbers,
+  rangePosition,
+  volumeGeometry,
+  getChartVolumeSeries,
+  alignVolumeToPrice,
+  shouldPersistMarketPanel,
+  formatMarketPercent,
+  formatMarketNumber,
+  formatMarketTime,
+} from '../src/utils/marketPanels.ts';
 import { calculateMovingAverageReversals } from '../src/utils/technicalIndicators.ts';
+import {
+  MARKET_ROUTE_BY_TYPE,
+  resolveMarketTypeFromSlug,
+  resolveEnterpriseMarketPath,
+  resolveChatMarketContext,
+  detectDesktopPlatform,
+  resolveDesktopReleaseUrl,
+  getDesktopDownloadLabel,
+  isTerminalRoute,
+  shouldShowDesktopBanner,
+  buildDesktopLauncherHtml,
+} from '../src/utils/marketRoutes.ts';
 
 const candle = (volume, close = 10) => ({time: 100, open: close, high: close, low: close, close, volume});
 
@@ -151,4 +173,161 @@ test('VWMA windows with missing or zero total volume stay unavailable', () => {
 test('non-volume indicators still work without volume', () => {
   const result = calculateMovingAverageReversals([candle(null,10),candle(null,20),candle(null,30)], 'EMA', 2, 2);
   assert.ok(result.distance.some(v => v !== null));
+});
+
+test('enterprise market route slug resolution handles valid slugs and rejects invalid inputs', () => {
+  assert.equal(resolveMarketTypeFromSlug('idx'), 'idx');
+  assert.equal(resolveMarketTypeFromSlug('US'), 'us');
+  assert.equal(resolveMarketTypeFromSlug('crypto'), 'btc');
+  assert.equal(resolveMarketTypeFromSlug('commodities'), 'all');
+  assert.equal(resolveMarketTypeFromSlug('gold'), 'xau');
+  assert.equal(resolveMarketTypeFromSlug('macro'), 'macro');
+
+  // Negative scenarios: unknown, empty, whitespace, null
+  assert.equal(resolveMarketTypeFromSlug('unknown'), null);
+  assert.equal(resolveMarketTypeFromSlug('home'), null);
+  assert.equal(resolveMarketTypeFromSlug(''), null);
+  assert.equal(resolveMarketTypeFromSlug(null), null);
+  assert.equal(resolveMarketTypeFromSlug('../admin'), null);
+});
+
+test('legacy /market-system query mapping resolves enterprise paths and falls back safely', () => {
+  assert.equal(resolveEnterpriseMarketPath('home'), MARKET_ROUTE_BY_TYPE.home);
+  assert.equal(resolveEnterpriseMarketPath('idx'), '/markets/idx');
+  assert.equal(resolveEnterpriseMarketPath('us'), '/markets/us');
+  assert.equal(resolveEnterpriseMarketPath('btc'), '/markets/crypto');
+  assert.equal(resolveEnterpriseMarketPath('all'), '/markets/commodities');
+  assert.equal(resolveEnterpriseMarketPath('xau'), '/markets/gold');
+  assert.equal(resolveEnterpriseMarketPath('macro'), '/markets/macro');
+
+  // Negative scenarios: missing or unknown market parameter
+  assert.equal(resolveEnterpriseMarketPath(null), '/markets');
+  assert.equal(resolveEnterpriseMarketPath(''), '/markets');
+  assert.equal(resolveEnterpriseMarketPath('invalid-market'), '/markets');
+});
+
+test('chat market context resolves both /markets/* and legacy /market-system routes cleanly', () => {
+  assert.equal(resolveChatMarketContext('/markets/idx'), 'idx');
+  assert.equal(resolveChatMarketContext('/markets/us'), 'us');
+  assert.equal(resolveChatMarketContext('/markets/crypto'), 'btc');
+  assert.equal(resolveChatMarketContext('/markets/gold'), 'xau');
+  assert.equal(resolveChatMarketContext('/markets/macro'), 'macro');
+  assert.equal(resolveChatMarketContext('/markets/commodities'), 'all');
+  assert.equal(resolveChatMarketContext('/markets'), 'all');
+  assert.equal(resolveChatMarketContext('/gold-analysis'), 'xau');
+  assert.equal(resolveChatMarketContext('/market-system', 'us'), 'us');
+
+  // Negative scenarios: unrecognized path or legacy param stays safe on 'all'
+  assert.equal(resolveChatMarketContext('/market-system', 'unknown'), 'all');
+  assert.equal(resolveChatMarketContext('/account', null), 'all');
+  assert.equal(resolveChatMarketContext('', undefined), 'all');
+});
+
+test('desktop download OS detection, release URL lookup, and permanent dismiss guard', () => {
+  assert.equal(detectDesktopPlatform('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), 'windows');
+  assert.equal(detectDesktopPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'), 'mac');
+
+  // Negative OS checks: mobile/Linux must never misidentify as Windows/macOS desktop
+  assert.equal(detectDesktopPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)'), 'other');
+  assert.equal(detectDesktopPlatform('Mozilla/5.0 (Linux; Android 14)'), 'other');
+  assert.equal(detectDesktopPlatform('Mozilla/5.0 (X11; Linux x86_64)'), 'other');
+  assert.equal(detectDesktopPlatform(''), 'other');
+
+  assert.equal(resolveDesktopReleaseUrl('windows', ' https://dl.example/app.exe ', ''), 'https://dl.example/app.exe');
+  assert.equal(resolveDesktopReleaseUrl('mac', 'https://dl.example/app.exe', 'https://dl.example/app.dmg'), 'https://dl.example/app.dmg');
+  assert.equal(resolveDesktopReleaseUrl('windows', '', 'https://dl.example/app.dmg'), null);
+  assert.equal(resolveDesktopReleaseUrl('other', 'https://dl.example/app.exe', 'https://dl.example/app.dmg'), null);
+
+  assert.equal(getDesktopDownloadLabel('windows', 'id'), 'Dapatkan Versi Desktop Windows');
+  assert.equal(getDesktopDownloadLabel('mac', 'id'), 'Dapatkan Versi Desktop macOS');
+  assert.equal(getDesktopDownloadLabel('mac', 'en'), 'Get macOS Desktop App');
+  assert.equal(getDesktopDownloadLabel('other', 'en'), 'Get Desktop App');
+
+  assert.equal(isTerminalRoute('/markets'), true);
+  assert.equal(isTerminalRoute('/markets/commodities'), true);
+  assert.equal(isTerminalRoute('/gold-analysis'), true);
+  assert.equal(isTerminalRoute('/admin'), true);
+  assert.equal(isTerminalRoute('/'), false);
+  assert.equal(isTerminalRoute('/login'), false);
+  assert.equal(isTerminalRoute('/docs'), false);
+  assert.equal(isTerminalRoute('/articles/idx-intel-ai'), false);
+  assert.equal(isTerminalRoute(null), false);
+
+  assert.equal(shouldShowDesktopBanner({ isDismissed: false, isStandalone: false, authenticated: true, inTerminal: true }), true);
+  assert.equal(shouldShowDesktopBanner({ isDismissed: true, isStandalone: false, authenticated: true, inTerminal: true }), false);
+  assert.equal(shouldShowDesktopBanner({ isDismissed: false, isStandalone: true, authenticated: true, inTerminal: true }), false);
+  assert.equal(shouldShowDesktopBanner({ isDismissed: false, isStandalone: false, authenticated: false, inTerminal: true }), false);
+  assert.equal(shouldShowDesktopBanner({ isDismissed: false, isStandalone: false, authenticated: true, inTerminal: false }), false);
+
+  const winLauncher = buildDesktopLauncherHtml('https://alteraimarket.com/', 'windows');
+  assert.equal(winLauncher.filename, 'AlterAI-Market-ID-Windows.html');
+  assert.match(winLauncher.content, /https:\/\/alteraimarket\.com\/markets/);
+  const macLauncher = buildDesktopLauncherHtml('https://alteraimarket.com', 'mac');
+  assert.equal(macLauncher.filename, 'AlterAI-Market-ID-Mac.html');
+
+  assert.equal(formatMarketPercent(2.5, 'N/A'), '+2.50%');
+  assert.equal(formatMarketPercent(-1.25, 'N/A'), '-1.25%');
+  assert.equal(formatMarketPercent(null, 'N/A'), 'N/A');
+  assert.equal(formatMarketPercent(Number.NaN, 'N/A'), 'N/A');
+  assert.equal(formatMarketNumber(null, 'id', 2, 'N/A'), 'N/A');
+  assert.equal(formatMarketTime(null, 'id', 'N/A'), 'N/A');
+});
+
+test('market overview SWR cache persists valid data only and rejects unavailable/empty payloads', () => {
+  assert.equal(
+    shouldPersistMarketPanel({
+      availability: 'available',
+      rows: [{ symbol: 'IHSG', price: 7350.25 }],
+    }),
+    true,
+  );
+  assert.equal(
+    shouldPersistMarketPanel({
+      availability: 'partial',
+      rows: [{ symbol: 'IHSG', price: null }, { symbol: 'SPX', price: 6012.5 }],
+    }),
+    true,
+  );
+  assert.equal(
+    shouldPersistMarketPanel({
+      availability: 'available',
+      gainers: [{ symbol: 'BRENT', price: 76.5 }],
+      losers: [],
+    }),
+    true,
+  );
+  assert.equal(
+    shouldPersistMarketPanel({
+      availability: 'available',
+      gainers: [],
+      losers: [],
+    }),
+    true,
+  );
+
+  // Negative scenarios: never poison cache with unavailable or empty/null payloads
+  assert.equal(
+    shouldPersistMarketPanel({
+      availability: 'unavailable',
+      rows: [{ symbol: 'IHSG', price: 7350.25 }],
+    }),
+    false,
+  );
+  assert.equal(
+    shouldPersistMarketPanel({
+      availability: 'partial',
+      rows: [],
+    }),
+    false,
+  );
+  assert.equal(
+    shouldPersistMarketPanel({
+      availability: 'partial',
+      rows: [{ symbol: 'IHSG', price: null }],
+    }),
+    false,
+  );
+  assert.equal(shouldPersistMarketPanel(null), false);
+  assert.equal(shouldPersistMarketPanel(undefined), false);
+  assert.equal(shouldPersistMarketPanel({}), false);
 });

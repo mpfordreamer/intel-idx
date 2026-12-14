@@ -22,9 +22,11 @@
   <div class="shrink-0 flex items-center">
     <a
       href="/gold-analysis"
-      class="inline-flex items-center justify-center px-5 py-2.5 rounded text-xs font-bold transition-all cursor-pointer shadow-lg bg-amber-500 hover:bg-amber-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 text-slate-950 font-extrabold shadow-amber-500/20 no-underline"
+      class="terminal-lamp-border inline-flex rounded-lg transition-transform hover:-translate-y-0.5 cursor-pointer no-underline group focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
     >
-      <span>{$language === 'en' ? 'Open Gold Analysis' : 'Buka Gold Analysis'}</span>
+      <span class="terminal-lamp-inner inline-flex items-center justify-center px-5 py-2.5 rounded-[6.5px] bg-[#09090B] group-hover:bg-[#141418] text-xs font-extrabold text-amber-300 group-hover:text-amber-200 transition-colors">
+        {$language === 'en' ? 'Open Gold Analysis' : 'Buka Gold Analysis'}
+      </span>
     </a>
   </div>
 </div>

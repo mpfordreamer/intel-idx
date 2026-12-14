@@ -39,6 +39,13 @@ export const chatMessages = writable<ChatMessage[]>([getInitialMessage('market')
 export const inputChatText = writable<string>('');
 export const selectedChatPersona = writable<string>('AUTO_HERMES');
 export const selectedChatTicker = writable<string>('');
+export const activeChatMarketContext = writable<string>('home');
+export const pendingFloatingPrompt = writable<{
+  prompt: string;
+  ticker?: string;
+  marketContext?: string;
+  nonce: number;
+} | null>(null);
 export const isChatLoading = writable<boolean>(false);
 
 export const landingChatMessages = writable<ChatMessage[]>([getInitialMessage('landing')]);
@@ -66,6 +73,114 @@ const SESSION_KEY_PREFIX = 'idx_chat_sid_';
 const MSGS_KEY_PREFIX = 'idx_chat_msgs_';
 const hydratedScopes = new Set<ChatScope>();
 let expiryTickerStarted = false;
+let autoBriefPromise: Promise<void> | null = null;
+const AUTO_BRIEF_DONE_PREFIX = 'idx_chat_autobrief_';
+
+export function triggerFloatingMarketAnalysis(
+  prompt: string,
+  ticker?: string,
+  marketContext?: string
+): void {
+  if (marketContext) activeChatMarketContext.set(marketContext);
+  selectedChatTicker.set(ticker || '');
+  pendingFloatingPrompt.set({
+    prompt,
+    ticker,
+    marketContext,
+    nonce: Date.now(),
+  });
+}
+
+function splitAnalysisAndFollowup(
+  replyText: string,
+  isEn: boolean
+): [string, string] {
+  const defaultQuestion = isEn
+    ? 'Which market or ticker would you like me to analyze deeper next: IDX stocks (e.g. BBCA/BMRI), Wall Street (NVDA/S&P 500), Bitcoin, Gold/Commodities, or USD/IDR Macro?'
+    : 'Market atau emiten mana yang ingin Anda bedah lebih dalam sekarang? Pilih fokus IHSG (mis. BBCA/BMRI), Wall Street (NVDA/S&P 500), Bitcoin, Emas/Komoditas, atau ketik langsung ticker yang ingin dicek.';
+  const paragraphs = replyText
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (paragraphs.length >= 2) {
+    const lastPara = paragraphs[paragraphs.length - 1];
+    if (lastPara.endsWith('?') && lastPara.length <= 280) {
+      return [paragraphs.slice(0, -1).join('\n\n'), lastPara];
+    }
+  }
+  return [replyText.trim(), defaultQuestion];
+}
+
+export async function ensureInitialMarketBriefing(
+  marketContext: string = 'home'
+): Promise<void> {
+  if (typeof window === 'undefined') return;
+  await ensureChatHistory('market');
+  const existing = get(chatMessages);
+  if (existing.length > 1 || get(isChatLoading) || get(pendingFloatingPrompt)) return;
+
+  const sessionId = getOrCreateSessionId('market');
+  const briefKey = `${AUTO_BRIEF_DONE_PREFIX}${sessionId}`;
+  if (sessionStorage.getItem(briefKey) === '1') return;
+  if (autoBriefPromise) return autoBriefPromise;
+
+  autoBriefPromise = (async () => {
+    const isEn = get(language) === 'en';
+    const promptText = isEn
+      ? 'Provide a concise overview analyzing all 5 markets today (IHSG/IDX, Wall Street S&P 500/NASDAQ, Bitcoin BTC, Gold/Commodities, and USD/IDR Macro) using live data, then close with 1 follow-up question for the user.'
+      : 'Berikan ringkasan analisa semua 5 market hari ini (IHSG/BEI, Wall Street S&P 500/NASDAQ, Bitcoin BTC, Emas/Komoditas, dan Makro USD/IDR) berbasis data live, lalu akhiri dengan 1 pertanyaan lanjutan kepada user.';
+
+    isChatLoading.set(true);
+    try {
+      const res = await aiChatService.sendMessage({
+        session_id: sessionId,
+        message: promptText,
+        persona: 'AUTO_HERMES',
+        include_scraped_context: true,
+        scope: 'market',
+        market_context: marketContext || get(activeChatMarketContext) || 'home',
+        is_initial_briefing: true,
+        history: [],
+      });
+      if (getOrCreateSessionId('market') !== sessionId) return;
+      if (get(chatMessages).length > 1) return;
+
+      const rawReply = (res?.reply || '').replace(/\*\*/g, '').trim();
+      if (!rawReply) return;
+
+      sessionStorage.setItem(briefKey, '1');
+      const [analysisBody, followupQuestion] = splitAnalysisAndFollowup(rawReply, isEn);
+      const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const analysisMsg: ChatMessage = {
+        id: `ai_brief_${Date.now()}`,
+        sender: 'ai',
+        text: analysisBody,
+        thinking: (res as any).thinking_process || undefined,
+        socialText: res.social_text,
+        personaName: isEn ? 'All-Market AI Analyst' : 'Analis AI Lintas Pasar',
+        timestamp: nowStr,
+      };
+      const questionMsgId = `ai_q_${Date.now() + 1}`;
+      const questionMsg: ChatMessage = {
+        id: questionMsgId,
+        sender: 'ai',
+        text: followupQuestion,
+        personaName: isEn ? 'All-Market AI Analyst' : 'Analis AI Lintas Pasar',
+        timestamp: nowStr,
+      };
+      chatMessages.set([analysisMsg, questionMsg]);
+      saveScopeMessages('market', [analysisMsg, questionMsg]);
+      lastAiCompleted.set({ scope: 'market', id: questionMsgId });
+    } catch {
+      // Non-blocking: leave standard welcome state if backend is booting or busy
+    } finally {
+      isChatLoading.set(false);
+      autoBriefPromise = null;
+    }
+  })();
+
+  return autoBriefPromise;
+}
 
 function makeSessionId(scope: ChatScope): string {
   const rand = typeof crypto !== 'undefined' && crypto.randomUUID
@@ -135,10 +250,12 @@ export function resetChatSession(scope: ChatScope = 'market'): void {
   const inputStore = isLanding ? landingInputChatText : inputChatText;
   const loadingStore = isLanding ? isLandingChatLoading : isChatLoading;
 
-  if (typeof window !== 'undefined') {
-    localStorage.removeItem(`${MSGS_KEY_PREFIX}${scope}`);
-    getOrCreateSessionId(scope, true);
-  }
+    if (typeof window !== 'undefined') {
+      const prevSid = localStorage.getItem(`${SESSION_KEY_PREFIX}${scope}`);
+      if (prevSid) sessionStorage.removeItem(`${AUTO_BRIEF_DONE_PREFIX}${prevSid}`);
+      localStorage.removeItem(`${MSGS_KEY_PREFIX}${scope}`);
+      getOrCreateSessionId(scope, true);
+    }
   hydratedScopes.add(scope);
   loadingStore.set(false);
   inputStore.set('');
@@ -237,6 +354,7 @@ export async function submitChatMessage(scope: ChatScope = 'market'): Promise<vo
       ticker: isLanding ? undefined : get(selectedChatTicker) || undefined,
       include_scraped_context: true,
       scope,
+      market_context: isLanding ? undefined : get(activeChatMarketContext) || undefined,
       history: historyTurns,
     });
     if (getOrCreateSessionId(scope) !== sessionId) return;

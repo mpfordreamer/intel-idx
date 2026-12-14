@@ -7,6 +7,7 @@
     type CurrencyQuoteItem,
   } from "../../services/macroService";
   import { Globe, ArrowUpRight, ArrowDownRight, Sparkle } from "phosphor-svelte";
+  import { advisorRefreshTick } from "../../lib/stores/layoutPreferences";
 
   // 100% Dynamic data state (Zero hardcoded / seed fake prices)
   let sessions: MarketSessionItem[] = [];
@@ -54,7 +55,12 @@
     }
   }
 
+  let mounted = false;
+  let lastRefreshTick = 0;
+
   onMount(() => {
+    lastRefreshTick = $advisorRefreshTick;
+    mounted = true;
     loadInitialData();
 
     // Auto-update currencies every 5 minutes (300,000 ms)
@@ -63,6 +69,11 @@
     // Auto-update market sessions every 1 hour (3,600,000 ms)
     sessionsTimer = setInterval(refreshSessions, 3600000);
   });
+
+  $: if (mounted && $advisorRefreshTick > lastRefreshTick) {
+    lastRefreshTick = $advisorRefreshTick;
+    void Promise.allSettled([loadInitialData(), refreshCurrencies(), refreshSessions()]);
+  }
 
   onDestroy(() => {
     if (currenciesTimer) clearInterval(currenciesTimer);

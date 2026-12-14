@@ -3,7 +3,7 @@
 </script>
 
 <svelte:head>
-  <title>Register | AI Market ID</title>
+  <title>Register | AlterAI Market ID</title>
 </svelte:head>
 
 <AuthCardForm mode="register" />

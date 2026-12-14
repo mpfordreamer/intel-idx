@@ -44,12 +44,12 @@ def _normalize_locale(locale: str | None) -> str:
 
 
 def _brand_name() -> str:
-    return (get_settings().APP_NAME or "AI Market ID").strip()
+    return (get_settings().APP_NAME or "AlterAI Market ID").strip()
 
 
 def _sender_display_name() -> str:
     settings = get_settings()
-    return (settings.SMTP_FROM_NAME or settings.APP_NAME or "AI Market ID").strip()
+    return (settings.SMTP_FROM_NAME or settings.APP_NAME or "AlterAI Market ID").strip()
 
 
 def _render_html_template(

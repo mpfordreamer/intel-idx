@@ -13,7 +13,7 @@
 </script>
 
 <svelte:head>
-  <title>Stock Fundamental | AI Market ID</title>
+  <title>Stock Fundamental | AlterAI Market ID</title>
   <meta
     name="description"
     content={$language === 'en'
@@ -269,7 +269,7 @@
       <p class="text-slate-300 text-sm max-w-lg mx-auto mb-6">
         {$t("articles.cta.grid_desc")}
       </p>
-      <a href="/market-system?market=idx" class="btn-patriot inline-flex items-center gap-2">
+      <a href="/markets/idx" class="btn-patriot inline-flex items-center gap-2">
         <ChartLineUp size={20} weight="bold" />
         <span>{$t("articles.cta.grid_btn")}</span>
       </a>

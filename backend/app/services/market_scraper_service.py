@@ -582,17 +582,24 @@ class MarketScraperService:
             f"R1: ${smc.get('r1', 0):,.1f} | Order Block: {smc.get('order_block', '-')}"
         )
 
-        # 4. Commodities Block (12 Benchmark Spot Prices)
-        comm_lines = []
+        # 4. Commodities Block (Grouped Benchmark Summary balanced alongside Equities, BTC & FX)
+        comm_highlights = []
         for c in commodities[:12]:
-            icon = "📈" if c.get("pct", 0) > 0 else ("📉" if c.get("pct", 0) < 0 else "➖")
-            comm_lines.append(f"     * {icon} {c.get('name')}: {c.get('price', 0):,.2f} {c.get('unit')} ({c.get('pct', 0):+0.2f}%)")
-        comm_text = "\n".join(comm_lines) if comm_lines else "     * Data komoditas live dalam proses sinkronisasi."
+            name = str(c.get("name") or "")
+            price = c.get("price", 0)
+            unit = c.get("unit", "")
+            pct = float(c.get("pct", 0) or 0)
+            icon = "📈" if pct > 0 else ("📉" if pct < 0 else "➖")
+            comm_highlights.append(f"{icon} {name}: {price:,.2f} {unit} ({pct:+0.2f}%)")
+        comm_text = " | ".join(comm_highlights[:8]) if comm_highlights else "Data komoditas live dalam sinkronisasi."
 
-        return f"""1. INDEKS HARGA SAHAM GABUNGAN (IHSG):
-   - Level Terkini: {ihsg_lvl:,.2f} ({ihsg_pct:+0.2f}%)
+        fx_usd_idr = snapshot.get("fx", {}).get("usd_idr") if isinstance(snapshot.get("fx"), dict) else None
+        fx_line = f" | Kurs USD/IDR: Rp {float(fx_usd_idr):,.0f}" if fx_usd_idr else ""
+
+        return f"""1. SAHAM INDONESIA (IHSG / BEI):
+   - Level Terkini: {ihsg_lvl:,.2f} ({ihsg_pct:+0.2f}%){fx_line}
    - Top Sektor Penggerak: {ihsg_sectors}
-   - Berita Terkurasi (Bebas Retail Broker Noise):
+   - Berita Terkurasi:
 {ihsg_news_text}
 
 2. WALL STREET & GLOBAL (S&P 500 & NASDAQ):
@@ -605,5 +612,5 @@ class MarketScraperService:
    - Status Siklus Halving: {btc_halving}
    - Level Kunci Smart Money Concept (SMC): {smc_text}
 
-4. 12 KOMODITAS FISIK BENCHMARK UTAMA:
-{comm_text}""".strip()
+4. KOMODITAS ACUAN (RINGKASAN SEKTOR ENERGI, LOGAM, AGRI):
+   - {comm_text}""".strip()

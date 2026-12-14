@@ -1,0 +1,2 @@
+# Drop desktop installer packages (.exe for Windows, .dmg for macOS) in this directory
+# or point VITE_DESKTOP_WIN_URL / VITE_DESKTOP_MAC_URL in frontend/.env to external release URLs.
