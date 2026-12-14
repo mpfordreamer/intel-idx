@@ -16,7 +16,6 @@
   import GoldAnalysisCtaCard from './GoldAnalysisCtaCard.svelte';
 
   let isRefreshing = false;
-  let lastSyncTime = new Date().toLocaleTimeString();
 
   // News items state - supports top 1 hot news + 3 display news + expands up to 20 news items
   let allMacroNews: any[] = [];
@@ -123,7 +122,6 @@
       }
     } finally {
       isRefreshing = false;
-      lastSyncTime = new Date().toLocaleTimeString();
     }
   }
 
@@ -148,20 +146,10 @@
   <!-- Section 1: Kawat Berita Makro Global & Komoditas (Bloomberg Asia Editorial Split Layout & Stockbit Sharpness) -->
   <div class="mb-10">
     <div class="flex items-center justify-between gap-3 mb-5 flex-wrap">
-      <div class="flex items-center gap-2.5">
-        <h3 class="section-title-dashboard flex items-center gap-2">
-          <Globe size={20} weight="bold" class="text-purple-400 shrink-0" />
-          <span>{isTopDownMacro ? ($language === 'en' ? 'Top-Down Macro News & Global Condition Intelligence' : 'Analisis Makro Top-Down & Berita Global Investor') : $t("macro.suite.title")}</span>
-        </h3>
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full {isTopDownMacro ? 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/25' : 'bg-purple-500/10 text-purple-300 border border-purple-500/25'} text-[10px] font-mono font-bold tracking-wider">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-          {isTopDownMacro ? ($language === 'en' ? 'TOP-DOWN MACRO' : 'MAKRO TOP-DOWN') : 'LIVE FEED'}
-        </span>
-      </div>
-
-      <div class="flex items-center gap-2.5 text-xs">
-        <span class="text-slate-500 font-mono text-[11px] hidden sm:inline">Sync: {lastSyncTime}</span>
-      </div>
+      <h3 class="section-title-dashboard flex items-center gap-2">
+        <Globe size={20} weight="bold" class="text-purple-400 shrink-0" />
+        <span>{$language === 'en' ? 'Global Market News' : 'Berita Pasar Global'}</span>
+      </h3>
     </div>
 
     <!-- Bloomberg Asia Split Grid (65% Hero Lead on Left + 35% The Latest Rail on Right) -->
@@ -173,11 +161,7 @@
             <!-- Kicker & Source Metadata -->
             <div class="flex items-center justify-between gap-2 mb-3.5 flex-wrap text-[11px] font-mono">
               <div class="flex items-center gap-2">
-                <span class="px-2.5 py-0.5 rounded bg-[#E1242E]/15 text-[#E1242E] border border-[#E1242E]/30 font-bold uppercase tracking-wider flex items-center gap-1">
-                  <span class="w-1.5 h-1.5 rounded-full bg-[#E1242E] animate-pulse"></span>
-                  TOP ASIA • MACRO WIRE
-                </span>
-                <span class="px-2.5 py-0.5 rounded bg-purple-500/15 text-purple-300 font-bold uppercase tracking-wider">
+                <span class="px-2.5 py-0.5 rounded bg-purple-500/15 text-purple-300 font-bold tracking-wider">
                   {hotNews.source || "Global Macro"}
                 </span>
               </div>

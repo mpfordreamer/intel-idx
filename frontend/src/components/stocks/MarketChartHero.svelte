@@ -757,8 +757,8 @@
       </div>
     </div>
 
-    {#if chartError || chartResponse?.availability === 'stale' || chartResponse?.availability === 'partial'}
-      <p role="status" class="mb-2 text-sm text-slate-300">{chartError || ($language === 'en' ? 'Last verified or partial source data.' : 'Data sumber terverifikasi terakhir atau parsial.')}</p>
+    {#if chartError || chartResponse?.availability === 'stale'}
+      <p role="status" class="mb-2 text-sm text-slate-300">{chartError || ($language === 'en' ? 'Last verified source data.' : 'Data sumber terverifikasi terakhir.')}</p>
     {/if}
     <div class="relative w-full h-72 sm:h-80 md:h-[340px] select-none" role="group"
       aria-label={$language === 'en' ? 'Price chart' : 'Chart harga'}>
