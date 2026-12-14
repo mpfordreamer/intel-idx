@@ -151,6 +151,11 @@ class BroadcastService:
                 "telegram": [],
                 "discord": [],
             },
+            "announcements": {
+                "whatsapp": [settings.BROADCAST_CHAT_ID_ANNOUNCEMENTS] if settings.BROADCAST_CHAT_ID_ANNOUNCEMENTS else [],
+                "telegram": [],
+                "discord": [],
+            },
         }
         self._CHANNELS_CONFIG_CACHE = default_config
         return default_config
@@ -227,6 +232,8 @@ class BroadcastService:
             "gold": "xau",
             "mindset_macro": "mindset",
             "macro_summary": "mindset",
+            "app_promo": "announcements",
+            "promo": "announcements",
         }
         canonical_cat = alias_map.get(cat_lower, cat_lower)
 
@@ -253,7 +260,7 @@ class BroadcastService:
             elif canonical_cat == "us":
                 val = getattr(settings, "BROADCAST_CHAT_ID_SP500", None)
                 return [val] if val else []
-            elif canonical_cat == "macro":
+            elif canonical_cat in ("macro", "announcements"):
                 val = getattr(settings, "BROADCAST_CHAT_ID_ANNOUNCEMENTS", None)
                 return [val] if val else []
             elif canonical_cat == "idx":
@@ -348,16 +355,19 @@ class BroadcastService:
 
         return f"{clean_text.rstrip()}\n\n{footer}"
 
-    async def _generate_ai_mindset_broadcast(
-        self, mode: Literal["mindset", "mindset_macro"] = "mindset"
-    ) -> tuple[str, str, str, Dict[str, Any]]:
-        """
-        Generates authentic Indonesian investor mindset or Sunday weekly macro summary
-        from live IDX and US macro subagent outputs with zero hardcoded fallback copy.
-        """
-        from langchain_core.messages import HumanMessage, SystemMessage
+    @staticmethod
+    def _resolve_public_promo_url() -> str:
+        """Return public domain URL for community broadcasts, never leaking localhost."""
+        raw = str(getattr(settings, "APP_PUBLIC_URL", "") or "").strip().rstrip("/")
+        lowered = raw.lower()
+        if not raw or "localhost" in lowered or "127.0.0.1" in lowered or "0.0.0.0" in lowered:
+            return "https://alteraimarket.com"
+        return raw
+
+    @staticmethod
+    async def _load_macro_broadcast_snapshot() -> tuple[str, str, Dict[str, Any], Dict[str, Any]]:
+        """Load cached IDX & US macro subagent telemetry once for community broadcasts."""
         from app.services.hermes_service import HermesService
-        from app.services.llm_factory import LLMFactory
 
         hermes = HermesService()
         idx_res, us_res = await asyncio.gather(
@@ -368,11 +378,10 @@ class BroadcastService:
 
         idx_data = idx_res if isinstance(idx_res, dict) else {}
         us_data = us_res if isinstance(us_res, dict) else {}
-
         idx_stance = str(idx_data.get("stance_badge") or "UNKNOWN").upper()
         us_stance = str(us_data.get("stance_badge") or "UNKNOWN").upper()
 
-        market_snapshot = {
+        market_snapshot: Dict[str, Any] = {
             "idx": {
                 "stance": idx_stance,
                 "composite_score": idx_data.get("composite_macro_score"),
@@ -402,6 +411,47 @@ class BroadcastService:
                 "risk_factors": us_data.get("risk_factors", []),
             },
         }
+        return idx_stance, us_stance, idx_data, market_snapshot
+
+    @staticmethod
+    async def _invoke_clean_wa_broadcast(
+        system_prompt: str,
+        human_prompt: str,
+        *,
+        max_tokens: int = 1200,
+    ) -> str:
+        """Invoke LLM for community broadcast and enforce WhatsApp style & safety hygiene."""
+        from langchain_core.messages import HumanMessage, SystemMessage
+        from app.services.llm_factory import LLMFactory
+
+        ai_body = await LLMFactory.invoke_for_broadcast(
+            messages=[
+                SystemMessage(content=system_prompt),
+                HumanMessage(content=human_prompt),
+            ],
+            temperature=0.55,
+            max_tokens=max_tokens,
+        )
+        cleaned_body = (ai_body or "").strip()
+        if not cleaned_body:
+            raise RuntimeError("AI returned empty broadcast content.")
+
+        cleaned_body = re.sub(r"\*\*([^\*\n]+)\*\*", r"*\1*", cleaned_body)
+        cleaned_body = re.sub(r"\bSaudaraku\s+([Ii]nvestor)\b", r"Sobat \1", cleaned_body)
+        cleaned_body = re.sub(r"\bSaudaraku\b,?\s*", "Sobat Investor, ", cleaned_body)
+        cleaned_body = re.sub(r"\bHalo\s+(?:PARA\s+)?Investor\b", "Halo Sobat Investor", cleaned_body, flags=re.I)
+        cleaned_body = re.sub(r"\bTernak\s+Saham\b", "Ternak Investasi", cleaned_body, flags=re.I)
+        cleaned_body = cleaned_body.replace("—", "-")
+        return cleaned_body
+
+    async def _generate_ai_mindset_broadcast(
+        self, mode: Literal["mindset", "mindset_macro"] = "mindset"
+    ) -> tuple[str, str, str, Dict[str, Any]]:
+        """
+        Generates authentic Indonesian investor mindset or Sunday weekly macro summary
+        from cached IDX and US macro subagent outputs with zero hardcoded fallback copy.
+        """
+        idx_stance, us_stance, idx_data, market_snapshot = await self._load_macro_broadcast_snapshot()
 
         if mode == "mindset_macro":
             system_prompt = (
@@ -448,28 +498,67 @@ class BroadcastService:
             title = "💡 Mindset Investor Ternak Investasi Community"
             token_budget = 1100
 
-        ai_body = await LLMFactory.invoke_for_broadcast(
-            messages=[
-                SystemMessage(content=system_prompt),
-                HumanMessage(content=human_prompt),
-            ],
-            temperature=0.55,
+        cleaned_body = await self._invoke_clean_wa_broadcast(
+            system_prompt,
+            human_prompt,
             max_tokens=min(token_budget, 1200),
         )
-        cleaned_body = (ai_body or "").strip()
-        if not cleaned_body:
-            raise RuntimeError("AI returned empty mindset broadcast content.")
-
-        cleaned_body = re.sub(r"\*\*([^\*\n]+)\*\*", r"*\1*", cleaned_body)
-        cleaned_body = re.sub(r"\bSaudaraku\s+([Ii]nvestor)\b", r"Sobat \1", cleaned_body)
-        cleaned_body = re.sub(r"\bSaudaraku\b,?\s*", "Sobat Investor, ", cleaned_body)
-        cleaned_body = re.sub(r"\bHalo\s+(?:PARA\s+)?Investor\b", "Halo Sobat Investor", cleaned_body, flags=re.I)
-        cleaned_body = re.sub(r"\bTernak\s+Saham\b", "Ternak Investasi", cleaned_body, flags=re.I)
-        cleaned_body = cleaned_body.replace("—", "-")
-
         text = f"{header}\n\n{cleaned_body}"
         metrics = {
             "mode": mode,
+            "idx_stance": idx_stance,
+            "us_stance": us_stance,
+            "idx_score": idx_data.get("composite_macro_score"),
+        }
+        return idx_stance, title, text, metrics
+
+    async def _generate_app_promo_broadcast(self) -> tuple[str, str, str, Dict[str, Any]]:
+        """Generates weekly AlterAI Market ID platform showcase broadcast with CTA at end."""
+        idx_stance, us_stance, idx_data, market_snapshot = await self._load_macro_broadcast_snapshot()
+        public_url = self._resolve_public_promo_url()
+        compact_snapshot = {
+            "idx_stance": idx_stance,
+            "idx_summary": market_snapshot["idx"].get("index_summary"),
+            "us_stance": us_stance,
+            "us_summary": market_snapshot["us"].get("index_summary"),
+        }
+
+        system_prompt = (
+            "Kamu adalah mentor investasi sekaligus pengelola komunitas AlterAI Market ID. "
+            "Tulis pesan pengumuman mingguan berbahasa Indonesia yang ramah, ringkas, profesional, "
+            "dan mempromosikan pemakaian platform AlterAI Market ID versi web & desktop.\n"
+            "Aturan mutlak format:\n"
+            "1. Baris pertama WAJIB judul tebal WhatsApp tunggal *Judul Singkat* tanpa kata 'Tema Hari Ini'. Gunakan satu bintang *tebal*, JANGAN dua bintang **tebal**.\n"
+            "2. Sapa pembaca memakai kata 'Halo Sobat Investor,' saja. DILARANG memakai 'Saudaraku' atau 'Saudara'.\n"
+            "3. Kaitkan singkat kondisi pasar aktual minggu ini tanpa mengarang angka baru.\n"
+            "4. Jelaskan fitur nyata AlterAI Market ID: Top Gainers & Losers harian untuk IHSG, S&P 500, Komoditas dunia, dan Forex; "
+            "analisis emas dan makroekonomi berkalibrasi Reinforcement Learning; asisten Tanya Market AI lintas pasar; serta dukungan Desktop App Windows dan Mac setelah masuk terminal.\n"
+            "5. Dilarang memakai tanda kurung () dan dilarang menyebut angka persen alokasi portofolio.\n"
+            f"6. Paragraf paling akhir WAJIB berisi Call To Action jelas yang mengajak pembaca langsung membuka terminal & mengunduh versi Desktop App lewat tautan persis {public_url}."
+        )
+        human_prompt = (
+            "Buat siaran pengumuman mingguan AlterAI Market ID dengan CTA jelas di bagian akhir "
+            f"menuju {public_url} berdasarkan kondisi pasar aktual berikut:\n"
+            f"{json.dumps(compact_snapshot, ensure_ascii=False)}"
+        )
+
+        cleaned_body = await self._invoke_clean_wa_broadcast(
+            system_prompt,
+            human_prompt,
+            max_tokens=1000,
+        )
+        if public_url not in cleaned_body:
+            cleaned_body = (
+                f"{cleaned_body}\n\n"
+                f"👉 Buka terminal AlterAI Market ID dan unduh versi Desktop App langsung setelah login di: {public_url}"
+            )
+
+        header = "📢 *[ALTERAI MARKET ID | RADAR PASAR & ASISTEN AI INVESTOR]*"
+        title = "📢 Pembaruan Mingguan AlterAI Market ID"
+        text = f"{header}\n\n{cleaned_body}"
+        metrics = {
+            "mode": "app_promo",
+            "public_url": public_url,
             "idx_stance": idx_stance,
             "us_stance": us_stance,
             "idx_score": idx_data.get("composite_macro_score"),
@@ -488,6 +577,9 @@ class BroadcastService:
 
         elif cat_lower in ("mindset_macro", "macro_summary"):
             return await self._generate_ai_mindset_broadcast(mode="mindset_macro")
+
+        elif cat_lower in ("announcements", "app_promo", "promo"):
+            return await self._generate_app_promo_broadcast()
 
         elif cat_lower == "btc":
             from app.services.crypto_service import CryptoIntelligenceService
@@ -532,34 +624,20 @@ class BroadcastService:
             rec, title, text, metrics = CryptoScreenerService.format_big_transaction_alert(latest_signal)
             return rec, title, text, metrics
 
-        elif cat_lower in ("commodity", "commodities", "macro_commodity"):
+        elif cat_lower in ("commodity", "commodities", "macro_commodity", "macro"):
             from app.services.sector_service import SectorIntelligenceService
             sec_svc = SectorIntelligenceService()
             live_comm_body = await sec_svc.get_live_commodities_movement_id(force_refresh=True)
             recs_resp = sec_svc.get_latest_recommendations(category="commodity")
+            session_name = "Morning Commodity Briefing" if cat_lower == "macro" else "Daily Commodity Briefing"
             text = sec_svc.format_ternak_news_wa_message(
                 recs=recs_resp.recommendations,
                 live_comm_body=live_comm_body,
-                session_name="Daily Commodity Briefing",
+                session_name=session_name,
             )
             rec = "BUY"
             title = "📈 [GLOBAL MACRO & COMMODITIES INTELLIGENCE] 🌐"
-            metrics = {"commodities_count": 12}
-            return rec, title, text, metrics
-
-        elif cat_lower == "macro":
-            from app.services.sector_service import SectorIntelligenceService
-            sec_svc = SectorIntelligenceService()
-            live_comm_body = await sec_svc.get_live_commodities_movement_id(force_refresh=True)
-            recs_resp = sec_svc.get_latest_recommendations(category="commodity")
-            text = sec_svc.format_ternak_news_wa_message(
-                recs=recs_resp.recommendations,
-                live_comm_body=live_comm_body,
-                session_name="Morning Commodity Briefing",
-            )
-            rec = "BUY"
-            title = "📈 [GLOBAL MACRO & COMMODITIES INTELLIGENCE] 🌐"
-            metrics = {"commodities_count": 12}
+            metrics = {"commodities_count": len(sec_svc._COMMODITY_CATALOG)}
             return rec, title, text, metrics
 
         elif cat_lower == "us":

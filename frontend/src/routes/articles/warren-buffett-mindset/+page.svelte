@@ -14,7 +14,7 @@
 </script>
 
 <svelte:head>
-  <title>{$language === 'en' ? 'Warren Buffett Mindset | AI Market ID' : 'Warren Buffett Mindset | AI Market ID'}</title>
+  <title>{$language === 'en' ? 'Warren Buffett Mindset | AlterAI Market ID' : 'Warren Buffett Mindset | AlterAI Market ID'}</title>
   <meta
     name="description"
     content={$language === 'en'

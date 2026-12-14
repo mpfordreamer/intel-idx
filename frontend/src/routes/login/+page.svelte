@@ -3,7 +3,7 @@
 </script>
 
 <svelte:head>
-  <title>Sign In | AI Market ID</title>
+  <title>Sign In | AlterAI Market ID</title>
 </svelte:head>
 
 <AuthCardForm mode="login" />

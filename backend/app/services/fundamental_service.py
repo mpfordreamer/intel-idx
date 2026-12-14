@@ -244,7 +244,7 @@ class FundamentalAIService:
 
         # 7. Generate Broadcast-Ready WhatsApp / Social Media Copy
         formatted_social = (
-            f"🏛️ [AI MARKET ID - BEDAH FUNDAMENTAL & VALUASI] 🇮🇩\n"
+            f"🏛️ [ALTERAI MARKET ID - BEDAH FUNDAMENTAL & VALUASI] 🇮🇩\n"
             f"Emiten: ${clean_ticker} — {company_name}\n"
             f"Sektor: {sector} | Pengendali: {base['psp']} ({base['psp_pct']}%)\n"
             f"------------------------------------------------\n\n"

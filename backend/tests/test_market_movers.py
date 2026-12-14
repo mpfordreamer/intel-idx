@@ -153,3 +153,52 @@ async def test_scanner_failure_stale_snapshot_preserves_time(market_backend, mon
     assert second.availability == 'stale'
     assert second.fetched_at == 1
     assert second.rows == first.rows
+
+
+@pytest.mark.asyncio
+async def test_commodity_movers_reuses_broadcast_movement_ssot(market_backend, monkeypatch):
+    import sys
+
+    env = market_backend
+    env.overview.MarketOverviewService._cache.clear()
+    sector_cls = sys.modules["app.services.sector_service"].SectorIntelligenceService
+
+    shared_snapshot = {
+        "items": [
+            {"name": "Emas", "symbol": "GC=F", "category": "Logam Mulia", "unit": "USD/oz", "price": 2650.0, "pct": 1.92},
+            {"name": "Perak", "symbol": "SI=F", "category": "Logam Mulia", "unit": "USD/oz", "price": 30.0, "pct": -3.23},
+            {"name": "CPO", "symbol": "FCPO.KL", "category": "Agrikultur", "unit": "USD/ton", "price": 4100.0, "pct": 0.0},
+        ],
+        "expected": 13,
+        "fetched_at": int(time.time()),
+    }
+    monkeypatch.setattr(sector_cls, "get_live_commodities_movement_data", AsyncMock(return_value=shared_snapshot), raising=False)
+    monkeypatch.setattr(sector_cls, "get_historical_snapshot_points", lambda name, limit=20: [2600.0, 2650.0] if name == "Emas" else [], raising=False)
+
+    movers = await env.overview.MarketOverviewService.get_commodity_movers(force_refresh=True)
+
+    assert [r.symbol for r in movers.gainers] == ["GC=F"]
+    assert [r.symbol for r in movers.losers] == ["SI=F"]
+    assert movers.gainers[0].change_pct == 1.92
+    assert movers.losers[0].change_pct == -3.23
+    assert len(movers.gainers[0].sparkline) == 2
+    assert movers.source == "trading_economics_commodities_shared"
+    assert movers.availability == "partial"
+
+
+@pytest.mark.asyncio
+async def test_commodity_movers_empty_snapshot_returns_unavailable(market_backend, monkeypatch):
+    import sys
+
+    env = market_backend
+    env.overview.MarketOverviewService._cache.clear()
+    sector_cls = sys.modules["app.services.sector_service"].SectorIntelligenceService
+
+    empty_snapshot = {"items": [], "expected": 13, "fetched_at": int(time.time())}
+    monkeypatch.setattr(sector_cls, "get_live_commodities_movement_data", AsyncMock(return_value=empty_snapshot), raising=False)
+
+    movers = await env.overview.MarketOverviewService.get_commodity_movers(force_refresh=True)
+    assert movers.gainers == []
+    assert movers.losers == []
+    assert movers.availability == "unavailable"
+    assert movers.error == "commodity_snapshot_unavailable"

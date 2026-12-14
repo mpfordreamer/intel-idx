@@ -78,3 +78,64 @@ export function volumeGeometry(
     return { ...bar, height: barHeight, y: top + height - barHeight };
   });
 }
+
+export function shouldPersistMarketPanel(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false;
+  const obj = data as {
+    availability?: unknown;
+    rows?: Array<{ price?: number | null }>;
+    gainers?: unknown[];
+    losers?: unknown[];
+  };
+  if (!['available', 'partial', 'stale'].includes(String(obj.availability || ''))) {
+    return false;
+  }
+  if (Array.isArray(obj.rows)) {
+    return obj.rows.length > 0 && (
+      obj.availability === 'available' || obj.rows.some((r) => typeof r?.price === 'number' && Number.isFinite(r.price))
+    );
+  }
+  if (Array.isArray(obj.gainers) && Array.isArray(obj.losers)) {
+    return obj.gainers.length > 0 || obj.losers.length > 0 || obj.availability === 'available';
+  }
+  return false;
+}
+
+export function formatMarketPercent(value: number | null | undefined, naText: string): string {
+  if (value == null || !Number.isFinite(value)) return naText;
+  return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
+}
+
+export function formatMarketNumber(
+  value: number | null | undefined,
+  lang: string,
+  precision: number,
+  naText: string,
+  adaptiveMinDigits = false,
+): string {
+  if (value == null || !Number.isFinite(value)) return naText;
+  const minDigits = adaptiveMinDigits ? (precision > 2 ? precision : 0) : precision;
+  return value.toLocaleString(lang === 'id' ? 'id-ID' : 'en-US', {
+    minimumFractionDigits: minDigits,
+    maximumFractionDigits: precision,
+  });
+}
+
+export function formatMarketTime(
+  value: number | null | undefined,
+  lang: string,
+  naText: string,
+  timeZone?: string | null,
+): string {
+  if (value == null) return naText;
+  const date = new Date(value * 1000);
+  const locale = lang === 'id' ? 'id-ID' : 'en-US';
+  if (timeZone) {
+    try {
+      return date.toLocaleString(locale, { timeZone, timeZoneName: 'short' });
+    } catch {
+      return date.toISOString();
+    }
+  }
+  return date.toLocaleString(locale);
+}

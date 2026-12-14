@@ -15,6 +15,7 @@ from app.schemas.market_data_schema import (
 from app.services.fundamental_scraper import FundamentalScraperService
 from app.services.market_data_service import MarketDataService, SYMBOL_MAP
 from app.services.us_stock_service import USStockService
+from app.utils.yahoo_rate_limiter import YahooRateLimiterAndCache
 
 INDEX_INSTRUMENTS = (
     ('IHSG', 'Jakarta Composite', 'Asia', 'IDR'),
@@ -185,21 +186,44 @@ class MarketOverviewService:
             return 'partial'
         return 'available'
 
+    @staticmethod
+    def _overview_model_for_key(key: str):
+        if key == 'indices':
+            return IndexOverviewResponse
+        if key == 'forex':
+            return ForexOverviewResponse
+        return StockMoversResponse
+
     @classmethod
     async def _cached(cls, key: str, builder: Callable[[], Coroutine[Any, Any, Any]],
                       force_refresh: bool) -> Any:
         loop = asyncio.get_running_loop()
         if cls._loop is not loop:
             cls._loop, cls._locks = loop, {}
+        model_cls = cls._overview_model_for_key(key)
+        cache_key = f'overview:{key}'
         previous = cls._cache.get(key)
+        stale_persisted = None
         version = cls._versions.get(key, 0)
         ttl = 300 if previous and previous.availability == 'available' else 60
         if previous and not force_refresh and 0 <= time.time() - previous.fetched_at < ttl:
             return previous.model_copy(deep=True)
+        if not force_refresh and previous is None:
+            try:
+                persisted = await YahooRateLimiterAndCache.get_cached(cache_key)
+                if isinstance(persisted, dict):
+                    restored = model_cls.model_validate(persisted)
+                    restored_ttl = 300 if restored.availability == 'available' else 60
+                    if 0 <= time.time() - restored.fetched_at < restored_ttl:
+                        cls._cache[key] = restored
+                        return restored.model_copy(deep=True)
+                    stale_persisted = restored
+            except Exception:
+                stale_persisted = None
         async with cls._locks.setdefault(key, asyncio.Lock()):
-            previous = cls._cache.get(key)
+            previous = cls._cache.get(key) or stale_persisted
             ttl = 300 if previous and previous.availability == 'available' else 60
-            if previous and (cls._versions.get(key, 0) != version or (
+            if previous and previous is cls._cache.get(key) and (cls._versions.get(key, 0) != version or (
                 not force_refresh and 0 <= time.time() - previous.fetched_at < ttl
             )):
                 return previous.model_copy(deep=True)
@@ -214,9 +238,33 @@ class MarketOverviewService:
                     if row.availability != 'unavailable':
                         row.availability = 'stale'
                         row.reason = 'provider_unavailable'
-            cls._cache[key] = response
-            cls._versions[key] = cls._versions.get(key, 0) + 1
+            if response.availability != 'unavailable':
+                cls._cache[key] = response
+                cls._versions[key] = cls._versions.get(key, 0) + 1
+                try:
+                    await YahooRateLimiterAndCache.set_cached(cache_key, response.model_dump(), ttl_seconds=900)
+                except Exception:
+                    pass
             return response.model_copy(deep=True)
+
+    @classmethod
+    async def warmup_all_overviews(cls, force_refresh: bool = False) -> dict[str, str]:
+        """Pre-warm all market overview panels into shared Redis & SQLite persistent cache."""
+        targets = (
+            ('indices', cls.get_indices_overview(force_refresh=force_refresh)),
+            ('forex', cls.get_forex_overview(force_refresh=force_refresh)),
+            ('movers:idx', cls.get_stock_movers('idx', force_refresh=force_refresh)),
+            ('movers:us', cls.get_stock_movers('us', force_refresh=force_refresh)),
+            ('movers:all', cls.get_commodity_movers(force_refresh=force_refresh)),
+        )
+        results = await asyncio.gather(*(coro for _, coro in targets), return_exceptions=True)
+        summary: dict[str, str] = {}
+        for (name, _), res in zip(targets, results):
+            if isinstance(res, Exception):
+                summary[name] = 'error'
+            else:
+                summary[name] = str(getattr(res, 'availability', 'unknown'))
+        return summary
 
     @classmethod
     async def get_indices_overview(cls, force_refresh: bool = False) -> IndexOverviewResponse:
@@ -267,6 +315,45 @@ class MarketOverviewService:
                 error='provider_unavailable' if not received else None, coverage=coverage)
         return await cls._cached('forex', build, force_refresh)
 
+    @staticmethod
+    def _rank_movers(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Sort verified positive gainers and negative losers into bounded top-10 lists."""
+        gainers = sorted((v for v in rows if v['change_pct'] > 0), key=lambda v: (-v['change_pct'], v['symbol']))[:10]
+        losers = sorted((v for v in rows if v['change_pct'] < 0), key=lambda v: (v['change_pct'], v['symbol']))[:10]
+        return gainers, losers
+
+    @classmethod
+    def _assemble_movers_response(
+        cls,
+        *,
+        market: str,
+        gains: list[MarketMoverRow],
+        losses: list[MarketMoverRow],
+        coverage: MarketUniverseCoverage,
+        eligible_count: int,
+        source: str,
+        fetched_at: int,
+        as_of: int | None,
+        error: str | None,
+    ) -> StockMoversResponse:
+        """Assemble StockMoversResponse consistently across equity and commodity markets."""
+        quality = (
+            cls._availability(gains + losses, coverage.complete) if gains or losses
+            else 'available' if eligible_count and coverage.complete
+            else 'partial' if eligible_count else 'unavailable'
+        )
+        return StockMoversResponse(
+            market=market,
+            gainers=gains,
+            losers=losses,
+            source=source,
+            fetched_at=fetched_at,
+            as_of=as_of,
+            availability=quality,
+            error=error,
+            coverage=coverage,
+        )
+
     @classmethod
     async def get_stock_movers(cls, market: str, force_refresh: bool = False) -> StockMoversResponse:
         if market not in ('idx', 'us'):
@@ -302,10 +389,7 @@ class MarketOverviewService:
                 complete=expected is not None and len(eligible) >= expected,
                 missing_symbols=sorted(set(symbols or []) - set(eligible)),
             )
-            gainers = sorted((v for v in eligible.values() if v['change_pct'] > 0),
-                             key=lambda v: (-v['change_pct'], v['symbol']))[:10]
-            losers = sorted((v for v in eligible.values() if v['change_pct'] < 0),
-                            key=lambda v: (v['change_pct'], v['symbol']))[:10]
+            gainers, losers = cls._rank_movers(list(eligible.values()))
             histories = await cls._histories([v['symbol'] for v in gainers + losers], market,
                                             '3mo', force_refresh)
             def row(item: dict) -> MarketMoverRow:
@@ -320,12 +404,93 @@ class MarketOverviewService:
                     session_status='unknown',
                     sparkline=cls._sparkline(history, history.quote_time or hist_as_of))
             gains, losses = [row(v) for v in gainers], [row(v) for v in losers]
-            # A flat but valid universe has empty movers, not a failed provider.
-            quality = (cls._availability(gains + losses, coverage.complete) if gains or losses
-                       else 'available' if eligible and coverage.complete else 'partial' if eligible
-                       else 'unavailable')
-            return StockMoversResponse(market=market, gainers=gains, losers=losses,
-                source=snapshot.source, fetched_at=snapshot.fetched_at, as_of=snapshot.as_of,
-                availability=quality, error=snapshot.reason if not eligible else None,
-                coverage=coverage)
+            return cls._assemble_movers_response(
+                market=market,
+                gains=gains,
+                losses=losses,
+                coverage=coverage,
+                eligible_count=len(eligible),
+                source=snapshot.source,
+                fetched_at=snapshot.fetched_at,
+                as_of=snapshot.as_of,
+                error=snapshot.reason if not eligible else None,
+            )
         return await cls._cached(f'movers:{market}', build, force_refresh)
+
+    @classmethod
+    async def get_commodity_movers(cls, force_refresh: bool = False) -> StockMoversResponse:
+        """Build commodity Top Gainers & Losers from the same pipeline as Broadcast."""
+        async def build() -> StockMoversResponse:
+            from app.services.sector_service import SectorIntelligenceService
+
+            snapshot = await SectorIntelligenceService.get_live_commodities_movement_data(
+                force_refresh=force_refresh,
+            )
+            now = int(snapshot.get('fetched_at') or time.time())
+            raw_items = snapshot.get('items', [])
+            eligible: dict[str, dict] = {}
+            missing_names: list[str] = []
+            for item in raw_items:
+                if not isinstance(item, dict):
+                    continue
+                sym = str(item.get('symbol') or '').upper().strip()
+                name = str(item.get('name') or sym)
+                price = MarketDataService._market_number(item.get('price'), positive=True)
+                change = MarketDataService._market_number(item.get('pct'))
+                if not sym or price is None or change is None:
+                    if sym:
+                        missing_names.append(sym)
+                    continue
+                hist_pts = SectorIntelligenceService.get_historical_snapshot_points(name, limit=20)
+                if len(hist_pts) >= 2:
+                    spark = [
+                        MarketSeriesPoint(
+                            time=now - ((len(hist_pts) - 1 - idx) * 86400),
+                            close=float(val),
+                        )
+                        for idx, val in enumerate(hist_pts)
+                        if MarketDataService._market_number(val, positive=True) is not None
+                    ]
+                else:
+                    spark = []
+                eligible[sym] = {
+                    'symbol': sym,
+                    'name': name,
+                    'market': 'all',
+                    'exchange': str(item.get('category') or 'Commodities'),
+                    'currency': str(item.get('unit') or 'USD'),
+                    'precision': 2 if price < 1000 else 1,
+                    'price': round(price, 2) if price < 1000 else round(price, 1),
+                    'change_pct': round(change, 2),
+                    'volume': None,
+                    'source': 'trading_economics_commodities_shared',
+                    'as_of': now,
+                    'history_as_of': spark[-1].time if spark else None,
+                    'availability': 'available' if spark else 'partial',
+                    'session_status': 'unknown',
+                    'sparkline': spark,
+                }
+            expected = int(snapshot.get('expected') or len(raw_items))
+            coverage = MarketUniverseCoverage(
+                universe='benchmark_commodities',
+                expected=expected,
+                received=len(eligible),
+                complete=expected > 0 and len(eligible) >= expected,
+                missing_symbols=sorted(missing_names),
+            )
+            gainers, losers = cls._rank_movers(list(eligible.values()))
+            gains = [MarketMoverRow(**v) for v in gainers]
+            losses = [MarketMoverRow(**v) for v in losers]
+            as_of = max((r.as_of for r in gains + losses if r.as_of is not None), default=now if eligible else None)
+            return cls._assemble_movers_response(
+                market='all',
+                gains=gains,
+                losses=losses,
+                coverage=coverage,
+                eligible_count=len(eligible),
+                source='trading_economics_commodities_shared',
+                fetched_at=now,
+                as_of=as_of,
+                error=None if eligible else 'commodity_snapshot_unavailable',
+            )
+        return await cls._cached('movers:all', build, force_refresh)

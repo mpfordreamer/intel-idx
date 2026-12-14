@@ -87,7 +87,7 @@
 </script>
 
 <svelte:head>
-  <title>{$t("auth.verify.successTitle")} | AI Market ID</title>
+  <title>{$t("auth.verify.successTitle")} | AlterAI Market ID</title>
 </svelte:head>
 
 <div class="min-h-[100dvh] bg-[#090D16] text-white flex flex-col items-center justify-center p-4 relative">
@@ -108,9 +108,9 @@
       <a
         href="/"
         class="inline-flex items-center justify-center w-14 h-14 rounded-full overflow-hidden border border-amber-500/40 hover:border-[#E1242E]/60 mb-4 transition-all hover:scale-105"
-        aria-label="AI Market ID Home"
+        aria-label="AlterAI Market ID Home"
       >
-        <img src="/assets/logos/aimarket-logo.webp" alt="AI Market ID" width="56" height="56" class="w-full h-full object-cover rounded-full" />
+        <img src="/assets/logos/aimarket-logo.webp" alt="AlterAI Market ID" width="56" height="56" class="w-full h-full object-cover rounded-full" />
       </a>
       <h1 class="text-2xl font-semibold text-white mb-2 font-outfit tracking-tight">
         {#if status === "verifying"}
@@ -140,7 +140,7 @@
           </div>
 
           <a
-            href="/market-system?market=home"
+            href="/markets"
             class="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#E1242E] hover:bg-[#c81e27] text-white font-semibold text-sm transition-colors flex items-center justify-center"
           >
             {$t("auth.verify.continueBtn")}

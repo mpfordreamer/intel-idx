@@ -402,7 +402,7 @@ class AssetClassSubAgentReport(BaseModel):
     display_name_id: str
     display_name_en: str
     benchmark_ticker: str
-    target_route: str = Field(default="/market-system?market=macro")
+    target_route: str = Field(default="/markets/macro")
     source_conclusion_ref: str = Field(default="")
     index_decision: DecisionAction
     short_term_decision: DecisionAction
