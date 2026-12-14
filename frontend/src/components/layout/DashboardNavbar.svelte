@@ -102,16 +102,16 @@
 <header class="sticky top-0 z-50 backdrop-blur-md bg-[#090D16]/95 border-b border-white/5 px-4 md:px-8 py-2.5">
   <div class="max-w-7xl mx-auto flex items-center justify-between">
     <!-- Left Navigation: Icon-Only Back to Landing Page + Brand Logo Stacked -->
-    <div class="flex items-center gap-3">
+    <div class="flex items-center gap-2 sm:gap-3 min-w-0">
       <a
         href={backHref}
         aria-label={backAriaLabel}
         title={backTitle}
-        class="w-9 h-9 rounded bg-slate-900/75 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/5 hover:border-white/15 transition-all flex items-center justify-center shrink-0"
+        class="w-11 h-11 lg:w-9 lg:h-9 rounded bg-slate-900/75 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/5 hover:border-white/15 transition-all flex items-center justify-center shrink-0"
       >
         <ArrowLeft size={16} weight="bold" />
       </a>
-      <a href={MARKET_ROUTE_BY_TYPE.home} class="flex items-center gap-2.5 group text-decoration-none min-w-0">
+      <a href={MARKET_ROUTE_BY_TYPE.home} class="flex items-center gap-1.5 group text-decoration-none min-w-0">
         <img
           src="/assets/logos/aimarket-logo.webp"
           alt="AlterAI Market ID"
@@ -165,12 +165,12 @@
     </nav>
 
     <!-- Right Action Controls -->
-    <div class="flex items-center gap-2.5">
+    <div class="flex items-center gap-2 shrink-0">
       <!-- Top Corner Language Switcher -->
       <button
         on:click={toggleLanguage}
         type="button"
-        class="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white transition-all shadow-sm cursor-pointer"
+        class="inline-flex items-center justify-center gap-1.5 min-h-[44px] lg:min-h-0 text-xs font-bold px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white transition-all shadow-sm cursor-pointer"
         title="Ganti Bahasa / Switch Language"
       >
         <Translate size={14} class="text-[#E1242E]" />

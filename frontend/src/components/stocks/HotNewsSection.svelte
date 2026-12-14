@@ -415,12 +415,6 @@
   $: displayedNews = showAllNews
     ? activeNews.slice(0, 20)
     : activeNews.slice(0, 3);
-  $: effectiveSources =
-    newsSources.length > 0
-      ? newsSources
-      : currentMarket === "idx"
-        ? DEFAULT_IDX_SOURCES
-        : Array.from(new Set(activeNews.map((n) => n.source_name || n.source)));
 </script>
 
 <section class="w-full mt-10 pt-8 border-t border-white/5 space-y-6">
@@ -433,7 +427,7 @@
     >
       <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div class="flex items-center gap-2">
-          <Sparkle size={18} class="text-amber-400 animate-pulse" />
+          <Sparkle size={18} class="text-amber-400" />
           <h3 class="section-title-dashboard">
             {activeBriefingTitle}
           </h3>
@@ -479,13 +473,6 @@
           <span class="text-slate-200">{activeMarketRecommendation}</span>
         </div>
       </div>
-
-      <div
-        class="mt-4 pt-3 border-t border-white/5 text-[10px] text-slate-500 flex flex-wrap items-center justify-between gap-2 font-mono"
-      >
-        <span>{$t("news.sources_verified")} {effectiveSources.join(", ")}</span>
-        <span class="text-emerald-400 font-semibold">{$t("news.verified_badge")}</span>
-      </div>
     </div>
     {/if}
 
@@ -502,9 +489,6 @@
         </div>
 
         <div class="flex items-center gap-3 flex-wrap">
-          <span class="text-[11px] text-slate-500 font-mono hidden sm:inline">
-            {effectiveSources.slice(0, 5).join(" • ")}
-          </span>
           <a
             href="/news"
             class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-purple-500/15 hover:bg-purple-500/30 text-purple-300 hover:text-white border border-purple-500/30 text-[11px] font-semibold transition-all"

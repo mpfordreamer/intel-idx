@@ -113,7 +113,7 @@
 {#if visible}
   <aside
     aria-label={$language === 'en' ? 'Desktop Application Download' : 'Unduh Aplikasi Desktop'}
-    class="fixed bottom-4 left-4 right-20 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[460px] md:w-[500px] z-[85] font-inter"
+    class="fixed bottom-4 left-4 right-[4.75rem] sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[460px] md:w-[500px] z-[85] font-inter"
   >
     <div class="relative">
       <button
@@ -121,7 +121,7 @@
         on:click={dismissBanner}
         aria-label={$language === 'en' ? 'Dismiss desktop download banner' : 'Tutup banner unduh desktop'}
         title={$language === 'en' ? 'Close' : 'Tutup'}
-        class="absolute -top-2.5 -right-2.5 z-10 inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#09090B] hover:bg-zinc-800 border border-zinc-700 text-zinc-400 hover:text-white transition-colors cursor-pointer shadow-lg"
+        class="absolute -top-2.5 -right-2.5 z-10 inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#09090B] hover:bg-zinc-800 border border-zinc-700 text-zinc-400 hover:text-white transition-colors cursor-pointer shadow-lg before:content-[''] before:absolute before:-inset-2"
       >
         <X size={12} weight="bold" />
       </button>
@@ -143,7 +143,7 @@
                 </span>
               {/if}
             </div>
-            <span class="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#E1242E] group-hover:bg-[#ff2f3a] text-white shrink-0 transition-colors shadow-sm">
+            <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-[#E1242E] group-hover:bg-[#ff2f3a] text-white shrink-0 transition-colors shadow-sm">
               <DownloadSimple size={18} weight="bold" />
             </span>
           </button>

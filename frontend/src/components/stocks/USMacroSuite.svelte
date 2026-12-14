@@ -209,7 +209,7 @@
     {/if}
     {:else if isLoading}
       <div class="py-10 text-center text-xs text-slate-400 font-mono">
-        {$language === "en" ? "Loading live Wall Street macro synthesis..." : "Memuat sintesis makroekonomi Wall Street..."}
+        {$language === "en" ? "Loading live US macro data..." : "Memuat data makro AS..."}
       </div>
     {:else}
       <div class="py-8 px-4 rounded bg-[#060911] border border-rose-500/20 text-center space-y-3">
@@ -233,11 +233,6 @@
           <Buildings size={20} class="text-blue-400" />
           {$t("stocks.us_sector_radar")}
         </h3>
-      </div>
-      <div class="flex items-center gap-2">
-        <span class="px-2.5 py-1 rounded text-xs font-mono font-semibold bg-slate-800/80 text-slate-300 border border-white/5">
-          {$t("stocks.us_sector_radar_badge")}
-        </span>
       </div>
     </div>
 
