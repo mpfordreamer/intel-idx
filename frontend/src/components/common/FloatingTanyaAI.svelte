@@ -157,7 +157,7 @@
   <!-- Floating In-Page Chat Popup Modal Dialog -->
   {#if isChatOpen}
     <div
-      class="fixed bottom-[88px] sm:bottom-[94px] right-4 sm:right-6 z-[100] w-[92vw] sm:w-[420px] h-[530px] max-h-[80vh] flex flex-col rounded bg-[#0B1120]/95 border border-slate-700/80 shadow-[0_20px_60px_rgba(0,0,0,0.8)] backdrop-blur-2xl overflow-hidden pointer-events-auto transition-all duration-200"
+      class="fixed bottom-[88px] sm:bottom-[94px] right-4 sm:right-6 z-[100] w-[92vw] sm:w-[420px] h-[min(530px,calc(100dvh-7.5rem))] max-h-[80dvh] flex flex-col rounded bg-[#0B1120]/95 border border-slate-700/80 shadow-[0_20px_60px_rgba(0,0,0,0.8)] backdrop-blur-2xl overflow-hidden pointer-events-auto transition-all duration-200"
     >
       <!-- Chat Dialog Header -->
       <div class="px-4 py-3 bg-[#0F172A] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">

@@ -237,7 +237,7 @@
     {/if}
     {:else if isLoading}
       <div class="py-10 text-center text-xs text-slate-400 font-mono">
-        {$language === "en" ? "Loading live 7-variable Indonesian macro synthesis..." : "Memuat sintesis 7 variabel makroekonomi Indonesia..."}
+        {$language === "en" ? "Loading live IDX macro data..." : "Memuat data makro IDX..."}
       </div>
     {:else}
       <div class="py-8 px-4 rounded bg-[#060911] border border-rose-500/20 text-center space-y-3">

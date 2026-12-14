@@ -313,9 +313,6 @@
               <Gauge size={14} class={statusStyle.icon} />
               {$t("stocks.macro_composite_score")}
             </span>
-            <span class="font-mono text-slate-300 font-semibold text-[11px]">
-              {$t("stocks.composite_eval")}
-            </span>
           </div>
 
           <div class="flex items-baseline gap-2 mb-3">
@@ -414,11 +411,11 @@
               </span>
             {/if}
           </div>
-          <p class="text-sm md:text-[15px] text-slate-200 leading-relaxed font-normal">
+          <p class="text-sm md:text-[15px] text-slate-200 leading-relaxed font-normal line-clamp-3">
             {aiExplanation.primary}
           </p>
           {#if aiExplanation.secondary}
-            <p class="text-xs sm:text-sm text-slate-300 leading-relaxed mt-2">
+            <p class="text-xs sm:text-sm text-slate-300 leading-relaxed mt-2 line-clamp-2">
               {aiExplanation.secondary}
             </p>
           {/if}

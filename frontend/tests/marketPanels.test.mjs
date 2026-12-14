@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   compareNullableNumbers,
   rangePosition,
@@ -330,4 +332,94 @@ test('market overview SWR cache persists valid data only and rejects unavailable
   assert.equal(shouldPersistMarketPanel(null), false);
   assert.equal(shouldPersistMarketPanel(undefined), false);
   assert.equal(shouldPersistMarketPanel({}), false);
+});
+
+test('UI templates enforce circle download badge, hidden partial notices, and empty initial chat state', () => {
+  const srcRoot = path.resolve(import.meta.dirname, '../src');
+  const readSrc = (rel) => fs.readFileSync(path.join(srcRoot, rel), 'utf8');
+
+  const desktopFloating = readSrc('components/common/DesktopAppFloating.svelte');
+  assert.match(desktopFloating, /w-9 h-9 rounded-full bg-\[#E1242E\]/);
+  assert.doesNotMatch(desktopFloating, /rounded-lg bg-\[#E1242E\]/);
+
+  const movers = readSrc('components/stocks/MarketMoversPanels.svelte');
+  assert.doesNotMatch(movers, /data\.availability !== 'available'/);
+  assert.doesNotMatch(movers, /market\.partial/);
+  assert.match(movers, /data\.availability === 'unavailable'/);
+
+  const table = readSrc('components/stocks/MarketPerformanceTable.svelte');
+  assert.doesNotMatch(table, /availability === 'partial'/);
+  assert.doesNotMatch(table, /market\.partial/);
+  assert.match(table, /availability === 'unavailable'/);
+
+  const hero = readSrc('components/stocks/MarketChartHero.svelte');
+  assert.doesNotMatch(hero, /availability === 'partial'/);
+  assert.doesNotMatch(hero, /atau parsial/);
+  assert.match(hero, /chartError \|\| chartResponse\?\.availability === 'stale'/);
+
+  const chatCtrl = readSrc('controllers/chatController.ts');
+  assert.match(chatCtrl, /export const chatMessages = writable<ChatMessage\[\]>\(\[\]\)/);
+  assert.match(chatCtrl, /export const landingChatMessages = writable<ChatMessage\[\]>\(\[\]\)/);
+  assert.doesNotMatch(chatCtrl, /getInitialMessage/);
+  assert.doesNotMatch(chatCtrl, /Baru saja/);
+
+  const advisorSuite = readSrc('components/stocks/MacroAssetAdvisorSuite.svelte');
+  assert.doesNotMatch(advisorSuite, /Ruang Analisis AI Lintas Pasar/);
+  assert.doesNotMatch(advisorSuite, /IHSG · S&amp;P 500 · BTC · FX · XAU/);
+  assert.doesNotMatch(advisorSuite, /Analisa Semua Pasar dalam Satu Ruang AI/);
+  const slotIdx = advisorSuite.indexOf('<slot name="before-news" />');
+  const newsIdx = advisorSuite.indexOf('<CategorizedNewsSummarySection');
+  assert.ok(slotIdx !== -1 && newsIdx !== -1 && slotIdx < newsIdx);
+
+  const terminalView = readSrc('components/markets/MarketTerminalView.svelte');
+  assert.match(terminalView, /<div slot="before-news">\s*<MarketPerformanceTable[\s\S]*?variant="indices"/);
+
+  const council = readSrc('components/stocks/MacroNewsCouncilSuite.svelte');
+  assert.doesNotMatch(council, /TOP ASIA • MACRO WIRE/);
+  assert.doesNotMatch(council, /LIVE FEED/);
+
+  const topDown = readSrc('components/stocks/TopDownMacroNewsSection.svelte');
+  assert.doesNotMatch(topDown, /DAMPAK PASAR TINGGI/);
+  assert.doesNotMatch(topDown, /THE FED POLICY/);
+
+  const hotNews = readSrc('components/stocks/HotNewsSection.svelte');
+  assert.doesNotMatch(hotNews, /news\.sources_verified/);
+  assert.doesNotMatch(hotNews, /Sparkle size=\{18\} class="text-amber-400 animate-pulse"/);
+
+  assert.doesNotMatch(movers, /market\.source/);
+
+  assert.match(advisorSuite, /AlterAI Market Expert Feature/);
+  assert.doesNotMatch(advisorSuite, /AI Trader Expert Feature/);
+  assert.doesNotMatch(advisorSuite, /text-red-400 shrink-0/);
+  assert.match(advisorSuite, /Tanya Alter AI Market/);
+  assert.doesNotMatch(advisorSuite, /aimarket-logo\.webp/);
+  assert.match(advisorSuite, /<Robot size=\{14\}/);
+  assert.match(advisorSuite, /w-6 h-6 rounded-full bg-\[#E1242E\]/);
+  assert.doesNotMatch(advisorSuite, /w-6 h-6 rounded bg-\[#E1242E\]/);
+  assert.match(advisorSuite, /grid-cols-2 sm:grid-cols-3 lg:grid-cols-5/);
+  assert.match(advisorSuite, /<GoldAnalysisCtaCard \/>/);
+
+  const goldCta = readSrc('components/stocks/GoldAnalysisCtaCard.svelte');
+  assert.doesNotMatch(goldCta, /MESIN ARBITRASE DATA/);
+  assert.doesNotMatch(goldCta, /DATA ARBITRAGE ENGINE/);
+  assert.match(goldCta, /flex items-center gap-2 flex-wrap/);
+
+  const navbarSrc = readSrc('components/layout/Navbar.svelte');
+  assert.match(navbarSrc, /flex items-center gap-1\.5 group/);
+  assert.match(navbarSrc, /min-h-\[44px\]/);
+
+  const dashNavSrc = readSrc('components/layout/DashboardNavbar.svelte');
+  assert.match(dashNavSrc, /flex items-center gap-1\.5 group/);
+  assert.match(dashNavSrc, /w-11 h-11 lg:w-9 lg:h-9/);
+
+  assert.match(desktopFloating, /before:-inset-2/);
+
+  const floatingChat = readSrc('components/common/FloatingTanyaAI.svelte');
+  assert.match(floatingChat, /<ChatCircleDots/);
+  assert.match(floatingChat, /100dvh/);
+
+  const i18nSrc = readSrc('lib/i18n.ts');
+  assert.doesNotMatch(i18nSrc, /"floating\.tanyaAi": "Tanya Market AI"/);
+  assert.doesNotMatch(i18nSrc, /"floating\.tanyaAi": "Ask Market AI"/);
+  assert.equal((i18nSrc.match(/"floating\.tanyaAi": "AlterAI Market"/g) || []).length, 2);
 });

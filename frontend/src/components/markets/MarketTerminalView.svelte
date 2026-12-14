@@ -225,20 +225,21 @@
       <MacroAssetAdvisorSuite
         barometerItems={$barometerList}
         onSelectInstrument={handleAdvisorInstrument}
-      />
-      <div class="mt-8">
-        <MarketPerformanceTable
-          variant="indices"
-          rows={$indicesOverview.data?.rows ?? []}
-          loading={$indicesOverview.loading}
-          error={$indicesOverview.error}
-          availability={$indicesOverview.data?.availability ?? null}
-          coverage={$indicesOverview.data?.coverage ?? null}
-          asOf={$indicesOverview.data?.as_of ?? null}
-          onRetry={() => { void ensureMarketPanels('home', true, 'indices'); }}
-          onSelectInstrument={selectOverviewInstrument}
-        />
-      </div>
+      >
+        <div slot="before-news">
+          <MarketPerformanceTable
+            variant="indices"
+            rows={$indicesOverview.data?.rows ?? []}
+            loading={$indicesOverview.loading}
+            error={$indicesOverview.error}
+            availability={$indicesOverview.data?.availability ?? null}
+            coverage={$indicesOverview.data?.coverage ?? null}
+            asOf={$indicesOverview.data?.as_of ?? null}
+            onRetry={() => { void ensureMarketPanels('home', true, 'indices'); }}
+            onSelectInstrument={selectOverviewInstrument}
+          />
+        </div>
+      </MacroAssetAdvisorSuite>
     {:else if $currentMarket === 'macro'}
       <div class="space-y-8 mb-8">
         <MarketPerformanceTable

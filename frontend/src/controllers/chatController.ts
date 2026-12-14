@@ -2,9 +2,9 @@
  * chatController.ts — Controller Layer for Scoped AI Chat (Landing Guide vs Market Analyst).
  */
 
-import { writable, get, type Writable } from 'svelte/store';
+import { writable, get } from 'svelte/store';
 import { aiChatService } from '../services/aiChatService';
-import { t, language } from '../lib/i18n';
+import { language } from '../lib/i18n';
 
 export type ChatScope = 'market' | 'landing';
 
@@ -23,19 +23,7 @@ export interface CompletedAiSignal {
   id: string;
 }
 
-function getInitialMessage(scope: ChatScope): ChatMessage {
-  const currentT = get(t);
-  const currentLang = get(language);
-  const welcomeKey = scope === 'landing' ? 'floating.landing.welcome' : 'chat.welcome.message';
-  return {
-    id: 'init',
-    sender: 'ai',
-    text: currentT(welcomeKey),
-    timestamp: currentLang === 'en' ? 'Just now' : 'Baru saja',
-  };
-}
-
-export const chatMessages = writable<ChatMessage[]>([getInitialMessage('market')]);
+export const chatMessages = writable<ChatMessage[]>([]);
 export const inputChatText = writable<string>('');
 export const selectedChatPersona = writable<string>('AUTO_HERMES');
 export const selectedChatTicker = writable<string>('');
@@ -48,25 +36,11 @@ export const pendingFloatingPrompt = writable<{
 } | null>(null);
 export const isChatLoading = writable<boolean>(false);
 
-export const landingChatMessages = writable<ChatMessage[]>([getInitialMessage('landing')]);
+export const landingChatMessages = writable<ChatMessage[]>([]);
 export const landingInputChatText = writable<string>('');
 export const isLandingChatLoading = writable<boolean>(false);
 
 export const lastAiCompleted = writable<CompletedAiSignal | null>(null);
-
-function refreshInitialWelcome(store: Writable<ChatMessage[]>, scope: ChatScope) {
-  store.update((msgs) => {
-    if (msgs.length === 1 && msgs[0].id === 'init') {
-      return [getInitialMessage(scope)];
-    }
-    return msgs;
-  });
-}
-
-language.subscribe(() => {
-  refreshInitialWelcome(chatMessages, 'market');
-  refreshInitialWelcome(landingChatMessages, 'landing');
-});
 
 const CHAT_TTL_MS = 15 * 60 * 1000;
 const SESSION_KEY_PREFIX = 'idx_chat_sid_';
@@ -117,7 +91,7 @@ export async function ensureInitialMarketBriefing(
   if (typeof window === 'undefined') return;
   await ensureChatHistory('market');
   const existing = get(chatMessages);
-  if (existing.length > 1 || get(isChatLoading) || get(pendingFloatingPrompt)) return;
+  if (existing.length > 0 || get(isChatLoading) || get(pendingFloatingPrompt)) return;
 
   const sessionId = getOrCreateSessionId('market');
   const briefKey = `${AUTO_BRIEF_DONE_PREFIX}${sessionId}`;
@@ -143,7 +117,7 @@ export async function ensureInitialMarketBriefing(
         history: [],
       });
       if (getOrCreateSessionId('market') !== sessionId) return;
-      if (get(chatMessages).length > 1) return;
+      if (get(chatMessages).length > 0) return;
 
       const rawReply = (res?.reply || '').replace(/\*\*/g, '').trim();
       if (!rawReply) return;
@@ -226,7 +200,7 @@ function expireIfStale(scope: ChatScope): boolean {
     if (!updatedAt || Date.now() - updatedAt > CHAT_TTL_MS) {
       localStorage.removeItem(`${MSGS_KEY_PREFIX}${scope}`);
       getOrCreateSessionId(scope, true);
-      msgStore.set([getInitialMessage(scope)]);
+      msgStore.set([]);
       return true;
     }
   } catch {
@@ -259,7 +233,7 @@ export function resetChatSession(scope: ChatScope = 'market'): void {
   hydratedScopes.add(scope);
   loadingStore.set(false);
   inputStore.set('');
-  msgStore.set([getInitialMessage(scope)]);
+  msgStore.set([]);
   if (get(lastAiCompleted)?.scope === scope) {
     lastAiCompleted.set(null);
   }
@@ -279,7 +253,7 @@ export async function ensureChatHistory(scope: ChatScope = 'market'): Promise<vo
     try {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed?.messages) && parsed.messages.length > 0) {
-        msgStore.set([getInitialMessage(scope), ...parsed.messages]);
+        msgStore.set(parsed.messages);
         hydratedScopes.add(scope);
         return;
       }
@@ -301,7 +275,7 @@ export async function ensureChatHistory(scope: ChatScope = 'market'): Promise<vo
           ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           : '',
       }));
-      msgStore.set([getInitialMessage(scope), ...restored]);
+      msgStore.set(restored);
       saveScopeMessages(scope, restored);
     }
   } catch {

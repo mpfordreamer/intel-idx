@@ -60,7 +60,7 @@
         </button>
       </div>
     {/if}
-    {#if data && data.availability !== 'available'}<p class="text-xs text-amber-300 bg-amber-500/10 rounded-lg px-3 py-2" role="status">{$t(`market.${data.availability}`)}</p>{/if}
+    {#if data && (data.availability === 'stale' || data.availability === 'unavailable')}<p class="text-xs text-amber-300 bg-amber-500/10 rounded-lg px-3 py-2" role="status">{$t(`market.${data.availability}`)}</p>{/if}
     {#if loading && !data}<p class="text-xs text-slate-400" role="status">{$t('market.loading')}</p>{/if}
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -115,10 +115,9 @@
   {/if}
 
   <footer class="pt-3 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
-    <span>{$t('market.asOf')}: {time(data?.as_of)}</span>
+    <span>{time(data?.as_of)}</span>
     {#if data}
-      <span>{$t('market.coverage')}: {data.coverage.received}{data.coverage.expected == null ? '' : ` / ${data.coverage.expected}`} · {data.coverage.complete ? $t('market.complete') : $t('market.partial')}</span>
-      <span>{$t('market.source')}: {data.source}</span>
+      <span>{data.coverage.received}{data.coverage.expected == null ? '' : `/${data.coverage.expected}`}</span>
     {/if}
   </footer>
   </div>
