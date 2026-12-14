@@ -341,9 +341,10 @@ export interface ForexPerformanceRow extends MarketRowProvenance {
 export interface MarketMoverRow extends MarketRowProvenance {
   symbol: string;
   name: string;
-  market: 'idx' | 'us';
+  market: 'idx' | 'us' | 'all' | 'macro';
   exchange: string;
   currency: string;
+  precision?: number | null;
   price: number;
   change_pct: number;
   volume: number | null;
@@ -360,7 +361,7 @@ export interface MarketOverviewEnvelope {
 export interface IndexOverviewResponse extends MarketOverviewEnvelope { rows: IndexPerformanceRow[] }
 export interface ForexOverviewResponse extends MarketOverviewEnvelope { rows: ForexPerformanceRow[] }
 export interface StockMoversResponse extends MarketOverviewEnvelope {
-  market: 'idx' | 'us';
+  market: 'idx' | 'us' | 'all' | 'macro';
   gainers: MarketMoverRow[];
   losers: MarketMoverRow[];
 }

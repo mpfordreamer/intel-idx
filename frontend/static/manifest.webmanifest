@@ -1,0 +1,24 @@
+{
+  "name": "AlterAI Market ID",
+  "short_name": "AlterAI ID",
+  "description": "AI Market Terminal untuk analisis IHSG, Wall Street S&P 500, Crypto BTC, Komoditas, dan Makro Global.",
+  "start_url": "/markets",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#090D16",
+  "theme_color": "#090D16",
+  "icons": [
+    {
+      "src": "/assets/logos/aimarket-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/logos/aimarket-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

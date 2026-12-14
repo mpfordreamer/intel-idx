@@ -47,7 +47,7 @@
   let resendCooldown = 0;
   let cooldownTimer: ReturnType<typeof setInterval> | null = null;
 
-  const nextTarget = "/market-system?market=home";
+  const nextTarget = "/markets";
 
   $: resetBanner = mode === "login" && $page.url.searchParams.get("reset") === "1";
 
@@ -194,9 +194,9 @@
       <a
         href="/"
         class="inline-flex items-center justify-center w-14 h-14 rounded-full overflow-hidden border border-amber-500/40 hover:border-[#E1242E]/60 mb-4 transition-all hover:scale-105"
-        aria-label="AI Market ID Home"
+        aria-label="AlterAI Market ID Home"
       >
-        <img src="/assets/logos/aimarket-logo.webp" alt="AI Market ID" width="56" height="56" class="w-full h-full object-cover rounded-full" />
+        <img src="/assets/logos/aimarket-logo.webp" alt="AlterAI Market ID" width="56" height="56" class="w-full h-full object-cover rounded-full" />
       </a>
       <h1 class="text-2xl font-semibold text-white mb-2 font-outfit tracking-tight">
         {mode === "login" ? $t("auth.login.title") : $t("auth.register.title")}

@@ -4,6 +4,7 @@
   import { t, language, toggleLanguage } from '../../lib/i18n';
   import { List, X, House, Translate, FileText, ArrowLeft, SignOut } from 'phosphor-svelte';
   import UserMenuDropdown from './UserMenuDropdown.svelte';
+  import { MARKET_ROUTE_BY_TYPE } from '../../utils/marketRoutes';
   import {
     authState,
     getAccountBackTarget,
@@ -56,42 +57,42 @@
     {
       key: "home",
       label: "Home",
-      href: "/market-system?market=home",
+      href: MARKET_ROUTE_BY_TYPE.home,
       isHome: true,
       colorDot: null,
     },
     {
       key: "idx",
       label: "IHSG",
-      href: "/market-system?market=idx",
+      href: MARKET_ROUTE_BY_TYPE.idx,
       isHome: false,
       colorDot: "bg-[#E1242E]",
     },
     {
       key: "us",
       label: "S&P 500",
-      href: "/market-system?market=us",
+      href: MARKET_ROUTE_BY_TYPE.us,
       isHome: false,
       colorDot: "bg-blue-400",
     },
     {
       key: "btc",
       label: "Crypto",
-      href: "/market-system?market=btc",
+      href: MARKET_ROUTE_BY_TYPE.btc,
       isHome: false,
       colorDot: "bg-amber-400",
     },
     {
       key: "all",
       label: $t("nav.commodities"),
-      href: "/market-system?market=all",
+      href: MARKET_ROUTE_BY_TYPE.all,
       isHome: false,
       colorDot: "bg-emerald-400",
     },
     {
       key: "macro",
       label: $t("nav.global_macro"),
-      href: "/market-system?market=macro",
+      href: MARKET_ROUTE_BY_TYPE.macro,
       isHome: false,
       colorDot: "bg-purple-400",
     },
@@ -110,17 +111,17 @@
       >
         <ArrowLeft size={16} weight="bold" />
       </a>
-      <a href="/market-system?market=home" class="flex items-center gap-2.5 group text-decoration-none min-w-0">
+      <a href={MARKET_ROUTE_BY_TYPE.home} class="flex items-center gap-2.5 group text-decoration-none min-w-0">
         <img
           src="/assets/logos/aimarket-logo.webp"
-          alt="AI Market ID"
+          alt="AlterAI Market ID"
           width="40"
           height="40"
           class="w-8 h-8 md:w-10 md:h-10 rounded-full object-cover object-center border border-amber-500/35 shrink-0"
         />
         <div class="flex items-center gap-1.5 min-w-0">
           <span class="font-outfit font-extrabold text-base md:text-xl text-white tracking-tight group-hover:text-[#E1242E] transition-colors truncate">
-            AI Market
+            AlterAI Market
           </span>
           <span class="font-outfit font-extrabold text-[11px] md:text-sm bg-[#E1242E] text-white px-2 py-0.5 rounded-md uppercase tracking-wider shrink-0">
             ID

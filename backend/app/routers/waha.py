@@ -56,7 +56,7 @@ async def view_waha_qr_page(session_id: Optional[str] = Query(default=None, desc
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Market ID - Tautkan WhatsApp Web ({target})</title>
+    <title>AlterAI Market ID - Tautkan WhatsApp Web ({target})</title>
     {'' if is_connected else '<meta http-equiv="refresh" content="6">'}
     <style>
         body {{

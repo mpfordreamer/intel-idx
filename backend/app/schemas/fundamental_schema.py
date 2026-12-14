@@ -127,6 +127,14 @@ class PersonaChatRequest(BaseModel):
         default="market",
         description="Chat context scope: 'landing' (Platform Guide RAG) or 'market' (Live Market Intelligence)"
     )
+    market_context: str | None = Field(
+        default=None,
+        description="Active frontend market view context (e.g. home, idx, us, btc, all, xau, macro)",
+    )
+    is_initial_briefing: bool = Field(
+        default=False,
+        description="Whether this request is the deterministic 1st-open cross-market briefing eligible for shared server cache",
+    )
     history: list[dict[str, str]] = Field(
         default_factory=list,
         description="Optional client-supplied recent conversation turns fallback"

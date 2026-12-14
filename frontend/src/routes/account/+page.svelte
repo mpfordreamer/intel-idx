@@ -83,7 +83,7 @@
 </script>
 
 <svelte:head>
-  <title>{$t("auth.account.title")} | AI Market ID</title>
+  <title>{$t("auth.account.title")} | AlterAI Market ID</title>
 </svelte:head>
 
 <div class="min-h-screen bg-[#090D16] text-white flex flex-col font-inter">

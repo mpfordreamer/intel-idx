@@ -229,10 +229,10 @@
 
         <div class="flex items-center gap-2">
           <span class="font-outfit font-extrabold text-base md:text-lg text-white tracking-tight">
-            Market Intel Public API
+            AlterAI Market Public API
           </span>
           <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-            v2.0
+            V1.0
           </span>
         </div>
       </div>

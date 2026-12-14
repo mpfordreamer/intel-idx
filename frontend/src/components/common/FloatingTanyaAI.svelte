@@ -10,11 +10,17 @@
     landingInputChatText,
     isLandingChatLoading,
     lastAiCompleted,
+    selectedChatTicker,
+    activeChatMarketContext,
+    pendingFloatingPrompt,
     submitChatMessage,
     ensureChatHistory,
+    ensureInitialMarketBriefing,
     resetChatSession,
     type ChatScope,
   } from '../../controllers/chatController';
+  import { authState } from '../../controllers/authController';
+  import { resolveChatMarketContext } from '../../utils/marketRoutes';
   import {
     ArrowsClockwise,
     ChatCircleDots,
@@ -33,12 +39,35 @@
   let resetSpinTimer: ReturnType<typeof setTimeout> | null = null;
 
   $: activeScope = ($page.url.pathname === '/' ? 'landing' : 'market') as ChatScope;
+  $: {
+    const pathname = $page.url.pathname;
+    const marketParam = $page.url.searchParams.get('market');
+    activeChatMarketContext.set(resolveChatMarketContext(pathname, marketParam));
+  }
   $: ensureChatHistory(activeScope);
   $: isLanding = activeScope === 'landing';
 
   onMount(() => {
     ensureChatHistory(activeScope);
   });
+
+  $: if (!isLanding && $authState.authenticated && !$authState.loading) {
+    void ensureInitialMarketBriefing($activeChatMarketContext);
+  }
+
+  $: if ($pendingFloatingPrompt && !isLanding) {
+    const req = $pendingFloatingPrompt;
+    pendingFloatingPrompt.set(null);
+    isChatOpen = true;
+    showGreenDoneAnim = false;
+    lastAiCompleted.set(null);
+    activeChatMarketContext.set(req.marketContext || 'all');
+    if (req.ticker !== undefined) {
+      selectedChatTicker.set(req.ticker);
+    }
+    inputChatText.set(req.prompt);
+    void submitChatMessage('market').then(() => scrollToBottom());
+  }
   $: activeMessages = isLanding ? $landingChatMessages : $chatMessages;
   $: activeLoading = isLanding ? $isLandingChatLoading : $isChatLoading;
   $: activeInputValue = isLanding ? $landingInputChatText : $inputChatText;
@@ -257,57 +286,6 @@
         {/if}
       </div>
 
-      <!-- Quick Prompt Suggestion Pills if only welcome message exists -->
-      {#if activeMessages.length === 1 && activeMessages[0].id === 'init' && !activeLoading}
-        <div class="px-3 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
-          {#if isLanding}
-            <button
-              type="button"
-              on:click={() => setActiveInput($language === 'en' ? 'What is AI Market Terminal and its features?' : 'Apa itu AI Market Terminal dan fiturnya?')}
-              class="px-2.5 py-1 rounded bg-slate-800/80 hover:bg-slate-700 border border-emerald-500/20 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
-            >
-              {$language === 'en' ? 'Platform Features' : 'Fitur Platform'}
-            </button>
-            <button
-              type="button"
-              on:click={() => setActiveInput($language === 'en' ? 'How do I join the WhatsApp alerts?' : 'Bagaimana cara gabung grup WhatsApp?')}
-              class="px-2.5 py-1 rounded bg-slate-800/80 hover:bg-slate-700 border border-emerald-500/20 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
-            >
-              {$language === 'en' ? 'Join WhatsApp' : 'Gabung WhatsApp'}
-            </button>
-            <button
-              type="button"
-              on:click={() => setActiveInput($language === 'en' ? 'Is access completely free?' : 'Apakah aksesnya gratis Rp 0?')}
-              class="px-2.5 py-1 rounded bg-slate-800/80 hover:bg-slate-700 border border-emerald-500/20 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
-            >
-              {$language === 'en' ? 'Free Access?' : 'Gratis Rp 0?'}
-            </button>
-          {:else}
-            <button
-              type="button"
-              on:click={() => setActiveInput($language === 'en' ? 'How is BBCA economic moat and valuation?' : 'Bagaimana moat dan valuasi saham BBCA?')}
-              class="px-2.5 py-1 rounded bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
-            >
-              BBCA Moat
-            </button>
-            <button
-              type="button"
-              on:click={() => setActiveInput($language === 'en' ? 'What is the macro outlook for Spot Gold XAU/USD?' : 'Bagaimana prospek makro emas spot XAU/USD?')}
-              class="px-2.5 py-1 rounded bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
-            >
-              Gold XAU
-            </button>
-            <button
-              type="button"
-              on:click={() => setActiveInput($language === 'en' ? 'Analyze NVDA forward PE and PEG ratio' : 'Analisis rasio forward PE dan PEG NVDA')}
-              class="px-2.5 py-1 rounded bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-[10px] text-slate-300 hover:text-white whitespace-nowrap transition-colors cursor-pointer"
-            >
-              NVDA PEG
-            </button>
-          {/if}
-        </div>
-      {/if}
-
       <!-- Chat Input Footer -->
       <form
         on:submit={handleSend}
@@ -357,7 +335,7 @@
       type="button"
       on:click|stopPropagation={toggleChat}
       aria-label={$t("floating.tanyaAi")}
-      class="relative flex items-center justify-center w-12 h-12 md:w-14 md:h-14 rounded-full bg-slate-900 border {isLanding ? 'border-emerald-500/60 hover:border-emerald-400' : 'border-[#E1242E]/50 hover:border-[#E1242E]'} text-white shadow-xl hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer"
+      class="relative flex items-center justify-center w-12 h-12 md:w-14 md:h-14 rounded-full {isLanding ? 'bg-slate-900 border border-emerald-500/60 hover:border-emerald-400' : 'bg-[#09090B] border border-[#E1242E]/50 hover:border-[#E1242E]'} text-white shadow-xl hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer"
     >
       <span class="absolute -top-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center">
         {#if showGreenDoneAnim}
@@ -365,10 +343,9 @@
         {:else if activeLoading}
           <span class="animate-pulse absolute inline-flex h-full w-full rounded-full bg-emerald-400/60"></span>
         {/if}
-        <span class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 border-2 border-slate-950 transition-transform duration-300 {showGreenDoneAnim ? 'scale-110 shadow-[0_0_8px_rgba(16,185,129,0.85)]' : ''}"></span>
+        <span class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 border-2 border-zinc-950 transition-transform duration-300 {showGreenDoneAnim ? 'scale-110 shadow-[0_0_8px_rgba(16,185,129,0.85)]' : ''}"></span>
       </span>
 
-      <!-- AI Chat Icon Only (Toggles between Chat Icon and Close X) -->
       {#if isChatOpen}
         <X size={24} class="text-white transition-all duration-300" />
       {:else}
