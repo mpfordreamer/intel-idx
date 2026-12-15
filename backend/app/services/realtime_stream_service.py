@@ -276,6 +276,18 @@ STOOQ_SYMBOL_MAP = {
     "SPX": "^spx",
     "^IXIC": "^ndq",
     "IXIC": "^ndq",
+    "^DJI": "^dji",
+    "DJI": "^dji",
+    "^N225": "^nkx",
+    "N225": "^nkx",
+    "^HSI": "^hsi",
+    "HSI": "^hsi",
+    "^STI": "^sti",
+    "STI": "^sti",
+    "^GDAXI": "^dax",
+    "DAX": "^dax",
+    "^FTSE": "^ukx",
+    "FTSE": "^ukx",
     # Commodities
     "GC=F": "xauusd",
     "XAU": "xauusd",
@@ -399,12 +411,14 @@ async def fetch_stooq_historical_bars(symbol: str, timeframe: str = "1D") -> Lis
                 dt = datetime.strptime(d_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
                 if tf == "YTD" and dt.year < current_year:
                     continue
-                c_val = round(float(c_str), 2)
+                c_val = float(c_str)
                 if c_val <= 0:
                     continue
-                o_val = round(float(row["Open"]), 2) if row.get("Open") not in (None, "", "N/D") else c_val
-                h_val = round(float(row["High"]), 2) if row.get("High") not in (None, "", "N/D") else max(o_val, c_val)
-                l_val = round(float(row["Low"]), 2) if row.get("Low") not in (None, "", "N/D") else min(o_val, c_val)
+                digits = 5 if c_val < 20 else (4 if c_val < 1000 else 2)
+                c_val = round(c_val, digits)
+                o_val = round(float(row["Open"]), digits) if row.get("Open") not in (None, "", "N/D") else c_val
+                h_val = round(float(row["High"]), digits) if row.get("High") not in (None, "", "N/D") else max(o_val, c_val)
+                l_val = round(float(row["Low"]), digits) if row.get("Low") not in (None, "", "N/D") else min(o_val, c_val)
                 v_val = float(row["Volume"]) if row.get("Volume") not in (None, "", "N/D") else 0.0
                 bars.append({
                     "time": int(dt.timestamp()),

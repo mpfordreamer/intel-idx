@@ -12,6 +12,7 @@ import {
   formatMarketPercent,
   formatMarketNumber,
   formatMarketTime,
+  formatMarketReason,
 } from '../src/utils/marketPanels.ts';
 import { calculateMovingAverageReversals } from '../src/utils/technicalIndicators.ts';
 import {
@@ -425,4 +426,20 @@ test('UI templates enforce circle download badge, hidden partial notices, and em
   assert.doesNotMatch(i18nSrc, /"floating\.tanyaAi": "Tanya Market AI"/);
   assert.doesNotMatch(i18nSrc, /"floating\.tanyaAi": "Ask Market AI"/);
   assert.equal((i18nSrc.match(/"floating\.tanyaAi": "AlterAI Market"/g) || []).length, 2);
+
+  // P8: Positive investor-friendly mapping of internal reason codes (ID & EN)
+  assert.match(formatMarketReason('provider_rate_limited', 'id') || '', /membatasi permintaan/i);
+  assert.match(formatMarketReason('provider_rate_limited', 'en') || '', /rate-limited/i);
+  assert.doesNotMatch(formatMarketReason('provider_rate_limited', 'id') || '', /_/);
+  assert.match(formatMarketReason('provider_unavailable', 'id') || '', /tidak dapat dijangkau/i);
+  assert.match(formatMarketReason('history_deadline_exceeded', 'en') || '', /timed out/i);
+
+  // N6: Unknown internal snake_case sanitized, blank/null returns null, UI reads helper cleanly
+  assert.equal(formatMarketReason(null, 'id'), null);
+  assert.equal(formatMarketReason('   ', 'en'), null);
+  assert.doesNotMatch(formatMarketReason('some_internal_snake_code', 'id') || '', /_/);
+  const heroSrc = readSrc('components/stocks/MarketChartHero.svelte');
+  const tableSrc = readSrc('components/stocks/MarketPerformanceTable.svelte');
+  assert.match(heroSrc, /formatMarketReason\(chartError,\s*\$language\)/);
+  assert.match(tableSrc, /formatMarketReason\(row\.reason,\s*\$language\)/);
 });

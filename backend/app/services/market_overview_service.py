@@ -249,21 +249,23 @@ class MarketOverviewService:
 
     @classmethod
     async def warmup_all_overviews(cls, force_refresh: bool = False) -> dict[str, str]:
-        """Pre-warm all market overview panels into shared Redis & SQLite persistent cache."""
+        """Pre-warm market overview panels sequentially into Redis & SQLite to avoid burst rate limits."""
         targets = (
-            ('indices', cls.get_indices_overview(force_refresh=force_refresh)),
-            ('forex', cls.get_forex_overview(force_refresh=force_refresh)),
-            ('movers:idx', cls.get_stock_movers('idx', force_refresh=force_refresh)),
-            ('movers:us', cls.get_stock_movers('us', force_refresh=force_refresh)),
-            ('movers:all', cls.get_commodity_movers(force_refresh=force_refresh)),
+            ('indices', lambda: cls.get_indices_overview(force_refresh=force_refresh)),
+            ('forex', lambda: cls.get_forex_overview(force_refresh=force_refresh)),
+            ('movers:idx', lambda: cls.get_stock_movers('idx', force_refresh=force_refresh)),
+            ('movers:us', lambda: cls.get_stock_movers('us', force_refresh=force_refresh)),
+            ('movers:all', lambda: cls.get_commodity_movers(force_refresh=force_refresh)),
         )
-        results = await asyncio.gather(*(coro for _, coro in targets), return_exceptions=True)
         summary: dict[str, str] = {}
-        for (name, _), res in zip(targets, results):
-            if isinstance(res, Exception):
-                summary[name] = 'error'
-            else:
+        for idx, (name, fn) in enumerate(targets):
+            try:
+                res = await fn()
                 summary[name] = str(getattr(res, 'availability', 'unknown'))
+            except Exception:
+                summary[name] = 'error'
+            if idx < len(targets) - 1:
+                await asyncio.sleep(0.4)
         return summary
 
     @classmethod

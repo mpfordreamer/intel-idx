@@ -85,6 +85,7 @@ def test_nonfinite_schema_inputs_rejected(market_backend):
 async def test_provider_unavailable_returns_nullable_forex_rows(market_backend, monkeypatch):
     env = market_backend
     monkeypatch.setattr(env.cache, 'is_chart_circuit_available', lambda: False)
+    monkeypatch.setattr(env.data.MarketDataService, '_fetch_secondary_strict_history', AsyncMock(return_value=None))
     result = await env.overview.MarketOverviewService.get_forex_overview()
     assert result.availability == 'unavailable'
     assert len(result.rows) == len(env.overview.FOREX_INSTRUMENTS)
@@ -116,6 +117,7 @@ async def test_stale_history_preserves_fetch_and_quote_times(market_backend, mon
     failed = env.schema.DailyHistoryResult(provider_symbol='EURUSD=X', fetched_at=time.time(),
                                           reason='provider_rate_limited')
     monkeypatch.setattr(service, '_fetch_strict_yahoo', AsyncMock(return_value=failed))
+    monkeypatch.setattr(service, '_fetch_secondary_strict_history', AsyncMock(return_value=None))
     result = await service.get_daily_market_history('EUR/USD', 'forex', force_refresh=True)
     assert result.availability == 'stale'
     assert result.fetched_at == 1 and result.quote_time == original.quote_time
