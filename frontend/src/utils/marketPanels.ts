@@ -139,3 +139,73 @@ export function formatMarketTime(
   }
   return date.toLocaleString(locale);
 }
+
+const MARKET_REASON_LABELS: Record<string, { id: string; en: string }> = {
+  provider_rate_limited: {
+    id: 'Penyedia data membatasi permintaan sementara; data terverifikasi terakhir ditampilkan.',
+    en: 'Data provider temporarily rate-limited requests; showing latest verified data.',
+  },
+  provider_unavailable: {
+    id: 'Sumber data pasar sedang tidak dapat dijangkau sementara.',
+    en: 'Market data source is temporarily unreachable.',
+  },
+  history_unavailable: {
+    id: 'Riwayat data pasar belum tersedia saat ini.',
+    en: 'Market history is currently unavailable.',
+  },
+  history_deadline_exceeded: {
+    id: 'Permintaan riwayat pasar melewati batas waktu; coba segarkan sebentar lagi.',
+    en: 'Market history request timed out; please refresh shortly.',
+  },
+  source_timezone_unavailable: {
+    id: 'Zona waktu bursa dari sumber data belum tersedia.',
+    en: 'Exchange timezone from data source is unavailable.',
+  },
+  no_valid_source_bars: {
+    id: 'Data historis terverifikasi belum tersedia untuk instrumen ini.',
+    en: 'Verified historical bars are unavailable for this instrument.',
+  },
+  invalid_provider_payload: {
+    id: 'Format data sumber belum lengkap; coba segarkan kembali.',
+    en: 'Source payload was incomplete; please retry shortly.',
+  },
+  provider_symbol_mismatch: {
+    id: 'Simbol dari sumber data tidak cocok; data ditahan demi akurasi.',
+    en: 'Source symbol mismatch detected; unverified data withheld.',
+  },
+  insufficient_completed_history: {
+    id: 'Riwayat sesi selesai belum mencukupi.',
+    en: 'Completed session history is insufficient.',
+  },
+  price_or_source_timezone_unavailable: {
+    id: 'Harga penutupan atau zona waktu sumber belum tersedia.',
+    en: 'Close price or source timezone is unavailable.',
+  },
+  nonfinite_return: {
+    id: 'Nilai perbandingan belum valid.',
+    en: 'Comparison value is unavailable.',
+  },
+  commodity_snapshot_unavailable: {
+    id: 'Snapshot harga komoditas sedang diperbarui.',
+    en: 'Commodity price snapshot is refreshing.',
+  },
+};
+
+export function formatMarketReason(
+  reason: string | null | undefined,
+  lang: string,
+): string | null {
+  if (typeof reason !== 'string') return null;
+  const trimmed = reason.trim();
+  if (!trimmed) return null;
+  const mapped = MARKET_REASON_LABELS[trimmed];
+  if (mapped) {
+    return lang === 'en' ? mapped.en : mapped.id;
+  }
+  if (/^[a-z0-9_]+$/.test(trimmed)) {
+    return lang === 'en'
+      ? 'Source data is updating; showing verified status.'
+      : 'Data sumber sedang diperbarui; menampilkan status terverifikasi.';
+  }
+  return trimmed;
+}

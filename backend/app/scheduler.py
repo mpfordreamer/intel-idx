@@ -708,24 +708,24 @@ logger.info("Scheduled daily rollover Week/Month Sector Recap -> Qdrant RAG sync
 
 
 async def scheduled_market_overview_warmup():
-    """Refresh global indices, forex, and stock/commodity movers every 5m into shared Redis/SQLite cache."""
+    """Refresh expired global indices, forex, and movers every 6m into shared Redis/SQLite cache without stampeding."""
     try:
         from app.services.market_overview_service import MarketOverviewService
-        summary = await MarketOverviewService.warmup_all_overviews(force_refresh=True)
-        logger.debug(f"5m MarketOverview warmup done: {summary}")
+        summary = await MarketOverviewService.warmup_all_overviews(force_refresh=False)
+        logger.debug(f"6m MarketOverview warmup done: {summary}")
     except Exception as exc:
-        logger.warning(f"Failed 5m MarketOverview warmup: {exc}")
+        logger.warning(f"Failed 6m MarketOverview warmup: {exc}")
 
 
 scheduler.add_job(
     scheduled_market_overview_warmup,
     'interval',
-    minutes=5,
+    minutes=6,
     id="market_overview_5m_warmup",
     replace_existing=True,
     misfire_grace_time=300,
 )
-logger.info("Scheduled 5m MarketOverview persistent Redis/SQLite warmup (indices, forex, idx/us/commodities movers)")
+logger.info("Scheduled 6m MarketOverview persistent Redis/SQLite warmup (indices, forex, idx/us/commodities movers)")
 
 
 async def scheduled_weekly_app_promo_broadcast():

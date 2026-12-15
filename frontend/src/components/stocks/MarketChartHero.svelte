@@ -7,7 +7,7 @@
   import { stockGridService } from '../../services/stockGridService';
   import WorldCommoditiesChartGrid from './WorldCommoditiesChartGrid.svelte';
   import ChartIndicatorSubPanes from './ChartIndicatorSubPanes.svelte';
-  import { getChartVolumeSeries, alignVolumeToPrice } from '../../utils/marketPanels';
+  import { getChartVolumeSeries, alignVolumeToPrice, formatMarketReason } from '../../utils/marketPanels';
   import {
     calculateRSI,
     calculateMovingAverageReversals,
@@ -758,7 +758,7 @@
     </div>
 
     {#if chartError || chartResponse?.availability === 'stale'}
-      <p role="status" class="mb-2 text-sm text-slate-300">{chartError || ($language === 'en' ? 'Last verified source data.' : 'Data sumber terverifikasi terakhir.')}</p>
+      <p role="status" class="mb-2 text-sm text-slate-300">{formatMarketReason(chartError, $language) || ($language === 'en' ? 'Last verified source data.' : 'Data sumber terverifikasi terakhir.')}</p>
     {/if}
     <div class="relative w-full h-72 sm:h-80 md:h-[340px] select-none" role="group"
       aria-label={$language === 'en' ? 'Price chart' : 'Chart harga'}>
@@ -1227,7 +1227,7 @@
       {/if}
       {:else}
         <div role="status" class="flex h-full flex-col items-center justify-center gap-3 px-4 text-center text-sm text-slate-300">
-          <p>{isTimeframeLoading ? ($language === 'en' ? 'Loading verified chart data...' : 'Memuat data chart terverifikasi...') : chartError || ($language === 'en' ? 'Chart data unavailable for this instrument and interval.' : 'Data chart tidak tersedia untuk instrumen dan interval ini.')}</p>
+          <p>{isTimeframeLoading ? ($language === 'en' ? 'Loading verified chart data...' : 'Memuat data chart terverifikasi...') : formatMarketReason(chartError, $language) || ($language === 'en' ? 'Chart data unavailable for this instrument and interval.' : 'Data chart tidak tersedia untuk instrumen dan interval ini.')}</p>
           {#if !isTimeframeLoading}
             <button type="button" class="min-h-11 rounded border border-slate-500 px-4 cursor-pointer hover:bg-slate-800" on:click={forceRefreshChart}>
               {$language === 'en' ? 'Retry chart' : 'Coba lagi chart'}

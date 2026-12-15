@@ -105,22 +105,28 @@ class YahooCircuitBreaker:
         """Convenience method: returns True if requests are permitted."""
         return not self.is_open()
 
-    def record_429(self, cooldown_seconds: int = 120, reason: str = "HTTP 429 Too Many Requests", **kwargs):
+    def record_429(self, cooldown_seconds: int = 120, reason: str = "HTTP 429 Too Many Requests", **kwargs) -> int:
         """
         Trips circuit breaker to OPEN upon receiving HTTP 429 or anti-scraping challenge.
-        Applies exponential backoff for repeat infractions (e.g. 120s -> 240s -> max 600s).
+        Debounces concurrent infractions while already OPEN so Semaphore batches do not
+        immediately inflate cooldown to 600s, and caps consecutive steps at 4.
         """
+        now = time.time()
+        if self._state == "OPEN" and now < self._cooldown_until:
+            self._last_reason = reason
+            return max(1, int(self._cooldown_until - now))
         base_cd = kwargs.get("base_cooldown_seconds", cooldown_seconds)
         self._consecutive_429 += 1
-        backoff_multiplier = min(5, 2 ** (self._consecutive_429 - 1))
+        backoff_multiplier = min(4, 2 ** (self._consecutive_429 - 1))
         actual_cooldown = min(600, base_cd * backoff_multiplier)
-        self._cooldown_until = time.time() + actual_cooldown
+        self._cooldown_until = now + actual_cooldown
         self._state = "OPEN"
         self._last_reason = reason
         logger.warning(
             f"[CIRCUIT_BREAKER] Yahoo Finance {reason} detected (infraction #{self._consecutive_429}). "
             f"Breaker tripped to OPEN for {actual_cooldown}s. All outbound Yahoo requests halted until cooldown expires."
         )
+        return int(actual_cooldown)
 
     def record_success(self):
         """Resets circuit breaker to CLOSED upon successful HTTP 200 response."""
@@ -152,6 +158,9 @@ class YahooRateLimiterAndCache:
     _last_request_time: float = 0.0
     _pacing_lock: asyncio.Lock = asyncio.Lock()
     _db_initialized: bool = False
+    _shared_chart_cooldown_until: float = 0.0
+    _shared_chart_last_sync: float = 0.0
+    _SHARED_CHART_BREAKER_KEY: str = "breaker:yahoo_chart:open"
 
     @classmethod
     def is_circuit_open(cls) -> bool:
@@ -179,24 +188,71 @@ class YahooRateLimiterAndCache:
         return cls.circuit_breaker.get_remaining_cooldown()
 
     @classmethod
+    def _schedule_chart_breaker_redis(cls, open_ttl: int | None) -> None:
+        """Best-effort async sync of chart breaker state to Redis across backend and worker."""
+        async def _sync() -> None:
+            try:
+                redis = await get_redis_client()
+                if not redis:
+                    return
+                if open_ttl is not None and open_ttl > 0:
+                    await redis.setex(cls._SHARED_CHART_BREAKER_KEY, open_ttl, str(int(time.time()) + open_ttl))
+                else:
+                    await redis.delete(cls._SHARED_CHART_BREAKER_KEY)
+            except Exception:
+                pass
+
+        try:
+            asyncio.get_running_loop().create_task(_sync())
+        except RuntimeError:
+            pass
+
+    @classmethod
+    async def is_chart_circuit_available_shared(cls) -> bool:
+        """Async check reading shared Redis chart cooldown written by sibling containers."""
+        if not cls.is_chart_circuit_available():
+            return False
+        now = time.time()
+        if now - cls._shared_chart_last_sync >= 2.0:
+            cls._shared_chart_last_sync = now
+            try:
+                async def _read_shared() -> Optional[str]:
+                    redis = await get_redis_client()
+                    return await redis.get(cls._SHARED_CHART_BREAKER_KEY) if redis else None
+
+                raw = await asyncio.wait_for(_read_shared(), timeout=0.6)
+                if raw:
+                    until_ts = float(raw)
+                    if until_ts > now:
+                        cls._shared_chart_cooldown_until = until_ts
+                        return False
+            except Exception:
+                pass
+        return now >= cls._shared_chart_cooldown_until
+
+    @classmethod
     def is_chart_circuit_open(cls) -> bool:
         """Returns True if the isolated chart circuit breaker is OPEN."""
-        return cls.chart_circuit_breaker.is_open()
+        return cls.chart_circuit_breaker.is_open() or time.time() < cls._shared_chart_cooldown_until
 
     @classmethod
     def is_chart_circuit_available(cls) -> bool:
         """Returns True if Yahoo chart requests are permitted."""
-        return cls.chart_circuit_breaker.is_available()
+        return not cls.is_chart_circuit_open()
 
     @classmethod
     def record_chart_429(cls, cooldown_seconds: int = 60, reason: str = "HTTP 429 Too Many Requests on Chart"):
         """Records a 429 violation specifically for Yahoo chart endpoints without tripping quote/news."""
-        cls.chart_circuit_breaker.record_429(base_cooldown_seconds=cooldown_seconds, reason=reason)
+        ttl = cls.chart_circuit_breaker.record_429(base_cooldown_seconds=cooldown_seconds, reason=reason)
+        cls._shared_chart_cooldown_until = max(cls._shared_chart_cooldown_until, time.time() + ttl)
+        cls._schedule_chart_breaker_redis(ttl)
 
     @classmethod
     def record_chart_success(cls):
         """Records a successful Yahoo chart response and resets the chart breaker."""
         cls.chart_circuit_breaker.record_success()
+        cls._shared_chart_cooldown_until = 0.0
+        cls._schedule_chart_breaker_redis(None)
 
     # Isolated News Search Circuit Breaker APIs
     @classmethod
