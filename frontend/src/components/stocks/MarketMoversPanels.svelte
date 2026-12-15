@@ -2,7 +2,7 @@
   import { t, language } from '../../lib/i18n';
   import { Sparkle } from 'phosphor-svelte';
   import MarketSparkline from './MarketSparkline.svelte';
-  import { formatMarketNumber, formatMarketPercent, formatMarketTime } from '../../utils/marketPanels';
+  import { formatMarketNumber, formatMarketPercent, formatMarketReason, formatMarketTime } from '../../utils/marketPanels';
   import type { ChartInstrumentDescriptor, MarketMoverRow, StockMoversResponse } from '../../models/stockGrid.types';
   export let data: StockMoversResponse | null = null;
   export let market: 'idx' | 'us' | 'all' | 'macro' = 'idx';
@@ -49,7 +49,7 @@
   <div class="bg-[#0A0E17] rounded-xl p-4 sm:p-5 space-y-4">
     {#if error}
       <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-rose-300 bg-rose-500/10 rounded-lg px-3 py-2" role="alert">
-        <span>{$t('market.error')}: {error}</span>
+        <span>{$t('market.error')}: {formatMarketReason(error, $language) || error}</span>
         <button
           type="button"
           class="px-2.5 py-1 rounded bg-[#060911] hover:bg-slate-900 text-xs font-semibold text-slate-200 cursor-pointer"
