@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite dev --port 3000 --host",
+    "dev": "vite dev --port 3001 --host",
     "build": "vite build",
-    "preview": "vite preview --port 3000 --host",
+    "preview": "vite preview --port 3001 --host",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
   },
   "dependencies": {

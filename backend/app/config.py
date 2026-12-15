@@ -220,11 +220,11 @@ class Settings(BaseSettings):
         description="Primary public frontend URL used for activation and password reset links",
     )
     APP_PUBLIC_URLS: str = Field(
-        default="http://localhost:3001,http://127.0.0.1:3001,http://localhost:8045,http://127.0.0.1:8045,http://43.156.248.9:8045",
+        default="https://alteraimarket.com,https://www.alteraimarket.com,https://aimarket.id,https://www.aimarket.id,http://localhost:3001,http://127.0.0.1:3001,http://localhost:8045,http://127.0.0.1:8045,http://43.156.248.9:8045",
         description="Comma-separated trusted frontend origins allowed when composing email links",
     )
     EMAIL_VERIFICATION_REQUIRED: bool = Field(
-        default=True,
+        default=False,
         description="Require email activation for newly registered accounts when SMTP is configured",
     )
     EMAIL_VERIFICATION_TTL_SECONDS: int = Field(
