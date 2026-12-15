@@ -7,7 +7,6 @@ Provides high-fidelity OHLCV and close points for interactive charts using:
 """
 
 import asyncio
-import calendar
 import math
 import time
 from datetime import datetime, timedelta, timezone
@@ -43,6 +42,22 @@ CNBC_SYMBOL_MAP = {
     "^GSPC": ".SPX",
     "IXIC": ".IXIC",
     "^IXIC": ".IXIC",
+    "DJI": ".DJI",
+    "^DJI": ".DJI",
+    "RUT": ".RUT",
+    "^RUT": ".RUT",
+    "N225": ".N225",
+    "^N225": ".N225",
+    "HSI": ".HSI",
+    "^HSI": ".HSI",
+    "STI": ".STI",
+    "^STI": ".STI",
+    "DAX": ".GDAXI",
+    "^GDAXI": ".GDAXI",
+    "FTSE": ".FTSE",
+    "^FTSE": ".FTSE",
+    "VIX": ".VIX",
+    "^VIX": ".VIX",
     "DXY": ".DXY",
     "DX-Y.NYB": ".DXY",
     "US10Y": "US10Y",
@@ -185,6 +200,12 @@ _FRANKFURTER_PAIR_MAP: Dict[str, Tuple[str, str]] = {
     "USDCNY": ("USD", "CNY"),
     "USD/CNY": ("USD", "CNY"),
     "CNY=X": ("USD", "CNY"),
+    "USDKRW": ("USD", "KRW"),
+    "USD/KRW": ("USD", "KRW"),
+    "KRW=X": ("USD", "KRW"),
+    "USDHKD": ("USD", "HKD"),
+    "USD/HKD": ("USD", "HKD"),
+    "HKD=X": ("USD", "HKD"),
     "USDSGD": ("USD", "SGD"),
     "USD/SGD": ("USD", "SGD"),
     "SGD=X": ("USD", "SGD"),
@@ -507,12 +528,20 @@ class MarketDataService:
         )
 
     @classmethod
+    async def _is_yahoo_chart_available(cls) -> bool:
+        """Check shared Redis + in-process Yahoo chart breaker cleanly."""
+        shared_fn = getattr(YahooRateLimiterAndCache, 'is_chart_circuit_available_shared', None)
+        if callable(shared_fn):
+            return bool(await shared_fn())
+        return bool(YahooRateLimiterAndCache.is_chart_circuit_available())
+
+    @classmethod
     async def _fetch_strict_yahoo(
         cls, provider_symbol: str, market: str | None, interval: str, lookback: str,
     ) -> DailyHistoryResult:
         unavailable = DailyHistoryResult(provider_symbol=provider_symbol, fetched_at=time.time(),
                                          reason='provider_unavailable')
-        if not YahooRateLimiterAndCache.is_chart_circuit_available():
+        if not await cls._is_yahoo_chart_available():
             return unavailable.model_copy(update={'reason': 'provider_rate_limited'})
         client = get_http_client()
         for host in ('query1.finance.yahoo.com', 'query2.finance.yahoo.com'):
@@ -549,161 +578,197 @@ class MarketDataService:
         return unavailable
 
     @staticmethod
-    def _strict_range_start(lookback: str, now: datetime) -> datetime:
-        if lookback == 'ytd':
-            return now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
-        if lookback.endswith('d'):
-            return now - timedelta(days=int(lookback[:-1]))
-        months = int(lookback[:-2]) if lookback.endswith('mo') else int(lookback[:-1]) * 12
-        year, month = divmod(now.year * 12 + now.month - 1 - months, 12)
-        month += 1
-        return now.replace(year=year, month=month,
-                           day=min(now.day, calendar.monthrange(year, month)[1]))
+    def _exchange_meta_for_strict(ticker: str, market: str | None) -> tuple[str, str]:
+        sym = ticker.strip().upper()
+        if market == 'idx' or sym in ('IHSG', '^JKSE'):
+            return 'Asia/Jakarta', 'IDR'
+        if sym in ('N225', '^N225'):
+            return 'Asia/Tokyo', 'JPY'
+        if sym in ('HSI', '^HSI'):
+            return 'Asia/Hong_Kong', 'HKD'
+        if sym in ('STI', '^STI'):
+            return 'Asia/Singapore', 'SGD'
+        if sym in ('DAX', '^GDAXI'):
+            return 'Europe/Berlin', 'EUR'
+        if sym in ('FTSE', '^FTSE'):
+            return 'Europe/London', 'GBP'
+        if market == 'forex':
+            return 'UTC', 'USD'
+        return 'America/New_York', 'USD'
 
     @classmethod
-    def _parse_strict_alternative(
-        cls, rows: list[dict[str, Any]], provider_symbol: str, market: str | None,
-        source: str, lookback: str, reason: str | None = None,
-    ) -> DailyHistoryResult:
-        now = datetime.now(timezone.utc)
-        start = cls._strict_range_start(lookback, now).timestamp()
-        bars: dict[int, DailyHistoryBar] = {}
-        for row in rows:
-            if not isinstance(row, dict):
+    def _build_strict_result_from_bars(
+        cls,
+        *,
+        ticker: str,
+        provider_symbol: str,
+        source: str,
+        market: str | None,
+        raw_bars: list[dict[str, Any]],
+        tz_name: str,
+        currency: str,
+        all_completed: bool = False,
+    ) -> DailyHistoryResult | None:
+        if not raw_bars:
+            return None
+        now = time.time()
+        try:
+            exchange_tz = ZoneInfo(tz_name)
+        except (ZoneInfoNotFoundError, ValueError):
+            return None
+        local_today = datetime.fromtimestamp(now, exchange_tz).date()
+        sym_clean = ticker.strip().upper()
+        bars_by_ts: dict[int, DailyHistoryBar] = {}
+        for item in raw_bars:
+            ts_val = cls._market_number(item.get('time'), positive=True)
+            close_val = cls._market_number(item.get('close'), positive=True)
+            if ts_val is None or close_val is None or ts_val > now + 60:
                 continue
-            ts = cls._market_number(row.get('time'), positive=True)
-            close = cls._market_number(row.get('close'), positive=True)
-            if ts is None or not ts.is_integer() or close is None or not start <= ts <= now.timestamp() + 60:
+            if not cls._is_within_price_bounds(sym_clean, close_val):
                 continue
-            opening, high, low = (cls._market_number(row.get(field), positive=True)
-                                  for field in ('open', 'high', 'low'))
-            if all(value is not None for value in (opening, high, low)) and (
-                high < max(opening, close) or low > min(opening, close) or high < low
-            ):
-                opening, high, low = None, None, None
-            # Alternative benchmark/FX feeds do not establish a traded-volume unit.
-            bars[int(ts)] = DailyHistoryBar(time=int(ts), close=close, open=opening,
-                high=high, low=low, completed=ts < now.replace(hour=0, minute=0, second=0,
-                                                             microsecond=0).timestamp())
-        ordered = [bars[ts] for ts in sorted(bars)]
-        tz = 'Asia/Jakarta' if provider_symbol == '^JKSE' else (
-            'America/New_York' if market == 'index' else 'UTC')
-        return DailyHistoryResult(provider_symbol=provider_symbol, source=source,
-            fetched_at=now.timestamp(), bars=ordered,
-            quote_price=ordered[-1].close if ordered else None,
-            quote_time=ordered[-1].time if ordered else None,
-            currency='IDR' if provider_symbol in ('^JKSE', 'IDR=X', 'USDIDR=X') else 'USD',
-            timezone=tz, availability=('partial' if reason or any(
-                b.open is None or b.high is None or b.low is None for b in ordered
-            ) else 'available') if ordered else 'unavailable',
-            reason=reason if ordered else 'provider_unavailable')
+            ts = int(ts_val)
+            o_val = cls._market_number(item.get('open'), positive=True)
+            h_val = cls._market_number(item.get('high'), positive=True)
+            l_val = cls._market_number(item.get('low'), positive=True)
+            if (o_val is not None and h_val is not None and l_val is not None
+                    and (h_val < max(o_val, close_val) or l_val > min(o_val, close_val) or h_val < l_val)):
+                o_val, h_val, l_val = None, None, None
+            vol_val = cls._market_number(item.get('volume'))
+            if vol_val is not None and vol_val <= 0:
+                vol_val = None
+            bar_day = datetime.fromtimestamp(ts, exchange_tz).date()
+            completed = all_completed or bar_day < local_today
+            bars_by_ts[ts] = DailyHistoryBar(
+                time=ts, close=close_val, open=o_val, high=h_val, low=l_val,
+                volume=vol_val if market in ('idx', 'us') else None,
+                completed=completed,
+            )
+        ordered = [bars_by_ts[t] for t in sorted(bars_by_ts)]
+        if not ordered:
+            return None
+        has_volume = market in ('idx', 'us') and any(b.volume is not None for b in ordered)
+        return DailyHistoryResult(
+            provider_symbol=provider_symbol,
+            source=source,
+            fetched_at=now,
+            bars=ordered,
+            quote_price=ordered[-1].close,
+            quote_time=ordered[-1].time,
+            currency=currency,
+            timezone=tz_name,
+            session_status='unknown',
+            availability='available',
+            volume_kind='traded' if has_volume else 'unavailable',
+            volume_unit='shares' if has_volume else None,
+        )
 
     @classmethod
-    async def _fetch_strict_alternative(
-        cls, provider_symbol: str, market: str | None, interval: str, lookback: str,
-    ) -> DailyHistoryResult:
-        unavailable = DailyHistoryResult(provider_symbol=provider_symbol,
-            fetched_at=time.time(), reason='provider_unavailable')
-        daily = interval in ('1d', '1wk', '1mo')
-        pair = _FRANKFURTER_PAIR_MAP.get(provider_symbol) if provider_symbol in ('IDR=X', 'USDIDR=X') else None
-        if pair:
-            if not daily:
-                return unavailable.model_copy(update={'reason': 'intraday_source_unavailable'})
-            now = datetime.now(timezone.utc)
-            start = cls._strict_range_start(lookback, now).date()
-            try:
-                client = get_http_client()
-                response = await client.get(
-                    f'https://api.frankfurter.app/{start.isoformat()}..{now.date().isoformat()}',
-                    params={'from': pair[0], 'to': pair[1]}, timeout=7.0)
-                if response.status_code != 200:
-                    return unavailable
-                data = response.json()
-                if not isinstance(data, dict) or data.get('base') != pair[0]:
-                    return unavailable
-                rates = data.get('rates')
-                if not isinstance(rates, dict):
-                    return unavailable
-                rows = []
-                for day, values in rates.items():
-                    try:
-                        ts = datetime.strptime(day, '%Y-%m-%d').replace(tzinfo=timezone.utc).timestamp()
-                    except (TypeError, ValueError):
-                        continue
-                    if isinstance(values, dict):
-                        rows.append({'time': ts, 'close': values.get(pair[1])})
-                return cls._parse_strict_alternative(rows, provider_symbol, market,
-                    'ecb_frankfurter_fx', lookback, 'daily_reference_rates').model_copy(
-                        update={'currency': pair[1]})
-            except (httpx.HTTPError, ValueError, TypeError):
-                return unavailable
-        cnbc_symbol = CNBC_SYMBOL_MAP.get(provider_symbol)
-        if not cnbc_symbol:
-            return unavailable
-        tf = next((tf for tf, config in TIMEFRAME_CONFIG.items()
-                   if config['range'] == lookback), None)
-        if tf is None:
-            tf = '5Y' if lookback == '2y' else '1Y' if lookback == '3mo' else None
-        if tf is None:
-            return unavailable
+    async def _fetch_frankfurter_strict_history(
+        cls, provider_symbol: str, lookback: str,
+    ) -> DailyHistoryResult | None:
+        pair = _FRANKFURTER_PAIR_MAP.get(provider_symbol.upper().strip())
+        if not pair:
+            return None
+        base_ccy, quote_ccy = pair
+        days = {'5d': 10, '1mo': 35, '3mo': 95, 'ytd': 366, '1y': 370, '2y': 735, '3y': 1100, '5y': 1830}.get(
+            lookback.lower().strip(), 95,
+        )
+        today = datetime.now(timezone.utc).date()
+        start_dt = today.replace(month=1, day=1) if lookback.lower().strip() == 'ytd' else (today - timedelta(days=days))
+        url = f"https://api.frankfurter.app/{start_dt.isoformat()}..{today.isoformat()}"
         try:
             client = get_http_client()
-            response = await client.get(
-                f'https://ts-api.cnbc.com/harmony/app/charts/{CNBC_TIMEFRAME_PATH[tf]}.json',
-                params={'symbol': cnbc_symbol}, headers=BROWSER_HEADERS, timeout=8.0)
-            if response.status_code == 200:
-                data = response.json()
-                if isinstance(data, dict) and isinstance(data.get('symbol'), str) and data['symbol'] != cnbc_symbol:
-                    return unavailable.model_copy(update={'reason': 'provider_symbol_mismatch'})
-                bars = data.get('barData') if isinstance(data, dict) else None
-                bars = bars.get('priceBars') if isinstance(bars, dict) else None
-                if isinstance(bars, list):
-                    rows = []
-                    for bar in bars:
-                        if isinstance(bar, dict):
-                            try:
-                                rows.append({**bar, 'time': cls._parse_cnbc_trade_ts(bar)})
-                            except (TypeError, ValueError, OverflowError):
-                                continue
-                    result = cls._parse_strict_alternative(rows, provider_symbol, market,
-                        'cnbc_harmony_live', lookback)
-                    if result.bars:
-                        # Never label a coarse historical series as intraday observations.
-                        gaps = [b.time - a.time for a, b in zip(result.bars, result.bars[1:])]
-                        seconds = {'1m': 60, '5m': 300, '15m': 900, '30m': 1800, '60m': 3600}.get(interval, 3600)
-                        if not daily and (not gaps or min(gaps) > seconds):
-                            return unavailable.model_copy(update={'reason': 'intraday_source_unavailable'})
-                        return result
-        except (httpx.HTTPError, ValueError, TypeError, OverflowError):
-            pass
-        if not daily:
-            return unavailable.model_copy(update={'reason': 'intraday_source_unavailable'})
-        from app.services.realtime_stream_service import STOOQ_SYMBOL_MAP
-        stooq_symbol = STOOQ_SYMBOL_MAP.get(provider_symbol)
-        if not stooq_symbol:
-            return unavailable
-        try:
-            import csv
-            import io
-            now = datetime.now(timezone.utc)
-            start = cls._strict_range_start(lookback, now).date()
-            response = await client.get('https://stooq.com/q/d/l/', params={
-                's': stooq_symbol, 'i': 'd', 'd1': start.strftime('%Y%m%d'),
-                'd2': now.strftime('%Y%m%d')}, timeout=6.0)
-            if response.status_code != 200 or 'Date,Open' not in response.text[:80]:
-                return unavailable
-            rows = []
-            for row in csv.DictReader(io.StringIO(response.text)):
-                try:
-                    ts = datetime.strptime(row.get('Date', ''), '%Y-%m-%d').replace(tzinfo=timezone.utc).timestamp()
-                except (TypeError, ValueError):
+            resp = await client.get(
+                url,
+                params={"from": base_ccy, "to": quote_ccy},
+                headers={"User-Agent": BROWSER_HEADERS["User-Agent"], "Accept": "application/json"},
+                timeout=7.0,
+            )
+            if resp.status_code != 200:
+                return None
+            rates = (resp.json() or {}).get("rates")
+            if not isinstance(rates, dict) or not rates:
+                return None
+            raw_bars: list[dict[str, Any]] = []
+            prev_val: float | None = None
+            for date_str in sorted(rates):
+                day_map = rates.get(date_str)
+                if not isinstance(day_map, dict):
                     continue
-                rows.append({'time': ts, **{field.lower(): row.get(field)
-                    for field in ('Open', 'High', 'Low', 'Close')}})
-            return cls._parse_strict_alternative(rows, provider_symbol, market,
-                'stooq_historical', lookback)
-        except (httpx.HTTPError, ValueError, TypeError):
-            return unavailable
+                val = cls._market_number(day_map.get(quote_ccy), positive=True)
+                if val is None:
+                    continue
+                val = round(val, 2 if quote_ccy in ('IDR', 'KRW') else 5)
+                ts = int(datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
+                open_v = prev_val if prev_val is not None else val
+                raw_bars.append({
+                    'time': ts, 'open': open_v, 'high': max(open_v, val),
+                    'low': min(open_v, val), 'close': val,
+                })
+                prev_val = val
+            return cls._build_strict_result_from_bars(
+                ticker=provider_symbol,
+                provider_symbol=provider_symbol,
+                source='ecb_frankfurter_fx',
+                market='forex',
+                raw_bars=raw_bars,
+                tz_name='UTC',
+                currency=quote_ccy,
+                all_completed=True,
+            )
+        except (httpx.HTTPError, ValueError, TypeError, KeyError):
+            return None
+
+    @classmethod
+    async def _fetch_secondary_strict_history(
+        cls, ticker: str, provider_symbol: str, market: str | None, interval: str, lookback: str,
+    ) -> DailyHistoryResult | None:
+        """Verified non-Yahoo failover for strict history when Yahoo rate-limits VPS IPs."""
+        if market == 'forex' or provider_symbol.upper().strip() in _FRANKFURTER_PAIR_MAP:
+            return await cls._fetch_frankfurter_strict_history(provider_symbol, lookback)
+        if interval not in ('1d', '1wk', '1mo', '5m', '60m', '1h'):
+            return None
+        sym = ticker.strip().upper()
+        tz_name, currency = cls._exchange_meta_for_strict(sym, market)
+        tf_map = {'1d': '1D', '5d': '1W', '1mo': '1M', '3mo': '1Y', 'ytd': 'YTD', '1y': '1Y', '2y': '5Y', '3y': '3Y', '5y': '5Y'}
+        cnbc_tf = tf_map.get(lookback.lower().strip(), '1Y')
+        cutoff_days = {'3mo': 95, '2y': 735}.get(lookback.lower().strip())
+        min_ts = int(time.time()) - (cutoff_days * 86400) if cutoff_days else 0
+        try:
+            cnbc_res = await cls._fetch_cnbc_chart(sym, cnbc_tf)
+            if cnbc_res and cnbc_res.get('candles'):
+                filtered = [c for c in cnbc_res['candles'] if int(c.get('time', 0)) >= min_ts]
+                built = cls._build_strict_result_from_bars(
+                    ticker=sym,
+                    provider_symbol=provider_symbol,
+                    source='cnbc_harmony_live',
+                    market=market,
+                    raw_bars=filtered,
+                    tz_name=tz_name,
+                    currency=currency,
+                )
+                if built:
+                    return built
+        except Exception:
+            pass
+        if interval == '1d':
+            try:
+                from app.services.realtime_stream_service import fetch_stooq_historical_bars
+                stooq_bars = await fetch_stooq_historical_bars(sym, timeframe='5Y' if lookback in ('2y', '3y', '5y') else '1Y')
+                if stooq_bars:
+                    filtered = [b for b in stooq_bars if int(b.get('time', 0)) >= min_ts]
+                    return cls._build_strict_result_from_bars(
+                        ticker=sym,
+                        provider_symbol=provider_symbol,
+                        source='stooq_historical_csv',
+                        market=market,
+                        raw_bars=filtered,
+                        tz_name=tz_name,
+                        currency=currency,
+                    )
+            except Exception:
+                pass
+        return None
 
     @classmethod
     async def _strict_history(
@@ -711,8 +776,8 @@ class MarketDataService:
         force_refresh: bool = False,
     ) -> DailyHistoryResult:
         provider_symbol = cls._strict_symbol(ticker, market)
-        extended_cache = provider_symbol in CNBC_SYMBOL_MAP or provider_symbol in ('IDR=X', 'USDIDR=X')
-        retention = 86400 if extended_cache else 300
+        extended_cache = provider_symbol in CNBC_SYMBOL_MAP or provider_symbol in _FRANKFURTER_PAIR_MAP
+        retention = 86400 if extended_cache else 3600
         semaphore = cls._strict_state()
         key = f'market_history:v1:{market}:{provider_symbol}:{interval}:{lookback}'
         previous = cls._strict_last.get(key)
@@ -725,26 +790,26 @@ class MarketDataService:
                 not force_refresh and 0 <= time.time() - previous.fetched_at < 300
             )):
                 return previous.model_copy(deep=True)
-            if previous and extended_cache and not 0 <= time.time() - previous.fetched_at < retention:
-                previous = None
-            if previous is None:
-                try:
-                    cached = await YahooRateLimiterAndCache.get_cached(key)
-                    if isinstance(cached, dict):
-                        item = DailyHistoryResult.model_validate(cached)
-                        if item.provider_symbol == provider_symbol and item.bars and 0 <= time.time() - item.fetched_at < retention:
-                            previous = item
+            stale_cached: DailyHistoryResult | None = None
+            try:
+                cached = await YahooRateLimiterAndCache.get_cached(key)
+                if isinstance(cached, dict):
+                    item = DailyHistoryResult.model_validate(cached)
+                    if item.provider_symbol == provider_symbol and item.bars:
+                        if not force_refresh and 0 <= time.time() - item.fetched_at < 300:
                             cls._strict_last[key] = item
-                            if not force_refresh and time.time() - item.fetched_at < 300:
-                                return item.model_copy(deep=True)
-                except Exception:
-                    pass
+                            return item.model_copy(deep=True)
+                        stale_cached = item
+            except Exception:
+                pass
             async with semaphore:
                 result = await cls._fetch_strict_yahoo(provider_symbol, market, interval, lookback)
                 if not result.bars:
-                    alternative = await cls._fetch_strict_alternative(provider_symbol, market, interval, lookback)
-                    if alternative.bars or alternative.reason == 'intraday_source_unavailable':
-                        result = alternative
+                    secondary = await cls._fetch_secondary_strict_history(
+                        ticker, provider_symbol, market, interval, lookback,
+                    )
+                    if secondary and secondary.bars:
+                        result = secondary
             if result.bars:
                 if len(cls._strict_last) >= 512:
                     cls._strict_last.pop(next(iter(cls._strict_last)))
@@ -754,8 +819,9 @@ class MarketDataService:
                 except Exception:
                     pass
                 return result.model_copy(deep=True)
-            if previous and previous.bars:
-                return previous.model_copy(deep=True, update={
+            fallback = previous if (previous and previous.bars) else stale_cached
+            if fallback and fallback.bars:
+                return fallback.model_copy(deep=True, update={
                     'availability': 'stale', 'reason': result.reason or 'provider_unavailable',
                 })
             return result
@@ -931,7 +997,7 @@ class MarketDataService:
 
         # 2. Yahoo Finance Rapid v8 with candidate symbols, dual-mirror failover, and browser headers
         # Only query Yahoo Finance if Chart Circuit Breaker is AVAILABLE (isolated from other scrapers)
-        if YahooRateLimiterAndCache.is_chart_circuit_available():
+        if await cls._is_yahoo_chart_available():
             candidate_symbols = ALTERNATIVE_SYMBOLS.get(sym) or [
                 SYMBOL_MAP.get(sym) or (f"{sym}.JK" if len(sym) == 4 and not sym.endswith(".JK") else sym)
             ]

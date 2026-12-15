@@ -3,7 +3,7 @@
   import { Sparkle } from 'phosphor-svelte';
   import { t, language } from '../../lib/i18n';
   import MarketSparkline from './MarketSparkline.svelte';
-  import { compareNullableNumbers, formatMarketNumber, formatMarketPercent, formatMarketTime } from '../../utils/marketPanels';
+  import { compareNullableNumbers, formatMarketNumber, formatMarketPercent, formatMarketReason, formatMarketTime } from '../../utils/marketPanels';
   import type { ChartInstrumentDescriptor, ForexPerformanceRow, IndexPerformanceRow, MarketDataAvailability, MarketUniverseCoverage, PerformancePeriod } from '../../models/stockGrid.types';
 
   type Row = IndexPerformanceRow | ForexPerformanceRow;
@@ -64,7 +64,7 @@
   <div class="bg-[#0A0E17] rounded-xl p-4 sm:p-5 space-y-4">
     {#if error}
       <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-rose-300 bg-rose-500/10 rounded-lg px-3 py-2" role="alert">
-        <span>{$t('market.error')}: {error}</span>
+        <span>{$t('market.error')}: {formatMarketReason(error, $language) || error}</span>
         <button
           type="button"
           class="px-2.5 py-1 rounded bg-[#060911] hover:bg-slate-900 text-xs font-semibold text-slate-200 cursor-pointer"
@@ -194,7 +194,7 @@
                           <dt class="text-slate-400">{$t(`market.period.${period}`)}</dt>
                           <dd class="font-mono tabular-nums text-slate-200">
                             {percent(row.returns[period])}
-                            {#if row.missing_periods[period]}<span class="text-slate-500 ml-1">({row.missing_periods[period]})</span>{/if}
+                            {#if row.missing_periods[period]}<span class="text-slate-500 ml-1">({formatMarketReason(row.missing_periods[period], $language) || row.missing_periods[period]})</span>{/if}
                           </dd>
                         </div>
                       {/each}
@@ -225,7 +225,7 @@
                     {#if row.market === 'forex'}
                       <div class="pt-1 md:hidden"><MarketSparkline points={row.sparkline} name={row.symbol} precision={row.precision} /></div>
                     {/if}
-                    {#if row.reason}<p class="text-slate-400 pt-1 border-t border-white/5">{row.reason}</p>{/if}
+                    {#if row.reason}<p class="text-slate-400 pt-1 border-t border-white/5">{formatMarketReason(row.reason, $language) || row.reason}</p>{/if}
                   </div>
                 </details>
               </td>
