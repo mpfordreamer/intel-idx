@@ -1,5 +1,6 @@
 """Authentication & Account Portal API router (`/api/v1/auth`)."""
 
+from typing import Optional
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from app.config import get_settings
@@ -22,6 +23,7 @@ from app.schemas.auth_schema import (
 )
 from app.services.auth_service import (
     AuthService,
+    _is_trusted_proxy_peer,
     extract_bearer_or_cookie_token,
     get_current_account,
     get_optional_account,
@@ -30,11 +32,40 @@ from app.services.auth_service import (
     to_account_out,
 )
 
-router = APIRouter(prefix="/api/v1/auth", tags=["Authentication & Account Portal"])
+
+def _no_store_auth_headers(response: Response) -> None:
+    response.headers["Cache-Control"] = "no-store"
+
+
+router = APIRouter(
+    prefix="/api/v1/auth",
+    tags=["Authentication & Account Portal"],
+    dependencies=[Depends(_no_store_auth_headers)],
+)
 auth_service = AuthService()
 
 
-def _set_auth_cookie(response: Response, token: str, max_age: int) -> None:
+def _is_https_request(request: Optional[Request]) -> bool:
+    if request is None:
+        settings = get_settings()
+        return settings.ENVIRONMENT.lower() == "production" and not settings.DEBUG
+    peer_host = request.client.host if request.client else None
+    if _is_trusted_proxy_peer(peer_host):
+        xf_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+        if xf_proto in ("https", "http"):
+            return xf_proto == "https"
+        cf_visitor = request.headers.get("cf-visitor") or ""
+        if '"https"' in cf_visitor.lower():
+            return True
+    return getattr(getattr(request, "url", None), "scheme", "http") == "https"
+
+
+def _set_auth_cookie(
+    response: Response,
+    token: str,
+    max_age: int,
+    request: Optional[Request] = None,
+) -> None:
     settings = get_settings()
     response.set_cookie(
         key=settings.AUTH_COOKIE_NAME,
@@ -42,7 +73,7 @@ def _set_auth_cookie(response: Response, token: str, max_age: int) -> None:
         max_age=max_age,
         httponly=True,
         samesite="lax",
-        secure=settings.ENVIRONMENT.lower() == "production" and not settings.DEBUG,
+        secure=_is_https_request(request),
         path="/",
     )
 
@@ -63,7 +94,7 @@ async def get_auth_config(request: Request):
 )
 async def login_account(payload: LoginRequest, request: Request, response: Response):
     session_res = await auth_service.login(payload, remote_ip=_extract_client_ip(request), request=request)
-    _set_auth_cookie(response, session_res.access_token, session_res.expires_in)
+    _set_auth_cookie(response, session_res.access_token, session_res.expires_in, request)
     return session_res
 
 
@@ -81,7 +112,7 @@ async def register_account(payload: RegisterRequest, request: Request, response:
         request=request,
     )
     if res.access_token:
-        _set_auth_cookie(response, res.access_token, res.expires_in)
+        _set_auth_cookie(response, res.access_token, res.expires_in, request)
     return res
 
 
@@ -92,7 +123,7 @@ async def register_account(payload: RegisterRequest, request: Request, response:
 )
 async def verify_email_account(payload: VerifyEmailRequest, request: Request, response: Response):
     session_res = await auth_service.verify_email(payload, request=request)
-    _set_auth_cookie(response, session_res.access_token, session_res.expires_in)
+    _set_auth_cookie(response, session_res.access_token, session_res.expires_in, request)
     return session_res
 
 
@@ -236,5 +267,5 @@ async def update_my_password(
     account: AuthAccount = Depends(get_current_account),
 ):
     session_res = await auth_service.change_password(account.id, payload, request=request)
-    _set_auth_cookie(response, session_res.access_token, session_res.expires_in)
+    _set_auth_cookie(response, session_res.access_token, session_res.expires_in, request)
     return session_res

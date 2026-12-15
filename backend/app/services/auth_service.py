@@ -352,7 +352,24 @@ def _normalize_origin(raw: Optional[str]) -> Optional[str]:
     return None
 
 
-def _resolve_app_base_url(origin_hint: Optional[str] = None) -> str:
+def _trusted_forwarded_origin(request: Optional[Request]) -> Optional[str]:
+    if request is None:
+        return None
+    peer_host = request.client.host if request.client else None
+    if not _is_trusted_proxy_peer(peer_host):
+        return None
+    xf_host = (request.headers.get("x-forwarded-host") or "").split(",")[0].strip()
+    if not xf_host:
+        return None
+    xf_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    scheme = xf_proto if xf_proto in ("http", "https") else "https"
+    return _normalize_origin(f"{scheme}://{xf_host}")
+
+
+def _resolve_app_base_url(
+    origin_hint: Optional[str] = None,
+    request: Optional[Request] = None,
+) -> str:
     settings = get_settings()
     primary = _normalize_origin(settings.APP_PUBLIC_URL) or "http://localhost:3001"
     allowed = {primary}
@@ -360,9 +377,10 @@ def _resolve_app_base_url(origin_hint: Optional[str] = None) -> str:
         norm = _normalize_origin(entry)
         if norm:
             allowed.add(norm)
-    candidate = _normalize_origin(origin_hint)
-    if candidate and candidate in allowed:
-        return candidate
+    for candidate_raw in (origin_hint, _trusted_forwarded_origin(request)):
+        candidate = _normalize_origin(candidate_raw)
+        if candidate and candidate in allowed:
+            return candidate
     return primary
 
 
@@ -419,6 +437,22 @@ _TRUSTED_PROXY_NETS = (
     ipaddress.ip_network("192.168.0.0/16"),
     ipaddress.ip_network("::1/128"),
     ipaddress.ip_network("fc00::/7"),
+    # Published Cloudflare IPv4 proxy ranges so direct Cloudflare connections preserve CF-Connecting-IP.
+    ipaddress.ip_network("173.245.48.0/20"),
+    ipaddress.ip_network("103.21.244.0/22"),
+    ipaddress.ip_network("103.22.200.0/22"),
+    ipaddress.ip_network("103.31.4.0/22"),
+    ipaddress.ip_network("141.101.64.0/18"),
+    ipaddress.ip_network("108.162.192.0/18"),
+    ipaddress.ip_network("190.93.240.0/20"),
+    ipaddress.ip_network("188.114.96.0/20"),
+    ipaddress.ip_network("197.234.240.0/22"),
+    ipaddress.ip_network("198.41.128.0/17"),
+    ipaddress.ip_network("162.158.0.0/15"),
+    ipaddress.ip_network("104.16.0.0/13"),
+    ipaddress.ip_network("104.24.0.0/14"),
+    ipaddress.ip_network("172.64.0.0/13"),
+    ipaddress.ip_network("131.0.72.0/22"),
 )
 
 
@@ -519,8 +553,14 @@ def _allowed_auth_origins(request: Optional[Request] = None) -> set[str]:
             if parsed_norm.hostname:
                 trusted_hosts.add(parsed_norm.hostname.lower().strip("."))
     if request is not None:
-        host_hdr = (request.headers.get("host") or "").strip().lower()
-        if host_hdr:
+        peer_host = request.client.host if request.client else None
+        host_candidates = [request.headers.get("host") or ""]
+        if _is_trusted_proxy_peer(peer_host):
+            host_candidates.insert(0, (request.headers.get("x-forwarded-host") or "").split(",")[0])
+        for raw_host in host_candidates:
+            host_hdr = raw_host.strip().lower()
+            if not host_hdr:
+                continue
             parsed_hdr = urlsplit(f"http://{host_hdr}")
             hdr_hostname = (parsed_hdr.hostname or "").lower().strip(".")
             if hdr_hostname in trusted_hosts:
@@ -606,10 +646,12 @@ async def _enforce_auth_rate_limit(
 
 
 def _extract_request_hostname(request: Optional[Request]) -> Optional[str]:
-    """Extract clean lowercase hostname (without port) from Origin, Host, or Referer."""
+    """Extract clean lowercase hostname (without port) from Origin, trusted X-Forwarded-Host, Host, or Referer."""
     if request is None:
         return None
-    for header_name in ("origin", "host", "referer"):
+    peer_host = request.client.host if request.client else None
+    header_order = ("origin", "x-forwarded-host", "host", "referer") if _is_trusted_proxy_peer(peer_host) else ("origin", "host", "referer")
+    for header_name in header_order:
         raw_val = (request.headers.get(header_name) or "").split(",")[0].strip()
         if not raw_val:
             continue
@@ -618,6 +660,16 @@ def _extract_request_hostname(request: Optional[Request]) -> Optional[str]:
         if parsed.hostname:
             return parsed.hostname.lower().strip(".")
     return None
+
+
+def _normalize_identifier_phone(identifier: str) -> Optional[str]:
+    raw = identifier.strip()
+    if not raw or "@" in raw or not any(ch.isdigit() for ch in raw):
+        return None
+    try:
+        return normalize_phone_number(raw)
+    except ValueError:
+        return None
 
 
 def _parse_allowed_turnstile_hosts(raw_hosts: Optional[str]) -> set[str]:
@@ -779,7 +831,7 @@ class AuthService:
                         if request is not None
                         else None
                     )
-                    base_url = _resolve_app_base_url(resolved_origin)
+                    base_url = _resolve_app_base_url(resolved_origin, request=request)
                     activation_url = f"{base_url}/verify-email?token={quote(raw_token, safe='')}"
                     try:
                         await send_activation_email(
@@ -839,7 +891,10 @@ class AuthService:
         async with async_session_factory() as session:
             async with session.begin():
                 repo = AuthRepository(session)
-                row = await repo.get_by_identifier(payload.identifier, normalized_phone=None)
+                row = await repo.get_by_identifier(
+                    payload.identifier,
+                    normalized_phone=_normalize_identifier_phone(payload.identifier),
+                )
                 if row is None or not verify_password(payload.password, row.password_hash):
                     _audit_auth_event("login.failed", ip=client_ip, identifier=payload.identifier, detail="bad_credentials")
                     raise HTTPException(
@@ -1042,7 +1097,10 @@ class AuthService:
         async with async_session_factory() as session:
             async with session.begin():
                 repo = AuthRepository(session)
-                row = await repo.get_by_identifier(payload.identifier, normalized_phone=None)
+                row = await repo.get_by_identifier(
+                    payload.identifier,
+                    normalized_phone=_normalize_identifier_phone(payload.identifier),
+                )
                 if row is not None and not row.email_verified and row.email:
                     cooldown = _remaining_email_cooldown(row.auth_email_sent_at, 60)
                     if cooldown > 0:
@@ -1062,7 +1120,7 @@ class AuthService:
                     row.auth_email_sent_at = now_dt
                     await session.flush()
 
-                    base_url = _resolve_app_base_url(resolved_origin)
+                    base_url = _resolve_app_base_url(resolved_origin, request=request)
                     activation_url = f"{base_url}/verify-email?token={quote(raw_token, safe='')}"
                     try:
                         await send_activation_email(
@@ -1129,7 +1187,10 @@ class AuthService:
         async with async_session_factory() as session:
             async with session.begin():
                 repo = AuthRepository(session)
-                row = await repo.get_by_identifier(payload.identifier, normalized_phone=None)
+                row = await repo.get_by_identifier(
+                    payload.identifier,
+                    normalized_phone=_normalize_identifier_phone(payload.identifier),
+                )
                 if row is not None and row.is_active and row.email:
                     cooldown = _remaining_email_cooldown(row.auth_email_sent_at, 60)
                     if cooldown == 0:
@@ -1140,7 +1201,7 @@ class AuthService:
                         row.auth_email_sent_at = now_dt
                         await session.flush()
 
-                        base_url = _resolve_app_base_url(resolved_origin)
+                        base_url = _resolve_app_base_url(resolved_origin, request=request)
                         reset_url = f"{base_url}/reset-password?token={quote(raw_token, safe='')}"
                         try:
                             await send_password_reset_email(
