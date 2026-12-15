@@ -8,8 +8,8 @@ export default defineConfig({
     exclude: ['phosphor-svelte'],
   },
   server: {
-    port: 3000,
-    strictPort: true,
+    port: 3001,
+    strictPort: false,
     host: true,
     proxy: {
       '/api': {
@@ -25,7 +25,7 @@ export default defineConfig({
     },
   },
   preview: {
-    port: 3000,
+    port: 3001,
     host: true,
     proxy: {
       '/api': {

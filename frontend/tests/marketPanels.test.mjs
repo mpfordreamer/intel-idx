@@ -418,6 +418,9 @@ test('UI templates enforce circle download badge, hidden partial notices, and em
   assert.match(floatingChat, /<ChatCircleDots/);
   assert.match(floatingChat, /100dvh/);
 
+  const turnstileSrc = readSrc('components/auth/TurnstileWidget.svelte');
+  assert.match(turnstileSrc, /data-cfasync",\s*"false"/);
+
   const i18nSrc = readSrc('lib/i18n.ts');
   assert.doesNotMatch(i18nSrc, /"floating\.tanyaAi": "Tanya Market AI"/);
   assert.doesNotMatch(i18nSrc, /"floating\.tanyaAi": "Ask Market AI"/);
