@@ -539,8 +539,15 @@ def _audit_auth_event(
 def _allowed_auth_origins(request: Optional[Request] = None) -> set[str]:
     settings = get_settings()
     allowed: set[str] = set()
-    trusted_hosts = set(_parse_allowed_turnstile_hosts(settings.TURNSTILE_ALLOWED_HOSTS))
+    explicit_turnstile_hosts = _parse_allowed_turnstile_hosts(settings.TURNSTILE_ALLOWED_HOSTS)
+    trusted_hosts = set(explicit_turnstile_hosts)
     trusted_hosts.update({"localhost", "127.0.0.1", "::1"})
+    for th in explicit_turnstile_hosts:
+        clean_th = th.strip().lower().strip(".")
+        if clean_th and "*" not in clean_th:
+            host_for_url = f"[{clean_th}]" if ":" in clean_th else clean_th
+            allowed.add(f"https://{host_for_url}")
+            allowed.add(f"http://{host_for_url}")
     for candidate in (
         settings.APP_PUBLIC_URL,
         *(settings.APP_PUBLIC_URLS or "").split(","),
@@ -554,18 +561,31 @@ def _allowed_auth_origins(request: Optional[Request] = None) -> set[str]:
                 trusted_hosts.add(parsed_norm.hostname.lower().strip("."))
     if request is not None:
         peer_host = request.client.host if request.client else None
+        is_trusted_proxy = _is_trusted_proxy_peer(peer_host)
+        sec_fetch = (request.headers.get("sec-fetch-site") or "").strip().lower()
         host_candidates = [request.headers.get("host") or ""]
-        if _is_trusted_proxy_peer(peer_host):
-            host_candidates.insert(0, (request.headers.get("x-forwarded-host") or "").split(",")[0])
+        if is_trusted_proxy:
+            xf_host = (request.headers.get("x-forwarded-host") or "").split(",")[0]
+            if xf_host:
+                host_candidates.insert(0, xf_host)
         for raw_host in host_candidates:
             host_hdr = raw_host.strip().lower()
             if not host_hdr:
                 continue
             parsed_hdr = urlsplit(f"http://{host_hdr}")
             hdr_hostname = (parsed_hdr.hostname or "").lower().strip(".")
-            if hdr_hostname in trusted_hosts:
+            if not hdr_hostname:
+                continue
+            # Allow true same-origin requests arriving through a trusted local/Docker/Cloudflare proxy.
+            is_proxy_same_origin = is_trusted_proxy and sec_fetch != "cross-site" and (
+                sec_fetch == "same-origin" or "." in hdr_hostname
+            )
+            if hdr_hostname in trusted_hosts or is_proxy_same_origin:
+                host_for_url = f"[{hdr_hostname}]" if ":" in hdr_hostname else hdr_hostname
                 allowed.add(f"http://{host_hdr}")
                 allowed.add(f"https://{host_hdr}")
+                allowed.add(f"http://{host_for_url}")
+                allowed.add(f"https://{host_for_url}")
     return allowed
 
 
@@ -577,7 +597,14 @@ def _verify_trusted_origin(request: Optional[Request], ip: str, locale: str = "i
     if origin_hdr:
         norm_origin = _normalize_origin(origin_hdr)
         if not norm_origin or norm_origin not in _allowed_auth_origins(request):
-            _audit_auth_event("csrf_blocked", ip=ip, detail=f"untrusted_origin={origin_hdr}")
+            host_dbg = (request.headers.get("host") or "").strip()
+            xfh_dbg = (request.headers.get("x-forwarded-host") or "").strip()
+            peer_dbg = request.client.host if request.client else None
+            _audit_auth_event(
+                "csrf_blocked",
+                ip=ip,
+                detail=f"untrusted_origin={origin_hdr} host={host_dbg} xfh={xfh_dbg} sec_fetch={sec_fetch} peer={peer_dbg}",
+            )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=_pick_msg(
