@@ -80,7 +80,7 @@ export function initMarketStream(assets?: string[]): () => void {
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const host = window.location.hostname || "localhost";
     const targetPort =
-      window.location.port === "3000" || window.location.port === "5173"
+      window.location.port === "3000" || window.location.port === "3001" || window.location.port === "5173"
         ? "8045"
         : (window.location.port || "8045");
     const wsUrl =

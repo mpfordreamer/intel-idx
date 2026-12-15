@@ -128,6 +128,7 @@
       script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
       script.async = true;
       script.defer = true;
+      script.setAttribute("data-cfasync", "false");
       script.addEventListener("load", onLoaded, { once: true });
       script.addEventListener("error", onError, { once: true });
       document.head.appendChild(script);
