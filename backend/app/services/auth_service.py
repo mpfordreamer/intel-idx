@@ -11,6 +11,7 @@ import time
 from typing import Any, Callable, Dict, NoReturn, Optional
 from urllib.parse import quote, urlsplit
 from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import get_settings
 from app.models.auth_model import AuthAccount
@@ -712,6 +713,30 @@ def _parse_allowed_turnstile_hosts(raw_hosts: Optional[str]) -> set[str]:
     return hosts
 
 
+def _raise_auth_unavailable_503(exc: Exception, *, action: str, locale: str = "id") -> NoReturn:
+    """Translate DB outage/recovery or JWT configuration errors into structured HTTP 503."""
+    if isinstance(exc, RuntimeError):
+        logger.error(f"[AUTH_CONFIG_ERROR] {action}: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=_pick_msg(
+                locale,
+                id_msg="Konfigurasi keamanan otentikasi server belum siap. Hubungi administrator.",
+                en_msg="Authentication security configuration is not ready on the server.",
+            ),
+        ) from exc
+
+    logger.error(f"[AUTH_DB_UNAVAILABLE] {action}: {exc}")
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail=_pick_msg(
+            locale,
+            id_msg="Layanan database otentikasi sedang dalam pemulihan. Silakan coba beberapa saat lagi.",
+            en_msg="Authentication database service is recovering. Please try again in a moment.",
+        ),
+    ) from exc
+
+
 class AuthService:
     """Orchestrates account authentication, Gmail activation, password reset, Turnstile, and seed accounts."""
 
@@ -821,79 +846,84 @@ class AuthService:
                 ),
             )
 
-        async with async_session_factory() as session:
-            async with session.begin():
-                repo = AuthRepository(session)
-                if await repo.get_by_username(payload.username):
-                    raise HTTPException(status_code=409, detail="Username sudah digunakan.")
-                if await repo.get_by_email(payload.email):
-                    raise HTTPException(status_code=409, detail="Email sudah terdaftar.")
-                if payload.phone_number and await repo.get_by_phone(payload.phone_number):
-                    raise HTTPException(status_code=409, detail="Nomor telepon sudah terdaftar.")
+        try:
+            async with async_session_factory() as session:
+                async with session.begin():
+                    repo = AuthRepository(session)
+                    if await repo.get_by_username(payload.username):
+                        raise HTTPException(status_code=409, detail="Username sudah digunakan.")
+                    if await repo.get_by_email(payload.email):
+                        raise HTTPException(status_code=409, detail="Email sudah terdaftar.")
+                    if payload.phone_number and await repo.get_by_phone(payload.phone_number):
+                        raise HTTPException(status_code=409, detail="Nomor telepon sudah terdaftar.")
 
-                display_name = (payload.full_name or payload.username).strip()
-                row = await repo.create_account(
-                    username=payload.username,
-                    email=payload.email,
-                    phone_number=payload.phone_number,
-                    full_name=display_name,
-                    password_hash=hash_password(payload.password),
-                    role="member",
-                    is_active=True,
-                    email_verified=not require_verification,
-                )
-                now_dt = datetime.now(timezone.utc)
+                    display_name = (payload.full_name or payload.username).strip()
+                    row = await repo.create_account(
+                        username=payload.username,
+                        email=payload.email,
+                        phone_number=payload.phone_number,
+                        full_name=display_name,
+                        password_hash=hash_password(payload.password),
+                        role="member",
+                        is_active=True,
+                        email_verified=not require_verification,
+                    )
+                    now_dt = datetime.now(timezone.utc)
 
-                if require_verification:
-                    raw_token = secrets.token_urlsafe(32)
-                    ttl_sec = max(300, int(settings.EMAIL_VERIFICATION_TTL_SECONDS or 86400))
-                    row.verification_token_hash = _hash_action_token(raw_token)
-                    row.verification_expires_at = now_dt + timedelta(seconds=ttl_sec)
-                    row.auth_email_sent_at = now_dt
+                    if require_verification:
+                        raw_token = secrets.token_urlsafe(32)
+                        ttl_sec = max(300, int(settings.EMAIL_VERIFICATION_TTL_SECONDS or 86400))
+                        row.verification_token_hash = _hash_action_token(raw_token)
+                        row.verification_expires_at = now_dt + timedelta(seconds=ttl_sec)
+                        row.auth_email_sent_at = now_dt
+                        await session.flush()
+                        await session.refresh(row)
+
+                        resolved_origin = origin_hint or (
+                            request.headers.get("origin") or request.headers.get("referer")
+                            if request is not None
+                            else None
+                        )
+                        base_url = _resolve_app_base_url(resolved_origin, request=request)
+                        activation_url = f"{base_url}/verify-email?token={quote(raw_token, safe='')}"
+                        try:
+                            await send_activation_email(
+                                recipient=row.email or payload.email,
+                                full_name=row.full_name,
+                                activation_url=activation_url,
+                                ttl_seconds=ttl_sec,
+                                locale=payload.locale,
+                            )
+                        except Exception as exc:
+                            _raise_email_delivery_503(
+                                exc,
+                                action="register_activation",
+                                recipient=row.email or payload.email,
+                                locale=payload.locale,
+                            )
+
+                        _audit_auth_event("register.pending_verification", ip=client_ip, account_id=row.id, identifier=row.username)
+                        return RegisterResponse(
+                            status="verification_required",
+                            requires_email_verification=True,
+                            email=row.email,
+                            message=_pick_msg(
+                                payload.locale,
+                                id_msg=f"Tautan aktivasi telah dikirim ke {row.email}. Cek kotak masuk atau folder spam Anda.",
+                                en_msg=f"An activation link has been sent to {row.email}. Please check your inbox or spam folder.",
+                            ),
+                            account=to_account_out(row),
+                        )
+
+                    row.last_login_at = now_dt
                     await session.flush()
                     await session.refresh(row)
-
-                    resolved_origin = origin_hint or (
-                        request.headers.get("origin") or request.headers.get("referer")
-                        if request is not None
-                        else None
-                    )
-                    base_url = _resolve_app_base_url(resolved_origin, request=request)
-                    activation_url = f"{base_url}/verify-email?token={quote(raw_token, safe='')}"
-                    try:
-                        await send_activation_email(
-                            recipient=row.email or payload.email,
-                            full_name=row.full_name,
-                            activation_url=activation_url,
-                            ttl_seconds=ttl_sec,
-                            locale=payload.locale,
-                        )
-                    except Exception as exc:
-                        _raise_email_delivery_503(
-                            exc,
-                            action="register_activation",
-                            recipient=row.email or payload.email,
-                            locale=payload.locale,
-                        )
-
-                    _audit_auth_event("register.pending_verification", ip=client_ip, account_id=row.id, identifier=row.username)
-                    return RegisterResponse(
-                        status="verification_required",
-                        requires_email_verification=True,
-                        email=row.email,
-                        message=_pick_msg(
-                            payload.locale,
-                            id_msg=f"Tautan aktivasi telah dikirim ke {row.email}. Cek kotak masuk atau folder spam Anda.",
-                            en_msg=f"An activation link has been sent to {row.email}. Please check your inbox or spam folder.",
-                        ),
-                        account=to_account_out(row),
-                    )
-
-                row.last_login_at = now_dt
-                await session.flush()
-                await session.refresh(row)
-                account_out = to_account_out(row)
-                token, ttl = issue_access_token(row)
+                    account_out = to_account_out(row)
+                    token, ttl = issue_access_token(row)
+        except HTTPException:
+            raise
+        except (RuntimeError, SQLAlchemyError, OSError) as exc:
+            _raise_auth_unavailable_503(exc, action="register", locale=payload.locale)
 
         _audit_auth_event("register.created", ip=client_ip, account_id=account_out.id, identifier=account_out.username)
         return RegisterResponse(
@@ -915,37 +945,42 @@ class AuthService:
         _verify_trusted_origin(request, client_ip)
         await _enforce_auth_rate_limit("login", client_ip, max_requests=5, window_seconds=60)
         await self._verify_turnstile_if_needed(payload.turnstile_token, client_ip, request=request)
-        async with async_session_factory() as session:
-            async with session.begin():
-                repo = AuthRepository(session)
-                row = await repo.get_by_identifier(
-                    payload.identifier,
-                    normalized_phone=_normalize_identifier_phone(payload.identifier),
-                )
-                if row is None or not verify_password(payload.password, row.password_hash):
-                    _audit_auth_event("login.failed", ip=client_ip, identifier=payload.identifier, detail="bad_credentials")
-                    raise HTTPException(
-                        status_code=status.HTTP_401_UNAUTHORIZED,
-                        detail="Username / email atau kata sandi salah.",
+        try:
+            async with async_session_factory() as session:
+                async with session.begin():
+                    repo = AuthRepository(session)
+                    row = await repo.get_by_identifier(
+                        payload.identifier,
+                        normalized_phone=_normalize_identifier_phone(payload.identifier),
                     )
-                if not row.is_active:
-                    _audit_auth_event("login.blocked", ip=client_ip, account_id=row.id, identifier=row.username, detail="inactive")
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="Akun Anda sedang dinonaktifkan.",
-                    )
-                if not row.email_verified:
-                    _audit_auth_event("login.blocked", ip=client_ip, account_id=row.id, identifier=row.username, detail="email_unverified")
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="Email belum diaktivasi. Cek Gmail Anda atau kirim ulang email aktivasi.",
-                    )
-                now_dt = datetime.now(timezone.utc)
-                row.last_login_at = now_dt
-                await session.flush()
-                await session.refresh(row)
-                account_out = to_account_out(row)
-                token, ttl = issue_access_token(row)
+                    if row is None or not verify_password(payload.password, row.password_hash):
+                        _audit_auth_event("login.failed", ip=client_ip, identifier=payload.identifier, detail="bad_credentials")
+                        raise HTTPException(
+                            status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="Username / email atau kata sandi salah.",
+                        )
+                    if not row.is_active:
+                        _audit_auth_event("login.blocked", ip=client_ip, account_id=row.id, identifier=row.username, detail="inactive")
+                        raise HTTPException(
+                            status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Akun Anda sedang dinonaktifkan.",
+                        )
+                    if not row.email_verified:
+                        _audit_auth_event("login.blocked", ip=client_ip, account_id=row.id, identifier=row.username, detail="email_unverified")
+                        raise HTTPException(
+                            status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Email belum diaktivasi. Cek Gmail Anda atau kirim ulang email aktivasi.",
+                        )
+                    now_dt = datetime.now(timezone.utc)
+                    row.last_login_at = now_dt
+                    await session.flush()
+                    await session.refresh(row)
+                    account_out = to_account_out(row)
+                    token, ttl = issue_access_token(row)
+        except HTTPException:
+            raise
+        except (RuntimeError, SQLAlchemyError, OSError) as exc:
+            _raise_auth_unavailable_503(exc, action="login")
 
         _audit_auth_event("login.success", ip=client_ip, account_id=account_out.id, identifier=account_out.username)
         return AuthSessionResponse(
@@ -1404,19 +1439,24 @@ _auth_service = AuthService()
 
 
 async def get_optional_account(request: Request) -> Optional[AuthAccount]:
-    token = extract_bearer_or_cookie_token(request)
-    if not token:
-        return None
-    claims = decode_access_token(token)
-    if not claims or not claims.get("sub"):
-        return None
-    if await is_token_revoked(claims):
-        return None
+    """Resolve optional session account without failing `/auth/session` on transient DB errors."""
     try:
-        account_id = int(claims["sub"])
-    except (TypeError, ValueError):
+        token = extract_bearer_or_cookie_token(request)
+        if not token:
+            return None
+        claims = decode_access_token(token)
+        if not claims or not claims.get("sub"):
+            return None
+        if await is_token_revoked(claims):
+            return None
+        try:
+            account_id = int(claims["sub"])
+        except (TypeError, ValueError):
+            return None
+        account = await _auth_service.get_account_by_id(account_id)
+    except Exception as exc:
+        logger.warning(f"[AUTH_SESSION_DEGRADED] Optional session lookup failed, falling back to unauthenticated: {exc}")
         return None
-    account = await _auth_service.get_account_by_id(account_id)
     if account is None or not account.is_active or not getattr(account, "email_verified", True):
         return None
     return account
