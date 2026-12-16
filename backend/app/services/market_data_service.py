@@ -670,7 +670,7 @@ class MarketDataService:
         if not pair:
             return None
         base_ccy, quote_ccy = pair
-        days = {'5d': 10, '1mo': 35, '3mo': 95, 'ytd': 366, '1y': 370, '2y': 735, '3y': 1100, '5y': 1830}.get(
+        days = {'1d': 10, '5d': 14, '1mo': 35, '3mo': 95, 'ytd': 366, '1y': 370, '2y': 735, '3y': 1100, '5y': 1830}.get(
             lookback.lower().strip(), 95,
         )
         today = datetime.now(timezone.utc).date()
@@ -751,24 +751,77 @@ class MarketDataService:
                     return built
         except Exception:
             pass
-        if interval == '1d':
-            try:
-                from app.services.realtime_stream_service import fetch_stooq_historical_bars
-                stooq_bars = await fetch_stooq_historical_bars(sym, timeframe='5Y' if lookback in ('2y', '3y', '5y') else '1Y')
-                if stooq_bars:
-                    filtered = [b for b in stooq_bars if int(b.get('time', 0)) >= min_ts]
-                    return cls._build_strict_result_from_bars(
-                        ticker=sym,
-                        provider_symbol=provider_symbol,
-                        source='stooq_historical_csv',
-                        market=market,
-                        raw_bars=filtered,
-                        tz_name=tz_name,
-                        currency=currency,
-                    )
-            except Exception:
-                pass
+        stooq_tf = '1M' if lookback.lower().strip() in ('1d', '5d') else cnbc_tf
+        try:
+            from app.services.realtime_stream_service import fetch_stooq_historical_bars
+            stooq_bars = await fetch_stooq_historical_bars(sym, timeframe=stooq_tf)
+            if stooq_bars:
+                filtered = ([b for b in stooq_bars if int(b.get('time', 0)) >= min_ts] if min_ts
+                            else stooq_bars[-7:])
+                return cls._build_strict_result_from_bars(
+                    ticker=sym,
+                    provider_symbol=provider_symbol,
+                    source='stooq_historical_csv',
+                    market=market,
+                    raw_bars=filtered,
+                    tz_name=tz_name,
+                    currency=currency,
+                )
+        except Exception:
+            pass
         return None
+
+    @classmethod
+    async def _derive_from_cached_daily_history(
+        cls,
+        market: str | None,
+        provider_symbol: str,
+        interval: str,
+        lookback: str,
+    ) -> DailyHistoryResult | None:
+        """Reuse already-verified cached daily bars (1d:2y/3mo) across chart timeframes without fabricating prices."""
+        if interval == '1d' and lookback in ('2y', '3mo'):
+            return None
+        source_hist: DailyHistoryResult | None = None
+        for base_range in ('2y', '3mo'):
+            base_key = f'market_history:v1:{market}:{provider_symbol}:1d:{base_range}'
+            mem_hit = cls._strict_last.get(base_key)
+            if mem_hit and mem_hit.bars:
+                source_hist = mem_hit
+                break
+            try:
+                cached = await YahooRateLimiterAndCache.get_cached(base_key)
+                if isinstance(cached, dict):
+                    parsed = DailyHistoryResult.model_validate(cached)
+                    if parsed.bars:
+                        source_hist = parsed
+                        break
+            except Exception:
+                continue
+        if not source_hist or not source_hist.bars:
+            return None
+        lb = lookback.lower().strip()
+        bars = sorted(source_hist.bars, key=lambda b: b.time)
+        latest_ts = bars[-1].time
+        if lb == '1d':
+            sliced = bars[-5:]
+        elif lb == '5d':
+            sliced = bars[-7:]
+        elif lb == 'ytd':
+            yr = datetime.fromtimestamp(latest_ts, timezone.utc).year
+            jan1 = int(datetime(yr, 1, 1, tzinfo=timezone.utc).timestamp())
+            sliced = [b for b in bars if b.time >= jan1] or bars[-30:]
+        else:
+            span_days = {'1mo': 35, '3mo': 95, '1y': 370, '2y': 735, '3y': 1100, '5y': 1830}.get(lb, 370)
+            cutoff = latest_ts - (span_days * 86400)
+            sliced = [b for b in bars if b.time >= cutoff] or bars
+        if not sliced:
+            return None
+        return source_hist.model_copy(deep=True, update={
+            'bars': sliced,
+            'availability': 'stale',
+            'reason': 'stale_cached_daily',
+        })
 
     @classmethod
     async def _strict_history(
@@ -824,6 +877,9 @@ class MarketDataService:
                 return fallback.model_copy(deep=True, update={
                     'availability': 'stale', 'reason': result.reason or 'provider_unavailable',
                 })
+            derived = await cls._derive_from_cached_daily_history(market, provider_symbol, interval, lookback)
+            if derived and derived.bars:
+                return derived
             return result
 
     @classmethod

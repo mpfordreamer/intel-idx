@@ -333,11 +333,15 @@ export const stockGridService = {
       && data.timestamps?.length === data.points?.length
       && data.points?.every(Number.isFinite) && data.timestamps?.every(Number.isFinite),
     );
-    if (asset && !forceRefresh) {
+    let staleBrowserCached: TimeframeChartResponse | null = null;
+    if (asset) {
       try {
         const cached = await getAssetTimeframeChart(asset, cacheKey);
-        if (cached && genuine(cached) && Date.now() - cached.cached_at < 300_000) {
-          return { ...cached, status: 'success' } as TimeframeChartResponse;
+        if (cached && genuine(cached)) {
+          if (!forceRefresh && Date.now() - cached.cached_at < 300_000) {
+            return { ...cached, status: 'success' } as TimeframeChartResponse;
+          }
+          staleBrowserCached = { ...cached, status: 'success', availability: 'stale', reason: null } as TimeframeChartResponse;
         }
       } catch { /* Cache failure must not stop the source request. */ }
     }
@@ -347,22 +351,28 @@ export const stockGridService = {
     if (strict) query.set('strict_data', 'true');
     const fetchSym = sym === 'USD/IDR' || sym === 'USDIDR' ? 'USDIDR' : encodeURIComponent(sym);
     const endpoint = `/api/v1/macro/charts/${fetchSym}?${query}`;
-    let request = chartInFlight.get(endpoint);
-    if (!request) {
-      request = apiFetch<TimeframeChartResponse>(endpoint).finally(() => chartInFlight.delete(endpoint));
-      chartInFlight.set(endpoint, request);
+    try {
+      let request = chartInFlight.get(endpoint);
+      if (!request) {
+        request = apiFetch<TimeframeChartResponse>(endpoint).finally(() => chartInFlight.delete(endpoint));
+        chartInFlight.set(endpoint, request);
+      }
+      const fresh = await request;
+      if (strict && !genuine(fresh)) {
+        if (staleBrowserCached) return staleBrowserCached;
+        return { ...fresh, status: 'unavailable', ticker: sym, timeframe: tf, currency: fresh?.currency || '',
+          source: 'unavailable', points: [], timestamps: [], candles: [], volume_points: [], current_price: null, min_val: null, max_val: null,
+          as_of: null, fear_greed: null, availability: 'unavailable', reason: fresh?.reason || 'Verified timestamped market data is unavailable.',
+          volume_kind: 'unavailable', volume_unit: null, volume_source: null, volume_reason: fresh?.volume_reason || 'Verified volume is unavailable.' };
+      }
+      if (asset && genuine(fresh)) {
+        try { await saveAssetTimeframeChart(asset, cacheKey, fresh); } catch { /* Genuine data remains usable when browser storage fails. */ }
+      }
+      return fresh;
+    } catch (err) {
+      if (staleBrowserCached) return staleBrowserCached;
+      throw err;
     }
-    const fresh = await request;
-    if (strict && !genuine(fresh)) {
-      return { ...fresh, status: 'unavailable', ticker: sym, timeframe: tf, currency: fresh?.currency || '',
-        source: 'unavailable', points: [], timestamps: [], candles: [], volume_points: [], current_price: null, min_val: null, max_val: null,
-        as_of: null, fear_greed: null, availability: 'unavailable', reason: fresh?.reason || 'Verified timestamped market data is unavailable.',
-        volume_kind: 'unavailable', volume_unit: null, volume_source: null, volume_reason: fresh?.volume_reason || 'Verified volume is unavailable.' };
-    }
-    if (asset && genuine(fresh)) {
-      try { await saveAssetTimeframeChart(asset, cacheKey, fresh); } catch { /* Genuine data remains usable when browser storage fails. */ }
-    }
-    return fresh;
   },
 
   /**
