@@ -41,6 +41,73 @@ setup_logging()
 logger = get_logger("app.main")
 
 
+async def ensure_auth_schema(
+    max_attempts: int | None = None,
+    retry_delay: float = 2.5,
+) -> bool:
+    """Idempotently ensure SQLAlchemy tables, auth_accounts columns, seeds, and AI setup are ready."""
+    from sqlalchemy import text
+    from app.models import Base
+
+    attempts = max_attempts if max_attempts is not None else (5 if str(settings.ENVIRONMENT).lower() == "production" else 1)
+    attempts = max(1, attempts)
+
+    for attempt in range(1, attempts + 1):
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+                await conn.execute(text("ALTER TABLE IF EXISTS realtime_market_quotes ADD COLUMN IF NOT EXISTS custom_metrics JSONB DEFAULT '[]'::jsonb;"))
+                await conn.execute(text("ALTER TABLE IF EXISTS realtime_market_quotes ALTER COLUMN market_cap TYPE VARCHAR(100);"))
+                await conn.execute(text("ALTER TABLE IF EXISTS market_intelligence_snapshots ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();"))
+                await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS phone_number VARCHAR(25);"))
+                await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE;"))
+                await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS verification_token_hash VARCHAR(64);"))
+                await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS verification_expires_at TIMESTAMP WITH TIME ZONE;"))
+                await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS reset_token_hash VARCHAR(64);"))
+                await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS reset_expires_at TIMESTAMP WITH TIME ZONE;"))
+                await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS auth_email_sent_at TIMESTAMP WITH TIME ZONE;"))
+            logger.info("Database schema and patches verified (realtime_market_quotes, market_intelligence_snapshots, auth_accounts).")
+
+            try:
+                from app.services.auth_service import AuthService
+                await AuthService.ensure_seed_accounts()
+            except Exception as seed_exc:
+                logger.warning(f"Auth seed check skipped: {seed_exc}")
+
+            try:
+                from app.services.admin_service import load_persisted_ai_setup
+                await load_persisted_ai_setup()
+            except Exception as ai_exc:
+                logger.warning(f"Persisted AI setup load skipped: {ai_exc}")
+
+            return True
+        except Exception as dbe:
+            err_lower = str(dbe).lower()
+            is_transient = any(
+                marker in err_lower
+                for marker in (
+                    "recovery mode",
+                    "not yet accepting connections",
+                    "connection refused",
+                    "could not connect",
+                    "timed out",
+                    "timeout",
+                )
+            )
+            if is_transient and attempt < attempts:
+                logger.warning(
+                    f"[STARTUP_SCHEMA_RETRY] Attempt {attempt}/{attempts} waiting for PostgreSQL readiness: {dbe}"
+                )
+                await asyncio.sleep(retry_delay)
+                continue
+            logger.error(
+                f"[STARTUP_SCHEMA_ERROR] Database schema initialization failed after {attempt} attempt(s): {dbe}"
+            )
+            return False
+
+    return False
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
@@ -53,42 +120,7 @@ async def lifespan(app: FastAPI):
         debug=settings.DEBUG,
     )
     await init_http_client()
-    
-    # Ensure database schema is up-to-date
-    try:
-        from app.models import Base
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
-        logger.info("Base metadata tables checked.")
-    except Exception as dbe:
-        logger.warning(f"Database schema auto-creation check: {dbe}")
-
-    try:
-        from sqlalchemy import text
-        async with engine.begin() as conn:
-            await conn.execute(text("ALTER TABLE IF EXISTS realtime_market_quotes ADD COLUMN IF NOT EXISTS custom_metrics JSONB DEFAULT '[]'::jsonb;"))
-            await conn.execute(text("ALTER TABLE IF EXISTS realtime_market_quotes ALTER COLUMN market_cap TYPE VARCHAR(100);"))
-            await conn.execute(text("ALTER TABLE IF EXISTS market_intelligence_snapshots ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();"))
-            await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS phone_number VARCHAR(25);"))
-            await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE;"))
-            await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS verification_token_hash VARCHAR(64);"))
-            await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS verification_expires_at TIMESTAMP WITH TIME ZONE;"))
-            await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS reset_token_hash VARCHAR(64);"))
-            await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS reset_expires_at TIMESTAMP WITH TIME ZONE;"))
-            await conn.execute(text("ALTER TABLE IF EXISTS auth_accounts ADD COLUMN IF NOT EXISTS auth_email_sent_at TIMESTAMP WITH TIME ZONE;"))
-        logger.info("Database schema patches verified (realtime_market_quotes, market_intelligence_snapshots, auth_accounts).")
-        try:
-            from app.services.auth_service import AuthService
-            await AuthService.ensure_seed_accounts()
-        except Exception as seed_exc:
-            logger.warning(f"Auth seed check skipped: {seed_exc}")
-        try:
-            from app.services.admin_service import load_persisted_ai_setup
-            await load_persisted_ai_setup()
-        except Exception as ai_exc:
-            logger.warning(f"Persisted AI setup load skipped: {ai_exc}")
-    except Exception as dbe:
-        logger.warning(f"Database schema patch check: {dbe}")
+    await ensure_auth_schema()
 
     if settings.ENABLE_BACKGROUND_WORKER:
         async def _init_realtime_data_pipeline():
