@@ -132,3 +132,25 @@ export function buildDesktopLauncherHtml(
     content,
   };
 }
+
+export function resolveMarketStreamWsUrl(opts: {
+  protocol?: string;
+  hostname?: string;
+  port?: string;
+  host?: string;
+  envWsUrl?: string;
+}): string {
+  const override = String(opts.envWsUrl || '').trim();
+  if (override) return override;
+  const wsProto = opts.protocol === 'https:' ? 'wss:' : 'ws:';
+  const hostname = (opts.hostname || 'localhost').trim().toLowerCase();
+  const port = String(opts.port || '').trim();
+  const isLocalDevPort =
+    (hostname === 'localhost' || hostname === '127.0.0.1') &&
+    (port === '3000' || port === '3001' || port === '5173');
+  if (isLocalDevPort) {
+    return `${wsProto}//${hostname}:8045/ws/market-stream`;
+  }
+  const hostHeader = (opts.host || (port ? `${hostname}:${port}` : hostname)).trim();
+  return `${wsProto}//${hostHeader}/ws/market-stream`;
+}

@@ -32,6 +32,13 @@ async def _initial_sync_and_warmup() -> None:
     except Exception as oe:
         logger.warning(f"Worker market overview warmup failed: {oe}")
 
+    try:
+        from app.services.market_data_service import MarketDataService
+        for hero_sym, hero_mkt in (("IHSG", "index"), ("SPX", "index"), ("USD/IDR", "forex")):
+            await MarketDataService._strict_history(hero_sym, hero_mkt, "1wk", "1y", force_refresh=False)
+    except Exception as he:
+        logger.debug(f"Worker hero 1Y chart warmup skipped: {he}")
+
     await asyncio.sleep(3)
     try:
         root_cache = Path(__file__).resolve().parent.parent / "cache"
