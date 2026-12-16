@@ -142,8 +142,12 @@ export function formatMarketTime(
 
 const MARKET_REASON_LABELS: Record<string, { id: string; en: string }> = {
   provider_rate_limited: {
-    id: 'Penyedia data membatasi permintaan sementara; data terverifikasi terakhir ditampilkan.',
-    en: 'Data provider temporarily rate-limited requests; showing latest verified data.',
+    id: 'Sumber data sedang menyelaraskan antrean permintaan; data terverifikasi terakhir ditampilkan.',
+    en: 'Market data source is syncing request queue; showing latest verified data.',
+  },
+  stale_cached_daily: {
+    id: 'Menampilkan riwayat harian terverifikasi terakhir.',
+    en: 'Showing latest verified daily history.',
   },
   provider_unavailable: {
     id: 'Sumber data pasar sedang tidak dapat dijangkau sementara.',

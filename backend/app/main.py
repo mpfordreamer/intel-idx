@@ -606,6 +606,34 @@ def create_app(frontend_dir: Path | None = None) -> FastAPI:
             return FileResponse(html_file, headers=NO_CACHE_HEADERS)
         return JSONResponse(status_code=404, content={"detail": "Article not found"})
 
+    def _find_frontend_root_file(filename: str) -> Path | None:
+        for candidate in (
+            resolved_frontend_dir / "out" / filename,
+            resolved_frontend_dir / "static" / filename,
+            resolved_frontend_dir / filename,
+        ):
+            if candidate.exists() and candidate.is_file():
+                return candidate
+        return None
+
+    @application.get("/manifest.webmanifest", include_in_schema=False)
+    async def serve_webmanifest():
+        manifest_file = _find_frontend_root_file("manifest.webmanifest")
+        if manifest_file is not None:
+            return FileResponse(manifest_file, media_type="application/manifest+json", headers=NO_CACHE_HEADERS)
+        return JSONResponse(status_code=404, content={"detail": "Web manifest not found"})
+
+    @application.get("/sw.js", include_in_schema=False)
+    async def serve_service_worker():
+        sw_file = _find_frontend_root_file("sw.js")
+        if sw_file is not None:
+            return FileResponse(
+                sw_file,
+                media_type="application/javascript",
+                headers={**NO_CACHE_HEADERS, "Service-Worker-Allowed": "/"},
+            )
+        return JSONResponse(status_code=404, content={"detail": "Service worker not found"})
+
     @application.get("/favicon.ico", include_in_schema=False)
     async def serve_favicon():
         for fav in (
