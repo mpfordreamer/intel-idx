@@ -3,6 +3,7 @@ services:
     image: postgres:16-alpine
     container_name: idx_intel_postgres
     restart: unless-stopped
+    shm_size: 256mb
     env_file:
       - .dockerenv
     environment:
@@ -17,6 +18,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+      start_period: 30s
 
   redis:
     image: redis:7-alpine
