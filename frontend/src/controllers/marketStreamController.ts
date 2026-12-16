@@ -4,6 +4,7 @@
  */
 
 import { writable } from 'svelte/store';
+import { resolveMarketStreamWsUrl } from '../utils/marketRoutes';
 import {
   saveAssetLiveQuote,
   getAssetLiveQuote,
@@ -77,15 +78,13 @@ export function initMarketStream(assets?: string[]): () => void {
       return;
     }
 
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const host = window.location.hostname || "localhost";
-    const targetPort =
-      window.location.port === "3000" || window.location.port === "3001" || window.location.port === "5173"
-        ? "8045"
-        : (window.location.port || "8045");
-    const wsUrl =
-      (typeof import.meta !== "undefined" && import.meta.env && import.meta.env.VITE_WS_URL) ||
-      `${protocol}//${host}:${targetPort}/ws/market-stream`;
+    const wsUrl = resolveMarketStreamWsUrl({
+      protocol: window.location.protocol,
+      hostname: window.location.hostname,
+      port: window.location.port,
+      host: window.location.host,
+      envWsUrl: (typeof import.meta !== "undefined" && import.meta.env && import.meta.env.VITE_WS_URL) || "",
+    });
 
     try {
       ws = new WebSocket(wsUrl);
