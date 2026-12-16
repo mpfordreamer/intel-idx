@@ -26,6 +26,7 @@ import {
   isTerminalRoute,
   shouldShowDesktopBanner,
   buildDesktopLauncherHtml,
+  resolveMarketStreamWsUrl,
 } from '../src/utils/marketRoutes.ts';
 
 const candle = (volume, close = 10) => ({time: 100, open: close, high: close, low: close, close, volume});
@@ -356,7 +357,7 @@ test('UI templates enforce circle download badge, hidden partial notices, and em
   const hero = readSrc('components/stocks/MarketChartHero.svelte');
   assert.doesNotMatch(hero, /availability === 'partial'/);
   assert.doesNotMatch(hero, /atau parsial/);
-  assert.match(hero, /chartError \|\| chartResponse\?\.availability === 'stale'/);
+  assert.match(hero, /points\.length > 0 && chartResponse\?\.availability === 'stale'/);
 
   const chatCtrl = readSrc('controllers/chatController.ts');
   assert.match(chatCtrl, /export const chatMessages = writable<ChatMessage\[\]>\(\[\]\)/);
@@ -427,19 +428,66 @@ test('UI templates enforce circle download badge, hidden partial notices, and em
   assert.doesNotMatch(i18nSrc, /"floating\.tanyaAi": "Ask Market AI"/);
   assert.equal((i18nSrc.match(/"floating\.tanyaAi": "AlterAI Market"/g) || []).length, 2);
 
-  // P8: Positive investor-friendly mapping of internal reason codes (ID & EN)
-  assert.match(formatMarketReason('provider_rate_limited', 'id') || '', /membatasi permintaan/i);
-  assert.match(formatMarketReason('provider_rate_limited', 'en') || '', /rate-limited/i);
-  assert.doesNotMatch(formatMarketReason('provider_rate_limited', 'id') || '', /_/);
+  // P8: Positive investor-friendly mapping of internal reason codes (ID & EN) without 'limited' text
+  assert.match(formatMarketReason('provider_rate_limited', 'id') || '', /menyelaraskan antrean/i);
+  assert.match(formatMarketReason('provider_rate_limited', 'en') || '', /syncing request queue/i);
+  assert.doesNotMatch(formatMarketReason('provider_rate_limited', 'id') || '', /limited|membatasi|_/i);
+  assert.doesNotMatch(formatMarketReason('provider_rate_limited', 'en') || '', /limited|_/i);
+  assert.match(formatMarketReason('stale_cached_daily', 'id') || '', /harian terverifikasi/i);
   assert.match(formatMarketReason('provider_unavailable', 'id') || '', /tidak dapat dijangkau/i);
   assert.match(formatMarketReason('history_deadline_exceeded', 'en') || '', /timed out/i);
 
-  // N6: Unknown internal snake_case sanitized, blank/null returns null, UI reads helper cleanly
+  // N6: Unknown internal snake_case sanitized, blank/null returns null, UI guards valid charts
   assert.equal(formatMarketReason(null, 'id'), null);
   assert.equal(formatMarketReason('   ', 'en'), null);
   assert.doesNotMatch(formatMarketReason('some_internal_snake_code', 'id') || '', /_/);
   const heroSrc = readSrc('components/stocks/MarketChartHero.svelte');
   const tableSrc = readSrc('components/stocks/MarketPerformanceTable.svelte');
   assert.match(heroSrc, /formatMarketReason\(chartError,\s*\$language\)/);
+  assert.match(heroSrc, /points\.length > 0 && chartResponse\?\.availability === 'stale'/);
   assert.match(tableSrc, /formatMarketReason\(row\.reason,\s*\$language\)/);
+});
+
+test('server and local WebSocket stream URL resolution never appends :8045 on production HTTPS', () => {
+  // Positive production HTTPS domain (port === "")
+  assert.equal(
+    resolveMarketStreamWsUrl({
+      protocol: 'https:',
+      hostname: 'alteraimarket.com',
+      port: '',
+      host: 'alteraimarket.com',
+    }),
+    'wss://alteraimarket.com/ws/market-stream',
+  );
+  // Positive local Vite dev server (port 3001 / 3000 / 5173)
+  assert.equal(
+    resolveMarketStreamWsUrl({
+      protocol: 'http:',
+      hostname: 'localhost',
+      port: '3001',
+      host: 'localhost:3001',
+    }),
+    'ws://localhost:8045/ws/market-stream',
+  );
+  // Explicit VITE_WS_URL override wins
+  assert.equal(
+    resolveMarketStreamWsUrl({
+      protocol: 'https:',
+      hostname: 'alteraimarket.com',
+      port: '',
+      host: 'alteraimarket.com',
+      envWsUrl: 'wss://stream.alteraimarket.com/ws/market-stream',
+    }),
+    'wss://stream.alteraimarket.com/ws/market-stream',
+  );
+  // Explicit non-standard IP port (e.g. direct VPS :8045) preserved without double port
+  assert.equal(
+    resolveMarketStreamWsUrl({
+      protocol: 'http:',
+      hostname: '43.156.248.9',
+      port: '8045',
+      host: '43.156.248.9:8045',
+    }),
+    'ws://43.156.248.9:8045/ws/market-stream',
+  );
 });
