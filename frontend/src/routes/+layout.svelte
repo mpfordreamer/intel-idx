@@ -5,7 +5,12 @@
   import { page } from '$app/stores';
   import FloatingTanyaAI from '../components/common/FloatingTanyaAI.svelte';
   import DesktopAppFloating from '../components/common/DesktopAppFloating.svelte';
-  import { isTerminalRoute } from '../utils/marketRoutes';
+  import {
+    isAuthRoute,
+    isDesktopAppMode,
+    isTerminalRoute,
+    resolveDesktopAppRedirect,
+  } from '../utils/marketRoutes';
   import {
     authState,
     getAccountBackTarget,
@@ -16,6 +21,7 @@
   } from '../controllers/authController';
 
   let modeSynced = false;
+  let desktopApp = false;
 
   function syncTerminalTheme(active: boolean): void {
     if (typeof document === 'undefined') return;
@@ -24,6 +30,7 @@
   }
 
   onMount(() => {
+    desktopApp = isDesktopAppMode();
     void initAuthSession();
     lastVisitedPath.set(getAccountBackTarget());
     recordLastVisitedRoute(`${window.location.pathname}${window.location.search}`);
@@ -39,6 +46,9 @@
   });
 
   afterNavigate(({ from, to }) => {
+    if (isDesktopAppMode()) {
+      desktopApp = true;
+    }
     if (from?.url) {
       recordLastVisitedRoute(`${from.url.pathname}${from.url.search}`);
     }
@@ -52,14 +62,18 @@
     syncTerminalTheme(inTerminal);
   }
 
-  $: isAuthScreen =
-    $page.url.pathname === '/login' ||
-    $page.url.pathname === '/register' ||
-    $page.url.pathname === '/forgot-password' ||
-    $page.url.pathname === '/reset-password' ||
-    $page.url.pathname === '/verify-email';
+  $: isAuthScreen = isAuthRoute($page.url.pathname);
+  $: isDesktopAllowedSurface =
+    isAuthScreen || inTerminal || $page.url.pathname === '/chat' || $page.url.pathname.startsWith('/chat/');
+  $: hidePageForDesktopRedirect = desktopApp && !isDesktopAllowedSurface;
+  $: desktopRedirectTarget =
+    typeof window !== 'undefined' && desktopApp && $authState.initialized
+      ? resolveDesktopAppRedirect($page.url.pathname, $authState.authenticated, true)
+      : null;
 
-  $: if (
+  $: if (desktopRedirectTarget) {
+    void goto(desktopRedirectTarget, { replaceState: true });
+  } else if (
     typeof window !== 'undefined' &&
     $authState.initialized &&
     !$authState.authenticated &&
@@ -70,11 +84,13 @@
 </script>
 
 <div class:terminal-shell={inTerminal}>
-  <slot />
+  {#if !hidePageForDesktopRedirect}
+    <slot />
+  {/if}
 </div>
 
-{#if !isAuthScreen}
-  {#if $authState.initialized && $authState.authenticated && inTerminal}
+{#if !isAuthScreen && !hidePageForDesktopRedirect}
+  {#if $authState.initialized && $authState.authenticated && inTerminal && !desktopApp}
     <DesktopAppFloating />
   {/if}
   <FloatingTanyaAI />
