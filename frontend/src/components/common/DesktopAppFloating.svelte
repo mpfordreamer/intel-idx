@@ -10,6 +10,7 @@
     getDesktopDownloadLabel,
     shouldShowDesktopBanner,
     isTerminalRoute,
+    isDesktopAppMode,
     type DesktopOsPlatform,
   } from '../../utils/marketRoutes';
 
@@ -38,9 +39,7 @@
 
     if (typeof window !== 'undefined') {
       detectedPlatform = detectDesktopPlatform(navigator.userAgent);
-      isStandalone =
-        window.matchMedia('(display-mode: standalone)').matches ||
-        Boolean((navigator as any).standalone);
+      isStandalone = isDesktopAppMode();
 
       const handleBeforeInstall = (e: Event) => {
         e.preventDefault();

@@ -112,7 +112,6 @@
               </th>
             {/each}
             <th scope="col" class="hidden lg:table-cell py-3 px-3 font-semibold">{variant === 'indices' ? $t('market.trend') : $t('market.range52w')}</th>
-            <th scope="col" class="py-3 px-3 text-right"><span class="sr-only">{$t('market.details')}</span></th>
           </tr>
         </thead>
         <tbody class="divide-y divide-white/5">
@@ -181,53 +180,6 @@
                 {:else}
                   <span class="text-slate-500">{$t('market.na')}</span>
                 {/if}
-              </td>
-              <td class="py-3 px-3 text-right">
-                <details class="inline-block text-left">
-                  <summary class="text-xs font-semibold text-slate-300 hover:text-white cursor-pointer select-none" aria-label={`${$t('market.details')}: ${row.symbol}`}>
-                    {$t('market.details')}
-                  </summary>
-                  <div class="mt-2 p-3 rounded-lg bg-[#0A0E17] border border-white/10 space-y-2 text-[11px] min-w-[240px]">
-                    <dl class="space-y-1">
-                      {#each periods as period}
-                        <div class="flex items-center justify-between gap-3">
-                          <dt class="text-slate-400">{$t(`market.period.${period}`)}</dt>
-                          <dd class="font-mono tabular-nums text-slate-200">
-                            {percent(row.returns[period])}
-                            {#if row.missing_periods[period]}<span class="text-slate-500 ml-1">({formatMarketReason(row.missing_periods[period], $language) || row.missing_periods[period]})</span>{/if}
-                          </dd>
-                        </div>
-                      {/each}
-                      {#if row.market === 'index'}
-                        <div class="flex items-center justify-between gap-3">
-                          <dt class="text-slate-400">SMA 50 / 200</dt>
-                          <dd class="font-mono tabular-nums text-slate-200">{number(row.sma50)} / {number(row.sma200)}</dd>
-                        </div>
-                      {:else}
-                        <div class="flex items-center justify-between gap-3">
-                          <dt class="text-slate-400">{$t('market.range52w')}</dt>
-                          <dd class="font-mono tabular-nums text-slate-200">{row.range52w ? `${number(row.range52w.low, row.precision)} - ${number(row.range52w.high, row.precision)}` : $t('market.na')}</dd>
-                        </div>
-                      {/if}
-                      <div class="flex items-center justify-between gap-3">
-                        <dt class="text-slate-400">{$t('market.source')}</dt>
-                        <dd class="text-slate-200">{row.source} · {row.provider_symbol}</dd>
-                      </div>
-                      <div class="flex items-center justify-between gap-3">
-                        <dt class="text-slate-400">{$t('market.asOf')}</dt>
-                        <dd class="text-slate-200">{time(row.as_of, row.timezone)}</dd>
-                      </div>
-                      <div class="flex items-center justify-between gap-3">
-                        <dt class="text-slate-400">{$t('market.session')}</dt>
-                        <dd class="text-slate-200">{$t(`market.session.${row.session_status}`)}</dd>
-                      </div>
-                    </dl>
-                    {#if row.market === 'forex'}
-                      <div class="pt-1 md:hidden"><MarketSparkline points={row.sparkline} name={row.symbol} precision={row.precision} /></div>
-                    {/if}
-                    {#if row.reason}<p class="text-slate-400 pt-1 border-t border-white/5">{formatMarketReason(row.reason, $language) || row.reason}</p>{/if}
-                  </div>
-                </details>
               </td>
             </tr>
           {/each}
