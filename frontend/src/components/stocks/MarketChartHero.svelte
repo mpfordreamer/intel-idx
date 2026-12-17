@@ -118,7 +118,7 @@
     chartResponse = sourceValid ? res : null;
     chartError = sourceValid ? (res.reason ?? null) : ($language === 'en' ? 'Verified market data unavailable.' : 'Data pasar terverifikasi tidak tersedia.');
     chartFearGreed = !sourceValid || instrument?.market === 'forex' ? null : (res?.fear_greed ?? null);
-    if (pairs.length > 0 && timeframeCandles.length === 0) chartType = 'line';
+    if (isFiatChart || (pairs.length > 0 && timeframeCandles.length === 0)) chartType = 'line';
   }
 
   async function loadChart(forceRefresh: boolean, reset: boolean = false): Promise<void> {
@@ -302,8 +302,8 @@
   function isFiatChartTicker(ticker: string): boolean {
     const sym = (ticker || '').toUpperCase().trim();
     return (
-      sym === 'USD/IDR' ||
-      sym === 'USDIDR' ||
+      /^[A-Z]{3}\/[A-Z]{3}$/.test(sym) ||
+      /^(USDIDR|EURUSD|GBPUSD|USDJPY|AUDUSD|NZDUSD|USDCAD|USDCHF|USDSGD|USDCNY|EURGBP|EURJPY)$/.test(sym) ||
       sym === 'DXY' ||
       sym === 'DX-Y.NYB' ||
       sym === 'USD' ||
@@ -313,7 +313,14 @@
     );
   }
 
-  $: isFiatChart = instrument?.market === 'forex' || isFiatChartTicker(activeAsset.ticker);
+  $: isFiatChart =
+    instrument?.market === 'forex' ||
+    activeAsset.market?.toLowerCase() === 'forex' ||
+    isFiatChartTicker(activeAsset.ticker);
+
+  $: if (isFiatChart && chartType !== 'line') {
+    chartType = 'line';
+  }
 
   $: assetClassHighlight = getAssetClassHighlight(activeAsset.ticker, activeAsset.market);
 
@@ -694,36 +701,38 @@
 
       <!-- Timeframe Selector + Chart Type Switcher + Force Refresh Action -->
       <div class="w-full sm:w-auto flex flex-wrap items-center justify-start sm:justify-end gap-2 sm:ml-auto">
-        <!-- Dual-Mode Switcher: Ikon Murni -->
-        <div class="flex items-center bg-slate-950/80 p-1 rounded border border-white/5">
-          <button
-            type="button"
-            title={$language === 'en' ? 'Candlestick chart' : 'Grafik candlestick'}
-            aria-label={$language === 'en' ? 'Candlestick chart' : 'Grafik candlestick'}
-            disabled={candles.length === 0}
-            on:click={() => (chartType = 'candlestick')}
-            class={`min-w-11 min-h-11 p-2 rounded disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center ${
-              chartType === 'candlestick'
-                ? "bg-[#E1242E] text-white shadow-sm"
-                : "text-slate-400 hover:text-white hover:bg-slate-800/60"
-            }`}
-          >
-            <ChartBar size={15} weight="bold" />
-          </button>
-          <button
-            type="button"
-            title={$language === 'en' ? 'Line area chart' : 'Grafik garis area'}
-            aria-label={$language === 'en' ? 'Line area chart' : 'Grafik garis area'}
-            on:click={() => (chartType = 'line')}
-            class={`p-2 rounded transition-all cursor-pointer flex items-center justify-center ${
-              chartType === 'line'
-                ? "bg-[#E1242E] text-white shadow-sm"
-                : "text-slate-400 hover:text-white hover:bg-slate-800/60"
-            }`}
-          >
-            <ChartLineUp size={15} weight="bold" />
-          </button>
-        </div>
+        {#if !isFiatChart}
+          <!-- Dual-Mode Switcher: Ikon Murni (hidden on money/forex/USD/IDR charts) -->
+          <div class="flex items-center bg-slate-950/80 p-1 rounded border border-white/5">
+            <button
+              type="button"
+              title={$language === 'en' ? 'Candlestick chart' : 'Grafik candlestick'}
+              aria-label={$language === 'en' ? 'Candlestick chart' : 'Grafik candlestick'}
+              disabled={candles.length === 0}
+              on:click={() => (chartType = 'candlestick')}
+              class={`min-w-11 min-h-11 p-2 rounded disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center ${
+                chartType === 'candlestick'
+                  ? "bg-[#E1242E] text-white shadow-sm"
+                  : "text-slate-400 hover:text-white hover:bg-slate-800/60"
+              }`}
+            >
+              <ChartBar size={15} weight="bold" />
+            </button>
+            <button
+              type="button"
+              title={$language === 'en' ? 'Line area chart' : 'Grafik garis area'}
+              aria-label={$language === 'en' ? 'Line area chart' : 'Grafik garis area'}
+              on:click={() => (chartType = 'line')}
+              class={`min-w-11 min-h-11 p-2 rounded transition-all cursor-pointer flex items-center justify-center ${
+                chartType === 'line'
+                  ? "bg-[#E1242E] text-white shadow-sm"
+                  : "text-slate-400 hover:text-white hover:bg-slate-800/60"
+              }`}
+            >
+              <ChartLineUp size={15} weight="bold" />
+            </button>
+          </div>
+        {/if}
 
         <!-- Dropdown Durasi 1 Batang Candle (1L) -->
         <label class="flex items-center gap-1 px-2.5 py-1.5 rounded bg-slate-950/80 border border-white/5 text-[11px] font-mono text-slate-300 select-none cursor-pointer">

@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/stores';
   import { t, language, toggleLanguage } from '../../lib/i18n';
   import { List, X, House, Translate, FileText, ArrowLeft, SignOut } from 'phosphor-svelte';
   import UserMenuDropdown from './UserMenuDropdown.svelte';
-  import { MARKET_ROUTE_BY_TYPE } from '../../utils/marketRoutes';
+  import { isDesktopAppMode, MARKET_ROUTE_BY_TYPE } from '../../utils/marketRoutes';
   import {
     authState,
     getAccountBackTarget,
@@ -35,6 +36,13 @@
       : ($language === 'en' ? 'Landing Page' : 'Halaman Utama');
 
   let mobileOpen = false;
+  let desktopApp = false;
+
+  onMount(() => {
+    desktopApp = isDesktopAppMode();
+  });
+
+  $: showBackButton = isAccountPage || isPasswordPage || !desktopApp;
 
   $: mobileAccount = $authState.account;
   $: mobileRoleLower = (mobileAccount?.role || 'member').toLowerCase();
@@ -103,14 +111,16 @@
   <div class="max-w-7xl mx-auto flex items-center justify-between">
     <!-- Left Navigation: Icon-Only Back to Landing Page + Brand Logo Stacked -->
     <div class="flex items-center gap-2 sm:gap-3 min-w-0">
-      <a
-        href={backHref}
-        aria-label={backAriaLabel}
-        title={backTitle}
-        class="w-11 h-11 lg:w-9 lg:h-9 rounded bg-slate-900/75 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/5 hover:border-white/15 transition-all flex items-center justify-center shrink-0"
-      >
-        <ArrowLeft size={16} weight="bold" />
-      </a>
+      {#if showBackButton}
+        <a
+          href={backHref}
+          aria-label={backAriaLabel}
+          title={backTitle}
+          class="w-11 h-11 lg:w-9 lg:h-9 rounded bg-slate-900/75 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/5 hover:border-white/15 transition-all flex items-center justify-center shrink-0"
+        >
+          <ArrowLeft size={16} weight="bold" />
+        </a>
+      {/if}
       <a href={MARKET_ROUTE_BY_TYPE.home} class="flex items-center gap-1.5 group text-decoration-none min-w-0">
         <img
           src="/assets/logos/aimarket-logo.webp"
@@ -152,16 +162,18 @@
         </a>
       {/each}
 
-      <!-- API Docs Utility Button -->
-      <div class="h-4 w-px bg-white/10 mx-1"></div>
-      <a
-        href="/docs"
-        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:text-white bg-slate-900/90 hover:bg-slate-800 border border-white/10 transition-all"
-        title={$language === 'en' ? 'API Integration Guide' : 'Panduan Integrasi API'}
-      >
-        <FileText size={14} weight="bold" />
-        <span>Docs</span>
-      </a>
+      {#if !desktopApp}
+        <!-- API Docs Utility Button -->
+        <div class="h-4 w-px bg-white/10 mx-1"></div>
+        <a
+          href="/docs"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:text-white bg-slate-900/90 hover:bg-slate-800 border border-white/10 transition-all"
+          title={$language === 'en' ? 'API Integration Guide' : 'Panduan Integrasi API'}
+        >
+          <FileText size={14} weight="bold" />
+          <span>Docs</span>
+        </a>
+      {/if}
     </nav>
 
     <!-- Right Action Controls -->
@@ -237,15 +249,17 @@
 
       <!-- Row beside Docs: Docs + Edit Profil (2 cols), followed by 1-grid Logout below -->
       <div class="pt-2 border-t border-white/5 space-y-2">
-        <div class="grid grid-cols-2 gap-2">
-          <a
-            href="/docs"
-            on:click={() => (mobileOpen = false)}
-            class="min-h-[44px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-xs font-semibold text-slate-200 bg-slate-900/90 hover:bg-slate-800 hover:text-white border border-white/10 transition-all"
-          >
-            <FileText size={15} weight="bold" />
-            <span>Docs</span>
-          </a>
+        <div class={`grid gap-2 ${desktopApp ? 'grid-cols-1' : 'grid-cols-2'}`}>
+          {#if !desktopApp}
+            <a
+              href="/docs"
+              on:click={() => (mobileOpen = false)}
+              class="min-h-[44px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-xs font-semibold text-slate-200 bg-slate-900/90 hover:bg-slate-800 hover:text-white border border-white/10 transition-all"
+            >
+              <FileText size={15} weight="bold" />
+              <span>Docs</span>
+            </a>
+          {/if}
 
           {#if $authState.authenticated}
             <a

@@ -4,7 +4,7 @@ Supports WhatsApp (WAHA), Telegram Bot API, Discord Webhooks, and Structured Web
 Follows Controller-Service architecture with zero business logic in routers.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import asyncio
 import json
 import re
@@ -234,6 +234,9 @@ class BroadcastService:
             "macro_summary": "mindset",
             "app_promo": "announcements",
             "promo": "announcements",
+            "news_trading": "announcements",
+            "gold_news_trade": "announcements",
+            "simple_news_trading": "announcements",
         }
         canonical_cat = alias_map.get(cat_lower, cat_lower)
 
@@ -419,6 +422,7 @@ class BroadcastService:
         human_prompt: str,
         *,
         max_tokens: int = 1200,
+        temperature: float = 0.55,
     ) -> str:
         """Invoke LLM for community broadcast and enforce WhatsApp style & safety hygiene."""
         from langchain_core.messages import HumanMessage, SystemMessage
@@ -429,7 +433,7 @@ class BroadcastService:
                 SystemMessage(content=system_prompt),
                 HumanMessage(content=human_prompt),
             ],
-            temperature=0.55,
+            temperature=temperature,
             max_tokens=max_tokens,
         )
         cleaned_body = (ai_body or "").strip()
@@ -513,10 +517,42 @@ class BroadcastService:
         return idx_stance, title, text, metrics
 
     async def _generate_app_promo_broadcast(self) -> tuple[str, str, str, Dict[str, Any]]:
-        """Generates weekly AlterAI Market ID platform showcase broadcast with CTA at end."""
+        """Generates varied business-style AlterAI Market ID promo broadcast after Commodity Briefing."""
         idx_stance, us_stance, idx_data, market_snapshot = await self._load_macro_broadcast_snapshot()
         public_url = self._resolve_public_promo_url()
+        wib_now = datetime.now(timezone(timedelta(hours=7)))
+        weekday = wib_now.weekday()
+        iso_week = wib_now.isocalendar().week
+
+        # Rotate angle & formatting structure so 3x/week messages sound genuinely human, never template-like.
+        promo_angles = (
+            {
+                "focus": "Peta awal pekan lintas pasar setelah Commodity Briefing: hubungkan pergerakan komoditas pagi ke reaksi IHSG, S&P 500, XAU, Crypto, USD/IDR, dan daftar Top Gainers & Losers harian.",
+                "title_guide": "Gunakan judul persis: *Pantau Pergerakan IHSG, Wall Street, XAU, Crypto dan Komoditas di Terminal Alter AI Market*",
+                "format_guide": "Tulis gaya paragraf bisnis singkat mengalir 2 sampai 3 kalimat tanpa daftar bullet.",
+                "cta_hint": f"👉 Luangkan 2 menit pagi ini untuk cek peta pasar Anda di {public_url}",
+            },
+            {
+                "focus": "Kesiapan menghadapi katalis rilis data paruh pekan: fokuskan pada Gold News Trade untuk arah XAU/USD serta Asisten AlterAI Market untuk diskusi cepat lintas aset tanpa berpindah tab.",
+                "title_guide": "Buat judul bisnis singkat alami bernuansa kesiapan data paruh pekan yang berbeda dari senin.",
+                "format_guide": "Tulis 1 kalimat pembuka relevan diikuti 2 sampai 3 poin bulat '•' yang padat dan langsung ke manfaat.",
+                "cta_hint": f"👉 Buka terminal web atau Desktop App Windows/Mac di {public_url}",
+            },
+            {
+                "focus": "Evaluasi rotasi sektor jelang akhir pekan dan kenyamanan kerja fokus lewat Desktop App Windows dan Mac bersama radar Top Gainers & Losers serta berita makro.",
+                "title_guide": "Buat judul bisnis ringkas tentang evaluasi rotasi pasar mingguan atau gunakan *Pantau Pergerakan IHSG, Wall Street, XAU, Crypto dan Komoditas di Terminal Alter AI Market* jika pekan genap.",
+                "format_guide": "Tulis dengan gaya percakapan mentor bisnis yang ringkas, akrab, dan tidak kaku.",
+                "cta_hint": f"👉 Coba langsung di web maupun Desktop App Windows/Mac lewat {public_url}",
+            },
+        )
+        slot_by_weekday = {0: 0, 2: 1, 4: 2}
+        slot_idx = slot_by_weekday.get(weekday, (weekday + iso_week) % 3)
+        if weekday in (0, 2, 4) and iso_week % 2 == 0:
+            slot_idx = (slot_idx + 1) % 3
+        chosen_angle = promo_angles[slot_idx]
+
         compact_snapshot = {
+            "date_wib": wib_now.strftime("%Y-%m-%d"),
             "idx_stance": idx_stance,
             "idx_summary": market_snapshot["idx"].get("index_summary"),
             "us_stance": us_stance,
@@ -524,46 +560,160 @@ class BroadcastService:
         }
 
         system_prompt = (
-            "Kamu adalah mentor investasi sekaligus pengelola komunitas AlterAI Market ID. "
-            "Tulis pesan pengumuman mingguan berbahasa Indonesia yang ramah, ringkas, profesional, "
-            "dan mempromosikan pemakaian platform AlterAI Market ID versi web & desktop.\n"
-            "Aturan mutlak format:\n"
-            "1. Baris pertama WAJIB judul tebal WhatsApp tunggal *Judul Singkat* tanpa kata 'Tema Hari Ini'. Gunakan satu bintang *tebal*, JANGAN dua bintang **tebal**.\n"
-            "2. Sapa pembaca memakai kata 'Halo Sobat Investor,' saja. DILARANG memakai 'Saudaraku' atau 'Saudara'.\n"
-            "3. Kaitkan singkat kondisi pasar aktual minggu ini tanpa mengarang angka baru.\n"
-            "4. Jelaskan fitur nyata AlterAI Market ID: Top Gainers & Losers harian untuk IHSG, S&P 500, Komoditas dunia, dan Forex; "
-            "analisis emas dan makroekonomi berkalibrasi Reinforcement Learning; asisten Tanya Market AI lintas pasar; serta dukungan Desktop App Windows dan Mac setelah masuk terminal.\n"
-            "5. Dilarang memakai tanda kurung () dan dilarang menyebut angka persen alokasi portofolio.\n"
-            f"6. Paragraf paling akhir WAJIB berisi Call To Action jelas yang mengajak pembaca langsung membuka terminal & mengunduh versi Desktop App lewat tautan persis {public_url}."
+            "Kamu adalah pengelola komunitas investor AlterAI Market ID. "
+            "Tulis pesan singkat ajakan mencoba AlterAI Market ID yang terdengar alami seperti ditulis manusia, "
+            "langsung ke nilai bisnisnya, dan tidak terasa seperti template robot yang diulang.\n"
+            "Aturan format:\n"
+            f"1. Baris pertama WAJIB judul tebal WhatsApp tunggal *Judul Singkat* pakai satu bintang *tebal*, JANGAN dua bintang **tebal**. {chosen_angle['title_guide']}\n"
+            "2. Sapa pembaca memakai 'Halo Sobat Investor,' saja. Dilarang 'Saudaraku' atau 'Saudara'.\n"
+            f"3. Sudut pandang hari ini: {chosen_angle['focus']}\n"
+            f"4. Gaya struktur: {chosen_angle['format_guide']} Maksimal sekitar 70 sampai 110 kata saja.\n"
+            "5. Pakai informasi kondisi pasar dari snapshot secara wajar tanpa mengarang angka baru, tanpa buzzword klise AI, tanpa tanda kurung (), tanpa em dash, dan tanpa angka persentase alokasi.\n"
+            f"6. Akhiri dengan CTA natural mengajak mencoba {public_url} mengikuti nuansa berikut: {chosen_angle['cta_hint']}"
         )
         human_prompt = (
-            "Buat siaran pengumuman mingguan AlterAI Market ID dengan CTA jelas di bagian akhir "
-            f"menuju {public_url} berdasarkan kondisi pasar aktual berikut:\n"
-            f"{json.dumps(compact_snapshot, ensure_ascii=False)}"
+            "Tulis variasi pengumuman singkat yang segar untuk dibagikan tepat setelah Commodity Briefing pagi ini "
+            f"berdasarkan snapshot pasar aktual berikut:\n{json.dumps(compact_snapshot, ensure_ascii=False)}"
         )
 
         cleaned_body = await self._invoke_clean_wa_broadcast(
             system_prompt,
             human_prompt,
-            max_tokens=1000,
+            max_tokens=850,
+            temperature=0.72,
         )
         if public_url not in cleaned_body:
-            cleaned_body = (
-                f"{cleaned_body}\n\n"
-                f"👉 Buka terminal AlterAI Market ID dan unduh versi Desktop App langsung setelah login di: {public_url}"
-            )
+            cleaned_body = f"{cleaned_body}\n\n{chosen_angle['cta_hint']}"
 
-        header = "📢 *[ALTERAI MARKET ID | RADAR PASAR & ASISTEN AI INVESTOR]*"
-        title = "📢 Pembaruan Mingguan AlterAI Market ID"
+        header = "📢 *[ALTERAI MARKET ID]*"
+        title = "📢 Pantau Pasar di AlterAI Market ID"
         text = f"{header}\n\n{cleaned_body}"
         metrics = {
             "mode": "app_promo",
+            "angle_slot": slot_idx,
             "public_url": public_url,
             "idx_stance": idx_stance,
             "us_stance": us_stance,
             "idx_score": idx_data.get("composite_macro_score"),
         }
         return idx_stance, title, text, metrics
+
+    async def _generate_simple_news_trading_broadcast(self) -> tuple[str, str, str, Dict[str, Any]]:
+        """Generates simple Monday-Friday morning News Trading guide from live calendar and XAU/DXY."""
+        from app.services.trading_council_service import TradingCouncilService
+        from app.services.xau_service import XAUService
+
+        wib_now = datetime.now(timezone(timedelta(hours=7)))
+        today_wib = wib_now.strftime("%Y-%m-%d")
+        weekday_names_id = ("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
+        months_id = (
+            "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+            "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+        )
+        today_label = f"{weekday_names_id[wib_now.weekday()]} {wib_now.day} {months_id[wib_now.month - 1]} {wib_now.year}"
+
+        council_svc = TradingCouncilService()
+        xau_svc = XAUService()
+        cal_res, gold_res = await asyncio.gather(
+            council_svc.get_economic_calendar(date_exact=today_wib, impact_min=2, limit=12),
+            xau_svc.get_gold_intelligence(),
+            return_exceptions=True,
+        )
+
+        def _clean_cal_val(raw: Any) -> Optional[str]:
+            txt = re.sub(r"^(Konsensus|Sebelumnya)\s*", "", str(raw or "").strip(), flags=re.IGNORECASE).strip()
+            if not txt or txt in ("-", "—", "–", "None", "null", "N/A"):
+                return None
+            return txt
+
+        events_payload: List[Dict[str, Any]] = []
+        if not isinstance(cal_res, Exception) and getattr(cal_res, "events", None):
+            for ev in cal_res.events:
+                title_txt = str(getattr(ev, "title", "") or "").strip()
+                if not title_txt:
+                    continue
+                events_payload.append({
+                    "time_wib": str(getattr(ev, "time", "") or "").strip(),
+                    "country": str(getattr(ev, "country", "") or "").strip(),
+                    "impact": int(getattr(ev, "impact", 2) or 2),
+                    "title": title_txt,
+                    "previous": _clean_cal_val(getattr(ev, "previous", None)),
+                    "forecast": _clean_cal_val(getattr(ev, "forecast", None)),
+                })
+
+        gold_data = gold_res if isinstance(gold_res, dict) else {}
+        macro_drivers = gold_data.get("macro_drivers") if isinstance(gold_data.get("macro_drivers"), dict) else {}
+        gold_snapshot = {
+            "xau_usd": gold_data.get("price_usd"),
+            "xau_change_24h_pct": gold_data.get("change_24h_pct"),
+            "dxy": macro_drivers.get("dxy_dollar_index"),
+            "us10y_real_yield_pct": macro_drivers.get("us_10y_tips_real_yield_pct"),
+        }
+        rec = str(gold_data.get("recommendation") or "HOLD WATCH")
+        public_url = self._resolve_public_promo_url()
+        gold_trade_url = f"{public_url}/gold-analysis"
+
+        day_tones = (
+            "Pembuka Senin: bantu trader membaca agenda berita awal pekan dengan kepala dingin.",
+            "Selasa: langsung fokus pada pergerakan harga XAU/DXY dan pemicu data terdekat.",
+            "Rabu: tekankan kehati-hatian menghadapi rilis data pertengahan pekan.",
+            "Kamis: soroti reaksi cepat pasar AS yang sering berlanjut ke sesi malam WIB.",
+            "Penutup Jumat: ingatkan manajemen risiko dan hindari menahan posisi emosional jelang akhir pekan.",
+        )
+        day_tone = day_tones[min(wib_now.weekday(), 4)]
+
+        snapshot = {
+            "date_wib": today_wib,
+            "date_label": today_label,
+            "market": gold_snapshot,
+            "today_events_count": len(events_payload),
+            "today_events": events_payload[:6],
+        }
+
+        system_prompt = (
+            "Kamu adalah mentor trading praktis untuk pemula di AlterAI Market ID. "
+            "Tulis ringkasan News Trading Pagi berbahasa Indonesia yang sangat sederhana, mudah dipahami pemula, "
+            "jujur terhadap data nyata hari ini, dan alami seperti ditulis langsung oleh mentor setiap pagi Senin sampai Jumat.\n"
+            "Aturan mutlak:\n"
+            "1. Baris pertama WAJIB judul tebal WhatsApp tunggal *Judul Singkat* pakai satu bintang *tebal*, JANGAN dua bintang **tebal**. Variasikan judul setiap hari secara natural.\n"
+            "2. Sapa pembaca memakai 'Halo Sobat Investor,' saja.\n"
+            f"3. Nuansa hari ini: {day_tone}\n"
+            "4. Gunakan hanya angka nyata dari snapshot (`xau_usd`, `dxy`, dan daftar `today_events`). "
+            "Jika sebuah nilai bernilai null, jangan mengarang angka pengganti.\n"
+            "5. Jika `today_events_count` > 0: tampilkan jadwal rilis hari ini dalam jam WIB beserta angka Sebelumnya & Konsensus bila ada, "
+            "lalu jelaskan dengan bahasa awam aturan sederhana: bila data AS aktual lebih kuat dari konsensus maka Dolar AS cenderung menguat dan Emas tertekan; bila lebih lemah dari konsensus maka Emas berpeluang menguat; plus pengingat tunggu 1 sampai 3 menit setelah rilis agar tidak terjebak spread melebar.\n"
+            "6. Jika `today_events_count` == 0: JANGAN mengarang jadwal atau jam rilis apa pun. Sampaikan jujur bahwa kalender berita berdampak tinggi hari ini sedang sepi, jelaskan posisi harga XAU/DXY bila tersedia, dan beri 1 tips praktis menjaga disiplin tanpa memaksakan entry berita.\n"
+            "7. Dilarang tanda kurung (), dilarang em dash, dilarang jargon robot, dan dilarang menyebut angka persentase alokasi modal.\n"
+            f"8. Tutup dengan ajakan mengecek simulasi Gold News Trade di {gold_trade_url}."
+        )
+        human_prompt = (
+            "Buat pesan News Trading Simple pagi ini berdasarkan data kalender WIB dan harga aktual berikut:\n"
+            f"{json.dumps(snapshot, ensure_ascii=False)}"
+        )
+
+        cleaned_body = await self._invoke_clean_wa_broadcast(
+            system_prompt,
+            human_prompt,
+            max_tokens=950,
+            temperature=0.70,
+        )
+        if gold_trade_url not in cleaned_body:
+            cleaned_body = (
+                f"{cleaned_body}\n\n"
+                f"👉 Pantau simulasi rilis berita dan sentimen emas di menu Gold News Trade: {gold_trade_url}"
+            )
+
+        header = "📰 *[NEWS TRADING HARIAN | ALTERAI MARKET ID]*"
+        title = f"📰 News Trading Pagi ({today_label})"
+        text = f"{header}\n\n{cleaned_body}"
+        metrics = {
+            "mode": "news_trading",
+            "date_wib": today_wib,
+            "events_count": len(events_payload),
+            "xau_usd": gold_snapshot.get("xau_usd"),
+            "dxy": gold_snapshot.get("dxy"),
+        }
+        return rec, title, text, metrics
 
     async def generate_category_content(self, category: str) -> tuple[str, str, str, Dict[str, Any]]:
         """
@@ -580,6 +730,9 @@ class BroadcastService:
 
         elif cat_lower in ("announcements", "app_promo", "promo"):
             return await self._generate_app_promo_broadcast()
+
+        elif cat_lower in ("news_trading", "gold_news_trade", "simple_news_trading"):
+            return await self._generate_simple_news_trading_broadcast()
 
         elif cat_lower == "btc":
             from app.services.crypto_service import CryptoIntelligenceService
