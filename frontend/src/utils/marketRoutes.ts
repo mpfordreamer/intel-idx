@@ -87,11 +87,65 @@ export const TERMINAL_ROUTE_PREFIXES = [
   '/admin',
 ];
 
+export const AUTH_ROUTE_PREFIXES = [
+  '/login',
+  '/register',
+  '/forgot-password',
+  '/reset-password',
+  '/verify-email',
+];
+
+export const DESKTOP_APP_STORAGE_KEY = 'alterai_desktop_app_mode';
+
+export function isAuthRoute(pathname: string | null | undefined): boolean {
+  if (!pathname || typeof pathname !== 'string') return false;
+  return AUTH_ROUTE_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
+
 export function isTerminalRoute(pathname: string | null | undefined): boolean {
   if (!pathname || typeof pathname !== 'string') return false;
   return TERMINAL_ROUTE_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
+}
+
+export function isDesktopAppMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = new URLSearchParams(window.location.search || '');
+    if (params.get('desktop_app') === '1' || params.get('app') === 'desktop') {
+      window.sessionStorage?.setItem(DESKTOP_APP_STORAGE_KEY, '1');
+      return true;
+    }
+    if (window.sessionStorage?.getItem(DESKTOP_APP_STORAGE_KEY) === '1') {
+      return true;
+    }
+  } catch {
+    // Session storage / URL inspection can be restricted in strict environments.
+  }
+  const standaloneDisplay =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    window.matchMedia?.('(display-mode: window-controls-overlay)').matches ||
+    Boolean((navigator as { standalone?: boolean } | undefined)?.standalone);
+  if (standaloneDisplay) return true;
+  const ua = (navigator.userAgent || '').toLowerCase();
+  return ua.includes('electron') || ua.includes('tauri');
+}
+
+export function resolveDesktopAppRedirect(
+  pathname: string | null | undefined,
+  authenticated: boolean,
+  desktopApp: boolean,
+): string | null {
+  if (!desktopApp) return null;
+  const path = (pathname || '/').trim() || '/';
+  const isTerminal = isTerminalRoute(path) || path === '/chat' || path.startsWith('/chat/');
+  if (authenticated) {
+    return isTerminal ? null : MARKET_ROUTE_BY_TYPE.home;
+  }
+  return isAuthRoute(path) ? null : '/login';
 }
 
 export function shouldShowDesktopBanner(opts: {
@@ -108,7 +162,7 @@ export function buildDesktopLauncherHtml(
   platform: DesktopOsPlatform,
 ): { filename: string; content: string } {
   const safeBase = (originUrl || 'https://alteraimarket.com').replace(/\/+$/, '');
-  const targetUrl = `${safeBase}/markets`;
+  const targetUrl = `${safeBase}/markets?desktop_app=1`;
   const osSuffix = platform === 'windows' ? 'Windows' : platform === 'mac' ? 'Mac' : 'Desktop';
   const escaped = targetUrl.replace(/["<>]/g, '');
   const content = `<!doctype html>

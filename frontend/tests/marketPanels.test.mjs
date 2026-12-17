@@ -23,7 +23,9 @@ import {
   detectDesktopPlatform,
   resolveDesktopReleaseUrl,
   getDesktopDownloadLabel,
+  isAuthRoute,
   isTerminalRoute,
+  resolveDesktopAppRedirect,
   shouldShowDesktopBanner,
   buildDesktopLauncherHtml,
   resolveMarketStreamWsUrl,
@@ -445,7 +447,17 @@ test('UI templates enforce circle download badge, hidden partial notices, and em
   const tableSrc = readSrc('components/stocks/MarketPerformanceTable.svelte');
   assert.match(heroSrc, /formatMarketReason\(chartError,\s*\$language\)/);
   assert.match(heroSrc, /points\.length > 0 && chartResponse\?\.availability === 'stale'/);
-  assert.match(tableSrc, /formatMarketReason\(row\.reason,\s*\$language\)/);
+  assert.match(heroSrc, /if\s*\(isFiatChart && chartType !== 'line'\)\s*\{\s*chartType = 'line';/);
+  assert.match(heroSrc, /\{#if !isFiatChart\}[\s\S]*?Candlestick chart[\s\S]*?\{\/if\}/);
+  assert.match(tableSrc, /formatMarketReason\(error,\s*\$language\)/);
+  assert.doesNotMatch(tableSrc, /\$t\('market\.details'\)/);
+  assert.match(goldCta, /alt="Gold News Trade"/);
+  assert.match(goldCta, /Open Gold News Trade/);
+  assert.match(goldCta, /Buka Gold News Trade/);
+  assert.doesNotMatch(goldCta, /Open Gold Analysis|Buka Gold Analysis|alt="Gold \(XAU\)"/);
+  assert.equal((i18nSrc.match(/"macro\.xau_analysis\.title": "Gold News Trade"/g) || []).length, 2);
+  const goldPageSrc = readSrc('routes/gold-analysis/+page.svelte');
+  assert.match(goldPageSrc, /<title>Gold News Trade - AlterAI Market ID<\/title>/);
 });
 
 test('server and local WebSocket stream URL resolution never appends :8045 on production HTTPS', () => {
@@ -490,4 +502,50 @@ test('server and local WebSocket stream URL resolution never appends :8045 on pr
     }),
     'ws://43.156.248.9:8045/ws/market-stream',
   );
+});
+
+test('desktop app restricts routes to auth and terminal only, never landing page', () => {
+  // Normal web browser allows all routes
+  assert.equal(resolveDesktopAppRedirect('/', false, false), null);
+  assert.equal(resolveDesktopAppRedirect('/articles/idx-intel-ai', false, false), null);
+  assert.equal(resolveDesktopAppRedirect('/markets', true, false), null);
+
+  // Desktop App unauthenticated: only login/register/recovery routes permitted
+  assert.equal(resolveDesktopAppRedirect('/', false, true), '/login');
+  assert.equal(resolveDesktopAppRedirect('/articles/idx-intel-ai', false, true), '/login');
+  assert.equal(resolveDesktopAppRedirect('/docs', false, true), '/login');
+  assert.equal(resolveDesktopAppRedirect('/demo', false, true), '/login');
+  assert.equal(resolveDesktopAppRedirect('/markets', false, true), '/login');
+  assert.equal(resolveDesktopAppRedirect('/login', false, true), null);
+  assert.equal(resolveDesktopAppRedirect('/register', false, true), null);
+  assert.equal(resolveDesktopAppRedirect('/forgot-password', false, true), null);
+
+  // Desktop App authenticated: goes straight to terminal, blocking landing & auth pages
+  assert.equal(resolveDesktopAppRedirect('/', true, true), '/markets');
+  assert.equal(resolveDesktopAppRedirect('/login', true, true), '/markets');
+  assert.equal(resolveDesktopAppRedirect('/register', true, true), '/markets');
+  assert.equal(resolveDesktopAppRedirect('/docs', true, true), '/markets');
+  assert.equal(resolveDesktopAppRedirect('/markets', true, true), null);
+  assert.equal(resolveDesktopAppRedirect('/markets/macro', true, true), null);
+  assert.equal(resolveDesktopAppRedirect('/gold-analysis', true, true), null);
+  assert.equal(resolveDesktopAppRedirect('/account', true, true), null);
+
+  // Launcher HTML embeds ?desktop_app=1
+  const winLauncher = buildDesktopLauncherHtml('https://alteraimarket.com', 'windows');
+  assert.match(winLauncher.content, /\/markets\?desktop_app=1/);
+
+  // UI template enforcement: no flash of blocked pages & landing links hidden in Desktop App
+  const srcRoot = path.resolve(import.meta.dirname, '../src');
+  const readSrc = (rel) => fs.readFileSync(path.join(srcRoot, rel), 'utf8');
+  const layoutSrc = readSrc('routes/+layout.svelte');
+  const dashNavSrc = readSrc('components/layout/DashboardNavbar.svelte');
+  const authFormSrc = readSrc('components/auth/AuthCardForm.svelte');
+
+  assert.match(layoutSrc, /resolveDesktopAppRedirect/);
+  assert.match(layoutSrc, /\{#if !hidePageForDesktopRedirect\}\s*<slot \/>\s*\{\/if\}/);
+  assert.match(dashNavSrc, /showBackButton = isAccountPage \|\| isPasswordPage \|\| !desktopApp/);
+  assert.match(dashNavSrc, /\{#if !desktopApp\}[\s\S]*?href="\/docs"/);
+  assert.match(authFormSrc, /\{#if desktopApp\}[\s\S]*?<\/div>[\s\S]*?\{:else\}[\s\S]*?href="\/"/);
+  assert.equal(isAuthRoute('/login'), true);
+  assert.equal(isAuthRoute('/markets'), false);
 });

@@ -185,10 +185,50 @@ async def log_heartbeat():
     )
 
 
+async def dispatch_post_commodity_promo_if_due(
+    commodity_result: dict | None = None,
+    delay_seconds: float = 12.0,
+) -> dict:
+    """Send AlterAI Market promo 3x/week (Mon/Wed/Fri WIB) right after Commodity Briefing succeeds."""
+    from datetime import datetime, timedelta, timezone
+    from app.utils.redis import get_redis_client
+
+    wib_now = datetime.now(timezone(timedelta(hours=7)))
+    wib_today = wib_now.strftime("%Y-%m-%d")
+
+    if wib_now.weekday() not in (0, 2, 4):
+        return {"dispatched": False, "reason": "not_promo_weekday", "date_wib": wib_today}
+    if not isinstance(commodity_result, dict) or not commodity_result.get("delivered"):
+        return {"dispatched": False, "reason": "commodity_not_delivered", "date_wib": wib_today}
+
+    redis_key = f"broadcast:app_promo_sent:{wib_today}"
+    r = None
+    try:
+        r = await get_redis_client()
+        if r and await r.get(redis_key):
+            return {"dispatched": False, "reason": "already_sent_today", "date_wib": wib_today}
+    except Exception as exc:
+        logger.debug(f"App promo idempotency check skipped: {exc}")
+
+    if delay_seconds > 0:
+        await asyncio.sleep(delay_seconds)
+
+    from app.services.broadcast_service import BroadcastService
+
+    res = await BroadcastService().broadcast_multichannel(category="announcements", channels=["whatsapp"])
+    delivered = bool(getattr(res, "status", "") in ("success", "partial_success"))
+    if delivered and r:
+        try:
+            await r.set(redis_key, "1", ex=172800)
+        except Exception as exc:
+            logger.debug(f"App promo idempotency write skipped: {exc}")
+    return {"dispatched": delivered, "status": getattr(res, "status", "unknown"), "date_wib": wib_today}
+
+
 async def scheduled_ternak_news_daily():
     """
     Automated daily scheduled broadcast for Ternak Saham News (Global Macro & Commodities).
-    Executes every day at configured WIB morning hour (settlement of world commodities).
+    Executes every day at configured WIB morning hour, followed on Mon/Wed/Fri by AlterAI Market promo.
     """
     logger.info("Executing scheduled daily Ternak Saham News broadcast...")
     try:
@@ -196,6 +236,8 @@ async def scheduled_ternak_news_daily():
         service = SectorIntelligenceService()
         result = await service.generate_and_dispatch_daily_ternak_news(session_name="Morning Commodity Briefing")
         logger.info(f"Daily Ternak Saham News broadcast completed: {result}")
+        promo_res = await dispatch_post_commodity_promo_if_due(result)
+        logger.info(f"Post-commodity AlterAI Market promo check: {promo_res}")
     except Exception as e:
         logger.error(f"Failed to execute scheduled daily Ternak Saham News broadcast: {e}")
 
@@ -728,26 +770,56 @@ scheduler.add_job(
 logger.info("Scheduled 6m MarketOverview persistent Redis/SQLite warmup (indices, forex, idx/us/commodities movers)")
 
 
-async def scheduled_weekly_app_promo_broadcast():
-    """Dispatches weekly AlterAI Market ID promo announcement to BROADCAST_CHAT_ID_ANNOUNCEMENTS on Saturday 09:00 WIB."""
-    logger.info("Executing scheduled Weekly App Promo Broadcast to Announcements group...")
+async def scheduled_morning_news_trading_broadcast():
+    """Dispatches simple morning News Trading brief to BROADCAST_CHAT_ID_ANNOUNCEMENTS on Mon-Fri at 07:30 WIB."""
+    from datetime import datetime, timedelta, timezone
+    from app.utils.redis import get_redis_client
+
+    wib_now = datetime.now(timezone(timedelta(hours=7)))
+    wib_today = wib_now.strftime("%Y-%m-%d")
+    if wib_now.weekday() > 4:
+        logger.info(f"Skipping Morning News Trading Broadcast on weekend ({wib_today}).")
+        return {"dispatched": False, "reason": "weekend"}
+
+    redis_key = f"broadcast:news_trading_sent:{wib_today}"
+    r = None
+    try:
+        r = await get_redis_client()
+        if r and await r.get(redis_key):
+            logger.info(f"Morning News Trading Broadcast already sent today ({wib_today}). Skipping.")
+            return {"dispatched": False, "reason": "already_sent_today"}
+    except Exception as exc:
+        logger.debug(f"News trading idempotency read skipped: {exc}")
+
+    logger.info("Executing scheduled Mon-Fri Morning News Trading Broadcast (07:30 WIB)...")
     try:
         from app.services.broadcast_service import BroadcastService
+
         svc = BroadcastService()
-        result = await svc.broadcast_multichannel(category="announcements", channels=["whatsapp"])
-        logger.info(f"Weekly App Promo Broadcast completed: status={result.status}")
+        result = await svc.broadcast_multichannel(category="news_trading", channels=["whatsapp"])
+        delivered = bool(getattr(result, "status", "") in ("success", "partial_success"))
+        if delivered and r:
+            try:
+                await r.set(redis_key, "1", ex=172800)
+            except Exception as exc:
+                logger.debug(f"News trading idempotency write skipped: {exc}")
+        logger.info(f"Morning News Trading Broadcast completed: status={result.status}")
+        return {"dispatched": delivered, "status": result.status, "date_wib": wib_today}
     except Exception as e:
-        logger.error(f"Failed to execute Weekly App Promo Broadcast: {e}")
+        logger.error(f"Failed to execute Morning News Trading Broadcast: {e}")
+        return {"dispatched": False, "reason": str(e)}
 
 
 scheduler.add_job(
-    scheduled_weekly_app_promo_broadcast,
+    scheduled_morning_news_trading_broadcast,
     'cron',
-    day_of_week='sat',
-    hour=2,
-    minute=0,
-    id="weekly_app_promo_announcements_broadcast",
+    day_of_week='mon-fri',
+    hour=0,
+    minute=30,
+    id="morning_news_trading_mon_fri_broadcast",
     replace_existing=True,
-    misfire_grace_time=36000,
+    misfire_grace_time=3600,
 )
-logger.info("Scheduled Weekly App Promo Broadcast to BROADCAST_CHAT_ID_ANNOUNCEMENTS (Sat 09:00 WIB / 02:00 UTC)")
+logger.info(
+    "Scheduled Mon-Fri Morning News Trading Broadcast + Mon/Wed/Fri post-Commodity Promo -> BROADCAST_CHAT_ID_ANNOUNCEMENTS (07:30 WIB / 00:30 UTC)"
+)

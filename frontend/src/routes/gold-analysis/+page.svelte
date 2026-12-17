@@ -8,7 +8,7 @@
 </script>
 
 <svelte:head>
-  <title>Gold Analysis Suite - AlterAI Market ID</title>
+  <title>Gold News Trade - AlterAI Market ID</title>
 </svelte:head>
 
 <div class="min-h-screen bg-[#090D16] text-white flex flex-col tv-terminal">

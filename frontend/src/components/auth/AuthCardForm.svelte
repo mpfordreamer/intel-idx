@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/stores";
   import { t, language, toggleLanguage } from "../../lib/i18n";
+  import { isDesktopAppMode } from "../../utils/marketRoutes";
   import {
     loginAccount,
     registerAccount,
@@ -46,6 +47,11 @@
   let resendingEmail = false;
   let resendCooldown = 0;
   let cooldownTimer: ReturnType<typeof setInterval> | null = null;
+  let desktopApp = false;
+
+  onMount(() => {
+    desktopApp = isDesktopAppMode();
+  });
 
   const nextTarget = "/markets";
 
@@ -191,13 +197,22 @@
   <div class="w-full max-w-md py-8">
     <!-- Centered Header with Tab Logo -->
     <div class="text-center mb-8">
-      <a
-        href="/"
-        class="inline-flex items-center justify-center w-14 h-14 rounded-full overflow-hidden border border-amber-500/40 hover:border-[#E1242E]/60 mb-4 transition-all hover:scale-105"
-        aria-label="AlterAI Market ID Home"
-      >
-        <img src="/assets/logos/aimarket-logo.webp" alt="AlterAI Market ID" width="56" height="56" class="w-full h-full object-cover rounded-full" />
-      </a>
+      {#if desktopApp}
+        <div
+          class="inline-flex items-center justify-center w-14 h-14 rounded-full overflow-hidden border border-amber-500/40 mb-4"
+          aria-label="AlterAI Market ID"
+        >
+          <img src="/assets/logos/aimarket-logo.webp" alt="AlterAI Market ID" width="56" height="56" class="w-full h-full object-cover rounded-full" />
+        </div>
+      {:else}
+        <a
+          href="/"
+          class="inline-flex items-center justify-center w-14 h-14 rounded-full overflow-hidden border border-amber-500/40 hover:border-[#E1242E]/60 mb-4 transition-all hover:scale-105"
+          aria-label="AlterAI Market ID Home"
+        >
+          <img src="/assets/logos/aimarket-logo.webp" alt="AlterAI Market ID" width="56" height="56" class="w-full h-full object-cover rounded-full" />
+        </a>
+      {/if}
       <h1 class="text-2xl font-semibold text-white mb-2 font-outfit tracking-tight">
         {mode === "login" ? $t("auth.login.title") : $t("auth.register.title")}
       </h1>

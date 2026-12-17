@@ -47,7 +47,7 @@ waha_client = WAHAClient()
 async def broadcast_whatsapp(
     request: Optional[PlatformBroadcastRequest] = Body(default=None),
     category: Optional[str] = Query(
-        default=None, description="Market category (idx, us, macro, btc, xau, commodity, mindset, mindset_macro)"
+        default=None, description="Market category (idx, us, macro, btc, xau, commodity, announcements, news_trading, mindset, mindset_macro)"
     ),
     target: Optional[str] = Query(default=None, description="Optional target WhatsApp phone or group JID override"),
 ):
