@@ -4,7 +4,7 @@
   import { reveal } from '../../lib/actions/reveal';
   import { authState, getProtectedHref } from '../../controllers/authController';
 
-  $: terminalHref = getProtectedHref('/markets', $authState.authenticated);
+  $: terminalHref = getProtectedHref('/terminal', $authState.authenticated);
 </script>
 
 <section id="deliverables" class="py-20 md:py-28 px-6 relative z-10 border-t border-white/5 bg-[#090D16]">

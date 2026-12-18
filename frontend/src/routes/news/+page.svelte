@@ -55,7 +55,7 @@
   <main class="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8 space-y-5">
     <div class="flex items-center justify-between gap-3">
       <a
-        href="/markets"
+        href="/terminal"
         aria-label={$language === 'en' ? 'Back to Home' : 'Kembali ke Home'}
         title={$language === 'en' ? 'Back to Home' : 'Kembali ke Home'}
         class="w-9 h-9 rounded flex items-center justify-center bg-[#0A0E17] hover:bg-slate-800 border border-white/10 text-slate-200 hover:text-white transition-colors cursor-pointer"

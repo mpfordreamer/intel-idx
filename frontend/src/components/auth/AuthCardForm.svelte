@@ -53,7 +53,7 @@
     desktopApp = isDesktopAppMode();
   });
 
-  const nextTarget = "/markets";
+  const nextTarget = "/terminal";
 
   $: resetBanner = mode === "login" && $page.url.searchParams.get("reset") === "1";
 

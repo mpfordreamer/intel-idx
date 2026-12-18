@@ -1,5 +1,6 @@
 """Super Admin orchestration service: exclusive @ternakautomation guard, user tracking, log trail & AI setup."""
 
+import asyncio
 from datetime import datetime, timezone
 import json
 import time
@@ -762,18 +763,17 @@ class AdminService:
             )
 
     async def discover_all_gateway_models(self) -> List[DiscoveredGatewayModelsOut]:
-        results: List[DiscoveredGatewayModelsOut] = []
-        for gw in ("bifrost", "9router", "hermes"):
-            probe = await self.probe_gateway(gw)
-            results.append(
-                DiscoveredGatewayModelsOut(
-                    gateway=gw,
-                    status="ok" if probe.reachable and probe.http_status == 200 else "error",
-                    models=probe.models_found,
-                    error=None if (probe.reachable and probe.http_status == 200) else probe.detail,
-                )
+        gateways = ("bifrost", "9router", "hermes")
+        probes = await asyncio.gather(*(self.probe_gateway(gw) for gw in gateways))
+        return [
+            DiscoveredGatewayModelsOut(
+                gateway=gw,
+                status="ok" if probe.reachable and probe.http_status == 200 else "error",
+                models=probe.models_found,
+                error=None if (probe.reachable and probe.http_status == 200) else probe.detail,
             )
-        return results
+            for gw, probe in zip(gateways, probes)
+        ]
 
     async def reset_circuit_breakers(self, *, current_admin: AuthAccount, request: Optional[Request] = None) -> Dict[str, Any]:
         await LLMCircuitBreaker.reset_all_shared()

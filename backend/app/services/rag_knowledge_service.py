@@ -27,6 +27,7 @@ import os
 from pathlib import Path
 import re
 import threading
+import time
 from typing import Any, Dict, List, Optional
 import uuid
 
@@ -44,6 +45,33 @@ QDRANT_CACHE_DIR = Path(__file__).resolve().parent.parent.parent / "cache" / "ra
 CHECKSUM_FILE = QDRANT_CACHE_DIR / "rag_checksum.json"
 COLLECTION_NAME = "idx_intel_rag_knowledge"
 VECTOR_DIM = 384
+PLATFORM_DOC_FILES = ("landing_guide.md", "founder_profile.md")
+_QDRANT_PROBE_FAIL_COOLDOWN_SEC = 60.0
+_PLATFORM_QUERY_HINTS = (
+    "founder",
+    "pendiri",
+    "pembuat",
+    "pengembang",
+    "developer",
+    "pemilik",
+    "ternak automation",
+    "ternak investasi",
+    "ternak saham",
+    "mindrisk",
+    "alterai",
+    "alter ai",
+    "donasi",
+    "donate",
+    "dukung",
+    "komunitas",
+    "whatsapp",
+    "grup wa",
+    "connect",
+    "gratis",
+    "cara pakai",
+    "cara daftar",
+    "bantuan",
+)
 
 
 class RAGKnowledgeService:
@@ -55,6 +83,9 @@ class RAGKnowledgeService:
     _initialized: bool = False
     _init_lock = threading.Lock()
     _active_qdrant_url: Optional[str] = None
+    _last_qdrant_probe_failed_at: float = 0.0
+    _platform_doc_cache: Dict[str, tuple[int, List[Dict[str, str]]]] = {}
+    _platform_vec_cache: Dict[tuple[str, int], List[float]] = {}
 
     @classmethod
     def _get_qdrant_urls(cls) -> List[str]:
@@ -167,11 +198,12 @@ class RAGKnowledgeService:
             for cmf in comm_files:
                 hasher.update(f"{cmf.name}:{cmf.stat().st_mtime}".encode("utf-8"))
 
-        # 7. Platform Landing Guide (landing_guide.md)
-        landing_file = RAG_DIR / "landing_guide.md"
-        if landing_file.exists():
-            st = landing_file.stat()
-            hasher.update(f"{landing_file.name}:{st.st_mtime}:{st.st_size}".encode("utf-8"))
+        # 7. Platform Docs (landing_guide.md, founder_profile.md)
+        for doc_name in PLATFORM_DOC_FILES:
+            doc_file = RAG_DIR / doc_name
+            if doc_file.exists():
+                st = doc_file.stat()
+                hasher.update(f"{doc_file.name}:{st.st_mtime_ns}:{st.st_size}".encode("utf-8"))
 
         return hasher.hexdigest()
 
@@ -205,9 +237,12 @@ class RAGKnowledgeService:
 
     @classmethod
     def _find_active_qdrant_url(cls) -> Optional[str]:
-        """Probes candidate Qdrant endpoints synchronously with short timeout."""
+        """Probes candidate Qdrant endpoints synchronously with failure cooldown."""
         if cls._active_qdrant_url:
             return cls._active_qdrant_url
+        now = time.monotonic()
+        if cls._last_qdrant_probe_failed_at > 0 and (now - cls._last_qdrant_probe_failed_at) < _QDRANT_PROBE_FAIL_COOLDOWN_SEC:
+            return None
 
         for candidate in cls._get_qdrant_urls():
             try:
@@ -215,11 +250,23 @@ class RAGKnowledgeService:
                     resp = client.get(f"{candidate}/collections")
                     if resp.status_code == 200:
                         cls._active_qdrant_url = candidate
+                        cls._last_qdrant_probe_failed_at = 0.0
                         logger.info(f"Connected to Qdrant REST API at {candidate}")
                         return candidate
             except Exception:
                 pass
+        cls._last_qdrant_probe_failed_at = time.monotonic()
         return None
+
+    @classmethod
+    async def _find_active_qdrant_url_async(cls) -> Optional[str]:
+        """Non-blocking Qdrant endpoint resolver for async callers."""
+        if cls._active_qdrant_url:
+            return cls._active_qdrant_url
+        now = time.monotonic()
+        if cls._last_qdrant_probe_failed_at > 0 and (now - cls._last_qdrant_probe_failed_at) < _QDRANT_PROBE_FAIL_COOLDOWN_SEC:
+            return None
+        return await asyncio.to_thread(cls._find_active_qdrant_url)
 
     @classmethod
     def _ensure_collection_exists(cls, qdrant_url: str) -> bool:
@@ -488,17 +535,16 @@ class RAGKnowledgeService:
                     except Exception as come:
                         logger.debug(f"Error indexing commodity dossier {f.name}: {come}")
 
-            # 6. Index backend/rag/landing_guide.md for Landing Concierge RAG
-            landing_path = RAG_DIR / "landing_guide.md"
-            if landing_path.exists():
-                for chunk in cls._parse_landing_guide_chunks(landing_path):
+            # 6. Index backend/rag platform markdown docs (landing_guide.md, founder_profile.md)
+            for doc_filename in PLATFORM_DOC_FILES:
+                for chunk in cls._load_platform_doc_chunks(doc_filename):
                     doc_id = chunk["doc_id"]
                     points_to_upsert.append({
                         "id": cls._doc_id_to_uuid(doc_id),
                         "vector": cls._compute_deterministic_embedding(chunk["content"]),
                         "payload": {
                             "doc_id": doc_id,
-                            "source": "landing_guide.md",
+                            "source": doc_filename,
                             "title": chunk["title"],
                             "category": "platform_guide",
                             "market": "PLATFORM",
@@ -526,42 +572,91 @@ class RAGKnowledgeService:
             logger.info(f"✅ Qdrant RAG Knowledge Base successfully populated: {total_items} documents ready.")
 
     @classmethod
-    def _parse_landing_guide_chunks(cls, path: Path) -> List[Dict[str, str]]:
-        """Split landing_guide.md into titled section chunks for platform RAG."""
+    def _is_platform_or_founder_query(cls, query_text: str) -> bool:
+        """Return True when query asks about founder, Ternak Automation, donation, or platform FAQ."""
+        q_low = (query_text or "").lower()
+        return any(hint in q_low for hint in _PLATFORM_QUERY_HINTS)
+
+    @classmethod
+    def _load_platform_doc_chunks(cls, doc_filename: str) -> List[Dict[str, str]]:
+        """Parse and mtime-cache a Markdown document under backend/rag/ split by H2/H3 sections."""
+        path = RAG_DIR / doc_filename
         if not path.exists():
             return []
         try:
-            text = path.read_text(encoding="utf-8")
-        except Exception:
+            mtime_ns = path.stat().st_mtime_ns
+        except OSError:
             return []
+
+        cached = cls._platform_doc_cache.get(doc_filename)
+        if cached and cached[0] == mtime_ns:
+            return cached[1]
+
+        try:
+            text = path.read_text(encoding="utf-8")
+        except Exception as exc:
+            logger.debug(f"Failed reading platform doc {doc_filename}: {exc}")
+            return []
+
+        stem = Path(doc_filename).stem
+        prefix = "platform_landing" if stem == "landing_guide" else f"platform_{stem}"
         chunks: List[Dict[str, str]] = []
         for idx, sec in enumerate(re.split(r"\n(?=#{2,3}\s+)", text)):
             sec_clean = sec.strip()
             if len(sec_clean) < 30:
                 continue
             title = sec_clean.split("\n")[0].replace("#", "").strip()[:100]
+            doc_id = f"{prefix}_{idx}"
             chunks.append({
-                "doc_id": f"platform_landing_{idx}",
+                "doc_id": doc_id,
+                "source": doc_filename,
                 "title": title,
                 "content": sec_clean[:2000],
             })
+            # Warm cached vector alongside chunk parsing to eliminate per-request re-hashing
+            cls._platform_vec_cache[(doc_id, mtime_ns)] = cls._compute_deterministic_embedding(sec_clean[:2000])
+
+        cls._platform_doc_cache[doc_filename] = (mtime_ns, chunks)
         return chunks
 
     @classmethod
+    def _parse_landing_guide_chunks(cls, path: Path) -> List[Dict[str, str]]:
+        """Backward-compatible wrapper over _load_platform_doc_chunks."""
+        return cls._load_platform_doc_chunks(path.name)
+
+    @classmethod
     def _search_local_platform_docs(cls, query_text: str, top_k: int = 3) -> List[str]:
-        """Deterministic in-memory cosine fallback over backend/rag/landing_guide.md when Qdrant is offline."""
-        chunks = cls._parse_landing_guide_chunks(RAG_DIR / "landing_guide.md")
-        if not chunks:
+        """Deterministic in-memory cosine + keyword boost search over cached platform Markdown docs."""
+        all_chunks: List[tuple[int, Dict[str, str]]] = []
+        for doc_filename in PLATFORM_DOC_FILES:
+            cached = cls._platform_doc_cache.get(doc_filename)
+            chunks = cls._load_platform_doc_chunks(doc_filename)
+            mtime_ns = cls._platform_doc_cache.get(doc_filename, (0, []))[0] if not cached else cached[0]
+            for ch in chunks:
+                all_chunks.append((mtime_ns, ch))
+
+        if not all_chunks:
             return []
-        q_vec = cls._compute_deterministic_embedding(query_text or "platform ai market terminal")
+
+        cleaned_q = (query_text or "platform ai market terminal").strip()
+        q_low = cleaned_q.lower()
+        q_terms = {tok for tok in re.findall(r"[a-zA-Z0-9_]{3,}", q_low)}
+        q_vec = cls._compute_deterministic_embedding(cleaned_q)
+
         scored: List[tuple[float, Dict[str, str]]] = []
-        for ch in chunks:
-            d_vec = cls._compute_deterministic_embedding(ch["content"])
-            score = sum(a * b for a, b in zip(q_vec, d_vec))
-            scored.append((score, ch))
+        for mtime_ns, ch in all_chunks:
+            d_vec = cls._platform_vec_cache.get((ch["doc_id"], mtime_ns))
+            if d_vec is None:
+                d_vec = cls._compute_deterministic_embedding(ch["content"])
+                cls._platform_vec_cache[(ch["doc_id"], mtime_ns)] = d_vec
+            cosine = sum(a * b for a, b in zip(q_vec, d_vec))
+            haystack = f"{ch['source']} {ch['title']} {ch['content']}".lower()
+            kw_overlap = sum(1 for term in q_terms if term in haystack)
+            scored.append((cosine + (0.08 * kw_overlap), ch))
+
         scored.sort(key=lambda item: item[0], reverse=True)
         return [
-            f"[landing_guide.md - {ch['title']}]:\n{ch['content']}"
+            f"[{ch['source']} - {ch['title']}]:\n{ch['content']}"
             for _, ch in scored[:top_k]
         ]
 
@@ -682,17 +777,25 @@ class RAGKnowledgeService:
         Asynchronously retrieves relevant static ground-truth dossiers plus fresh
         7-day live news documents matching query_text, ticker, or scope.
         """
+        t0 = time.perf_counter()
         is_landing = str(scope or "").strip().lower() == "landing"
+        wants_platform_docs = is_landing or cls._is_platform_or_founder_query(query_text)
 
-        # Ensure indexing has been verified
-        def _check_init():
-            cls.ensure_indexed()
+        # Ensure indexing has been verified without blocking event loop
+        await asyncio.to_thread(cls.ensure_indexed)
 
-        await asyncio.to_thread(_check_init)
-
-        qdrant_url = cls._find_active_qdrant_url()
+        qdrant_url = await cls._find_active_qdrant_url_async()
         if not qdrant_url:
-            return cls._search_local_platform_docs(query_text, top_k) if is_landing else []
+            local_docs = cls._search_local_platform_docs(query_text, top_k) if wants_platform_docs else []
+            if wants_platform_docs:
+                logger.info(
+                    "[RAG_PLATFORM_QUERY] Retrieved platform/founder docs via local cache",
+                    scope=scope or "market",
+                    backend="local_fallback",
+                    chunks_returned=len(local_docs),
+                    latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+                )
+            return local_docs
 
         results_docs: List[str] = []
         seen_ids = set()
@@ -797,15 +900,29 @@ class RAGKnowledgeService:
                 except Exception as se:
                     logger.warning(f"Qdrant semantic search error: {se}")
 
-        if is_landing and not results_docs:
-            return cls._search_local_platform_docs(query_text, top_k)
+        if (is_landing and not results_docs) or (
+            wants_platform_docs and not ticker and not any("founder_profile.md" in d or "landing_guide.md" in d for d in results_docs)
+        ):
+            local_supplements = cls._search_local_platform_docs(query_text, top_k=2 if not is_landing else top_k)
+            for item in local_supplements:
+                if item not in results_docs:
+                    results_docs.append(item)
+
+        if wants_platform_docs:
+            logger.info(
+                "[RAG_PLATFORM_QUERY] Retrieved platform/founder docs",
+                scope=scope or "market",
+                backend="qdrant_plus_local" if qdrant_url else "local_fallback",
+                chunks_returned=len(results_docs),
+                latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+            )
 
         return results_docs[: top_k + (2 if not is_landing else 0)]
 
     @classmethod
     async def upsert_sector_recaps(cls, recaps: List[Dict[str, Any]]) -> int:
         """Upsert 1W and 1M sector recaps into Qdrant under category='sector_recap'."""
-        qdrant_url = cls._find_active_qdrant_url()
+        qdrant_url = await cls._find_active_qdrant_url_async()
         if not qdrant_url or not recaps:
             return 0
         await asyncio.to_thread(cls._ensure_collection_exists, qdrant_url)
@@ -865,7 +982,7 @@ class RAGKnowledgeService:
         top_k: int = 6,
     ) -> List[str]:
         """Retrieve relevant 1W/1M sector recaps from Qdrant, falling back to local cache index."""
-        qdrant_url = cls._find_active_qdrant_url()
+        qdrant_url = await cls._find_active_qdrant_url_async()
         if qdrant_url:
             client = get_http_client()
             q_vec = cls._compute_deterministic_embedding(query_text or "weekly monthly sector recap invest hold cash")
@@ -898,7 +1015,7 @@ class RAGKnowledgeService:
     @classmethod
     async def count_sector_recap_points(cls) -> int:
         """Count indexed category='sector_recap' points in Qdrant."""
-        qdrant_url = cls._find_active_qdrant_url()
+        qdrant_url = await cls._find_active_qdrant_url_async()
         if not qdrant_url:
             return 0
         try:

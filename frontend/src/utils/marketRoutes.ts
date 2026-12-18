@@ -3,14 +3,14 @@ import type { MarketType } from '../models/stockGrid.types';
 export type DesktopOsPlatform = 'windows' | 'mac' | 'other';
 
 export const MARKET_ROUTE_BY_TYPE: Record<MarketType, string> = {
-  home: '/markets',
-  idx: '/markets/idx',
-  us: '/markets/us',
-  btc: '/markets/crypto',
-  all: '/markets/commodities',
-  xau: '/markets/gold',
-  macro: '/markets/macro',
-  congress: '/markets/us',
+  home: '/terminal',
+  idx: '/terminal/idx',
+  us: '/terminal/us',
+  btc: '/terminal/crypto',
+  all: '/terminal/commodities',
+  xau: '/terminal/gold',
+  macro: '/terminal/macro',
+  congress: '/terminal/us',
 };
 
 export const MARKET_TYPE_BY_SLUG: Record<string, MarketType> = {
@@ -36,12 +36,21 @@ export function resolveEnterpriseMarketPath(marketParam: string | null | undefin
 
 export function resolveChatMarketContext(pathname: string, searchMarketParam?: string | null): string {
   const path = (pathname || '').trim().toLowerCase();
-  if (path.startsWith('/gold-analysis') || path.startsWith('/markets/gold')) return 'xau';
-  if (path.startsWith('/markets/idx')) return 'idx';
-  if (path.startsWith('/markets/us')) return 'us';
-  if (path.startsWith('/markets/crypto')) return 'btc';
-  if (path.startsWith('/markets/macro')) return 'macro';
-  if (path.startsWith('/markets/commodities') || path === '/markets' || path === '/markets/') return 'all';
+  if (path.startsWith('/gold-analysis') || path.startsWith('/terminal/gold') || path.startsWith('/markets/gold')) return 'xau';
+  if (path.startsWith('/terminal/idx') || path.startsWith('/markets/idx')) return 'idx';
+  if (path.startsWith('/terminal/us') || path.startsWith('/markets/us')) return 'us';
+  if (path.startsWith('/terminal/crypto') || path.startsWith('/markets/crypto')) return 'btc';
+  if (path.startsWith('/terminal/macro') || path.startsWith('/markets/macro')) return 'macro';
+  if (
+    path.startsWith('/terminal/commodities') ||
+    path === '/terminal' ||
+    path === '/terminal/' ||
+    path.startsWith('/markets/commodities') ||
+    path === '/markets' ||
+    path === '/markets/'
+  ) {
+    return 'all';
+  }
   if (path.startsWith('/market-system')) {
     const param = (searchMarketParam || '').trim().toLowerCase();
     if (['idx', 'us', 'btc', 'xau', 'macro'].includes(param)) return param;
@@ -77,6 +86,7 @@ export function getDesktopDownloadLabel(platform: DesktopOsPlatform, lang: strin
 }
 
 export const TERMINAL_ROUTE_PREFIXES = [
+  '/terminal',
   '/markets',
   '/market-system',
   '/stocks',
@@ -134,6 +144,26 @@ export function isDesktopAppMode(): boolean {
   return ua.includes('electron') || ua.includes('tauri');
 }
 
+export function shouldShowDocsNav(
+  role: string | null | undefined,
+  desktopApp: boolean,
+): boolean {
+  if (desktopApp) return false;
+  return (role || 'member').trim().toLowerCase() !== 'member';
+}
+
+export function getVerifiedDonationUrl(rawUrl?: string | null): string | null {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || !parsed.hostname) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function resolveDesktopAppRedirect(
   pathname: string | null | undefined,
   authenticated: boolean,
@@ -141,9 +171,15 @@ export function resolveDesktopAppRedirect(
 ): string | null {
   if (!desktopApp) return null;
   const path = (pathname || '/').trim() || '/';
-  const isTerminal = isTerminalRoute(path) || path === '/chat' || path.startsWith('/chat/');
+  const isUtilityAllowed =
+    path === '/chat' ||
+    path.startsWith('/chat/') ||
+    path === '/donate' ||
+    path.startsWith('/donate/') ||
+    path === '/connect' ||
+    path.startsWith('/connect/');
   if (authenticated) {
-    return isTerminal ? null : MARKET_ROUTE_BY_TYPE.home;
+    return isTerminalRoute(path) || isUtilityAllowed ? null : MARKET_ROUTE_BY_TYPE.home;
   }
   return isAuthRoute(path) ? null : '/login';
 }
@@ -162,7 +198,7 @@ export function buildDesktopLauncherHtml(
   platform: DesktopOsPlatform,
 ): { filename: string; content: string } {
   const safeBase = (originUrl || 'https://alteraimarket.com').replace(/\/+$/, '');
-  const targetUrl = `${safeBase}/markets?desktop_app=1`;
+  const targetUrl = `${safeBase}/terminal?desktop_app=1`;
   const osSuffix = platform === 'windows' ? 'Windows' : platform === 'mac' ? 'Mac' : 'Desktop';
   const escaped = targetUrl.replace(/["<>]/g, '');
   const content = `<!doctype html>

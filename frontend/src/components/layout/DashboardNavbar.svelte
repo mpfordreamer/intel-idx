@@ -5,7 +5,7 @@
   import { t, language, toggleLanguage } from '../../lib/i18n';
   import { List, X, House, Translate, FileText, ArrowLeft, SignOut } from 'phosphor-svelte';
   import UserMenuDropdown from './UserMenuDropdown.svelte';
-  import { isDesktopAppMode, MARKET_ROUTE_BY_TYPE } from '../../utils/marketRoutes';
+  import { isDesktopAppMode, MARKET_ROUTE_BY_TYPE, shouldShowDocsNav } from '../../utils/marketRoutes';
   import {
     authState,
     getAccountBackTarget,
@@ -46,6 +46,7 @@
 
   $: mobileAccount = $authState.account;
   $: mobileRoleLower = (mobileAccount?.role || 'member').toLowerCase();
+  $: showDocsNav = shouldShowDocsNav(mobileAccount?.role, desktopApp);
   $: mobileRoleBadgeClass =
     mobileRoleLower === 'admin'
       ? 'bg-[#E1242E]/15 text-[#E1242E] border-[#E1242E]/40'
@@ -162,7 +163,7 @@
         </a>
       {/each}
 
-      {#if !desktopApp}
+      {#if showDocsNav}
         <!-- API Docs Utility Button -->
         <div class="h-4 w-px bg-white/10 mx-1"></div>
         <a
@@ -249,8 +250,8 @@
 
       <!-- Row beside Docs: Docs + Edit Profil (2 cols), followed by 1-grid Logout below -->
       <div class="pt-2 border-t border-white/5 space-y-2">
-        <div class={`grid gap-2 ${desktopApp ? 'grid-cols-1' : 'grid-cols-2'}`}>
-          {#if !desktopApp}
+        <div class={`grid gap-2 ${showDocsNav ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          {#if showDocsNav}
             <a
               href="/docs"
               on:click={() => (mobileOpen = false)}
