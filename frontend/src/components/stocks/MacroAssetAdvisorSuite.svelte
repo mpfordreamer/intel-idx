@@ -52,14 +52,14 @@
   };
 
   const ASSET_ROUTES: Record<string, string> = {
-    IDX_EQUITIES: "/markets/idx",
-    US_EQUITIES: "/markets/us",
-    GOLD_SILVER: "/markets/gold",
-    // BONDS: "/markets/macro",
-    BTC_CRYPTO: "/markets/crypto",
-    // COMMODITIES: "/markets/commodities",
-    CASH_USD: "/markets/macro",
-    CASH_IDR: "/markets/macro",
+    IDX_EQUITIES: "/terminal/idx",
+    US_EQUITIES: "/terminal/us",
+    GOLD_SILVER: "/terminal/gold",
+    // BONDS: "/terminal/macro",
+    BTC_CRYPTO: "/terminal/crypto",
+    // COMMODITIES: "/terminal/commodities",
+    CASH_USD: "/terminal/macro",
+    CASH_IDR: "/terminal/macro",
   };
 
   function actionBadgeLabel(action: string, lang: 'id' | 'en' = 'id'): string {
@@ -393,7 +393,7 @@
         primaryFocus?.priority_2_subclass_selection?.target_route ||
         winnerReport.target_route ||
         ASSET_ROUTES[winnerReport.asset_class] ||
-        "/markets/macro"}
+        "/terminal/macro"}
       {@const heroLogo = ASSET_LOGOS[winnerReport.asset_class]}
 
       <section
@@ -678,7 +678,7 @@
             {@const altRoute =
               fiatAssetAlt.target_route ||
               ASSET_ROUTES[fiatAssetAlt.asset_class] ||
-              "/markets/macro"}
+              "/terminal/macro"}
 
             <div class="mt-3.5 pt-3.5 border-t border-white/10">
               <div
@@ -813,7 +813,7 @@
                   {@const cardRoute =
                     rep.target_route ||
                     ASSET_ROUTES[rep.asset_class] ||
-                    "/markets/macro"}
+                    "/terminal/macro"}
 
                   <div
                     class={`min-w-0 overflow-hidden bg-[#060911] border border-white/10 rounded flex flex-col justify-between gap-2.5 ${$layoutPrefs.compact ? "p-3" : "p-3.5"}`}
@@ -1233,7 +1233,7 @@
   {@const cardRoute =
     rep.target_route ||
     ASSET_ROUTES[rep.asset_class] ||
-    "/markets/macro"}
+    "/terminal/macro"}
 
   <div
     class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 font-inter"

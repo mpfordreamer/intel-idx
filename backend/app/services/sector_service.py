@@ -1439,12 +1439,18 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
                 from app.repositories.realtime_quote_repository import RealtimeQuoteRepository
                 async with async_session_factory() as session:
                     repo = RealtimeQuoteRepository(session)
+                    all_lookup_keys: List[str] = []
+                    for m_name in missing_commodities:
+                        all_lookup_keys.append(m_name)
+                        if m_name in ticker_map:
+                            all_lookup_keys.append(ticker_map[m_name])
+                    quotes_by_ticker = await repo.get_by_tickers(all_lookup_keys)
                     for m_name in missing_commodities:
                         lookup_keys = [m_name]
                         if m_name in ticker_map:
                             lookup_keys.append(ticker_map[m_name])
                         for l_key in lookup_keys:
-                            db_q = await repo.get_by_ticker(l_key)
+                            db_q = quotes_by_ticker.get(l_key.upper())
                             if db_q and db_q.price and float(db_q.price) > 0:
                                 p_float = float(db_q.price)
                                 c_float = float(db_q.change_pct or 0.0)

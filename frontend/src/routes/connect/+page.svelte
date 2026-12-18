@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import Navbar from '../../components/layout/Navbar.svelte';
   import Footer from '../../components/layout/Footer.svelte';
   import { t, language } from '../../lib/i18n';
+  import { authState } from '../../controllers/authController';
+  import { isDesktopAppMode, MARKET_ROUTE_BY_TYPE } from '../../utils/marketRoutes';
   import {
     WhatsappLogo,
     CaretLeft,
@@ -12,6 +15,17 @@
 
   const COMMUNITY_INVITE_URL = "https://chat.whatsapp.com/BxRzYITszirH2hjfERr3qU";
   const COMMUNITY_QR_IMAGE = `https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=${encodeURIComponent(COMMUNITY_INVITE_URL)}&margin=12&format=svg`;
+  let desktopApp = false;
+
+  onMount(() => {
+    desktopApp = isDesktopAppMode();
+  });
+
+  $: backHref = desktopApp || $authState.authenticated ? MARKET_ROUTE_BY_TYPE.home : '/';
+  $: backLabel =
+    desktopApp || $authState.authenticated
+      ? $t("terminal.backToTerminal")
+      : $t("connect.back");
 </script>
 
 <div class="min-h-screen flex flex-col bg-[#090D16] text-white font-inter">
@@ -21,11 +35,11 @@
     <!-- Top Back Navigation -->
     <div class="w-full flex items-center justify-between mb-6">
       <a
-        href="/"
+        href={backHref}
         class="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition-colors cursor-pointer"
       >
         <CaretLeft size={16} />
-        <span>{$t("connect.back")}</span>
+        <span>{backLabel}</span>
       </a>
       <div class="flex items-center gap-2 text-xs text-slate-400 font-mono">
         <span class="inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>

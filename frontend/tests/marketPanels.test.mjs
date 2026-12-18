@@ -26,6 +26,8 @@ import {
   isAuthRoute,
   isTerminalRoute,
   resolveDesktopAppRedirect,
+  shouldShowDocsNav,
+  getVerifiedDonationUrl,
   shouldShowDesktopBanner,
   buildDesktopLauncherHtml,
   resolveMarketStreamWsUrl,
@@ -199,20 +201,27 @@ test('enterprise market route slug resolution handles valid slugs and rejects in
 
 test('legacy /market-system query mapping resolves enterprise paths and falls back safely', () => {
   assert.equal(resolveEnterpriseMarketPath('home'), MARKET_ROUTE_BY_TYPE.home);
-  assert.equal(resolveEnterpriseMarketPath('idx'), '/markets/idx');
-  assert.equal(resolveEnterpriseMarketPath('us'), '/markets/us');
-  assert.equal(resolveEnterpriseMarketPath('btc'), '/markets/crypto');
-  assert.equal(resolveEnterpriseMarketPath('all'), '/markets/commodities');
-  assert.equal(resolveEnterpriseMarketPath('xau'), '/markets/gold');
-  assert.equal(resolveEnterpriseMarketPath('macro'), '/markets/macro');
+  assert.equal(resolveEnterpriseMarketPath('idx'), '/terminal/idx');
+  assert.equal(resolveEnterpriseMarketPath('us'), '/terminal/us');
+  assert.equal(resolveEnterpriseMarketPath('btc'), '/terminal/crypto');
+  assert.equal(resolveEnterpriseMarketPath('all'), '/terminal/commodities');
+  assert.equal(resolveEnterpriseMarketPath('xau'), '/terminal/gold');
+  assert.equal(resolveEnterpriseMarketPath('macro'), '/terminal/macro');
 
   // Negative scenarios: missing or unknown market parameter
-  assert.equal(resolveEnterpriseMarketPath(null), '/markets');
-  assert.equal(resolveEnterpriseMarketPath(''), '/markets');
-  assert.equal(resolveEnterpriseMarketPath('invalid-market'), '/markets');
+  assert.equal(resolveEnterpriseMarketPath(null), '/terminal');
+  assert.equal(resolveEnterpriseMarketPath(''), '/terminal');
+  assert.equal(resolveEnterpriseMarketPath('invalid-market'), '/terminal');
 });
 
-test('chat market context resolves both /markets/* and legacy /market-system routes cleanly', () => {
+test('chat market context resolves both /terminal/*, /markets/*, and legacy /market-system routes cleanly', () => {
+  assert.equal(resolveChatMarketContext('/terminal/idx'), 'idx');
+  assert.equal(resolveChatMarketContext('/terminal/us'), 'us');
+  assert.equal(resolveChatMarketContext('/terminal/crypto'), 'btc');
+  assert.equal(resolveChatMarketContext('/terminal/gold'), 'xau');
+  assert.equal(resolveChatMarketContext('/terminal/macro'), 'macro');
+  assert.equal(resolveChatMarketContext('/terminal/commodities'), 'all');
+  assert.equal(resolveChatMarketContext('/terminal'), 'all');
   assert.equal(resolveChatMarketContext('/markets/idx'), 'idx');
   assert.equal(resolveChatMarketContext('/markets/us'), 'us');
   assert.equal(resolveChatMarketContext('/markets/crypto'), 'btc');
@@ -249,6 +258,8 @@ test('desktop download OS detection, release URL lookup, and permanent dismiss g
   assert.equal(getDesktopDownloadLabel('mac', 'en'), 'Get macOS Desktop App');
   assert.equal(getDesktopDownloadLabel('other', 'en'), 'Get Desktop App');
 
+  assert.equal(isTerminalRoute('/terminal'), true);
+  assert.equal(isTerminalRoute('/terminal/commodities'), true);
   assert.equal(isTerminalRoute('/markets'), true);
   assert.equal(isTerminalRoute('/markets/commodities'), true);
   assert.equal(isTerminalRoute('/gold-analysis'), true);
@@ -267,7 +278,7 @@ test('desktop download OS detection, release URL lookup, and permanent dismiss g
 
   const winLauncher = buildDesktopLauncherHtml('https://alteraimarket.com/', 'windows');
   assert.equal(winLauncher.filename, 'AlterAI-Market-ID-Windows.html');
-  assert.match(winLauncher.content, /https:\/\/alteraimarket\.com\/markets/);
+  assert.match(winLauncher.content, /https:\/\/alteraimarket\.com\/terminal/);
   const macLauncher = buildDesktopLauncherHtml('https://alteraimarket.com', 'mac');
   assert.equal(macLauncher.filename, 'AlterAI-Market-ID-Mac.html');
 
@@ -508,31 +519,35 @@ test('desktop app restricts routes to auth and terminal only, never landing page
   // Normal web browser allows all routes
   assert.equal(resolveDesktopAppRedirect('/', false, false), null);
   assert.equal(resolveDesktopAppRedirect('/articles/idx-intel-ai', false, false), null);
-  assert.equal(resolveDesktopAppRedirect('/markets', true, false), null);
+  assert.equal(resolveDesktopAppRedirect('/terminal', true, false), null);
 
   // Desktop App unauthenticated: only login/register/recovery routes permitted
   assert.equal(resolveDesktopAppRedirect('/', false, true), '/login');
   assert.equal(resolveDesktopAppRedirect('/articles/idx-intel-ai', false, true), '/login');
   assert.equal(resolveDesktopAppRedirect('/docs', false, true), '/login');
   assert.equal(resolveDesktopAppRedirect('/demo', false, true), '/login');
+  assert.equal(resolveDesktopAppRedirect('/terminal', false, true), '/login');
   assert.equal(resolveDesktopAppRedirect('/markets', false, true), '/login');
   assert.equal(resolveDesktopAppRedirect('/login', false, true), null);
   assert.equal(resolveDesktopAppRedirect('/register', false, true), null);
   assert.equal(resolveDesktopAppRedirect('/forgot-password', false, true), null);
 
   // Desktop App authenticated: goes straight to terminal, blocking landing & auth pages
-  assert.equal(resolveDesktopAppRedirect('/', true, true), '/markets');
-  assert.equal(resolveDesktopAppRedirect('/login', true, true), '/markets');
-  assert.equal(resolveDesktopAppRedirect('/register', true, true), '/markets');
-  assert.equal(resolveDesktopAppRedirect('/docs', true, true), '/markets');
+  assert.equal(resolveDesktopAppRedirect('/', true, true), '/terminal');
+  assert.equal(resolveDesktopAppRedirect('/login', true, true), '/terminal');
+  assert.equal(resolveDesktopAppRedirect('/register', true, true), '/terminal');
+  assert.equal(resolveDesktopAppRedirect('/docs', true, true), '/terminal');
+  assert.equal(resolveDesktopAppRedirect('/terminal', true, true), null);
+  assert.equal(resolveDesktopAppRedirect('/terminal/macro', true, true), null);
   assert.equal(resolveDesktopAppRedirect('/markets', true, true), null);
-  assert.equal(resolveDesktopAppRedirect('/markets/macro', true, true), null);
   assert.equal(resolveDesktopAppRedirect('/gold-analysis', true, true), null);
   assert.equal(resolveDesktopAppRedirect('/account', true, true), null);
+  assert.equal(resolveDesktopAppRedirect('/donate', true, true), null);
+  assert.equal(resolveDesktopAppRedirect('/connect', true, true), null);
 
   // Launcher HTML embeds ?desktop_app=1
   const winLauncher = buildDesktopLauncherHtml('https://alteraimarket.com', 'windows');
-  assert.match(winLauncher.content, /\/markets\?desktop_app=1/);
+  assert.match(winLauncher.content, /\/terminal\?desktop_app=1/);
 
   // UI template enforcement: no flash of blocked pages & landing links hidden in Desktop App
   const srcRoot = path.resolve(import.meta.dirname, '../src');
@@ -544,8 +559,63 @@ test('desktop app restricts routes to auth and terminal only, never landing page
   assert.match(layoutSrc, /resolveDesktopAppRedirect/);
   assert.match(layoutSrc, /\{#if !hidePageForDesktopRedirect\}\s*<slot \/>\s*\{\/if\}/);
   assert.match(dashNavSrc, /showBackButton = isAccountPage \|\| isPasswordPage \|\| !desktopApp/);
-  assert.match(dashNavSrc, /\{#if !desktopApp\}[\s\S]*?href="\/docs"/);
+  assert.match(dashNavSrc, /shouldShowDocsNav/);
+  assert.match(dashNavSrc, /\{#if showDocsNav\}[\s\S]*?href="\/docs"/);
   assert.match(authFormSrc, /\{#if desktopApp\}[\s\S]*?<\/div>[\s\S]*?\{:else\}[\s\S]*?href="\/"/);
   assert.equal(isAuthRoute('/login'), true);
-  assert.equal(isAuthRoute('/markets'), false);
+  assert.equal(isAuthRoute('/terminal'), false);
+});
+
+test('navbar docs role gate hides /docs for member and allows pro/admin on web', () => {
+  assert.equal(shouldShowDocsNav('member', false), false);
+  assert.equal(shouldShowDocsNav('MEMBER', false), false);
+  assert.equal(shouldShowDocsNav(null, false), false);
+  assert.equal(shouldShowDocsNav(undefined, false), false);
+  assert.equal(shouldShowDocsNav('pro', false), true);
+  assert.equal(shouldShowDocsNav('admin', false), true);
+  assert.equal(shouldShowDocsNav('admin', true), false);
+  assert.equal(shouldShowDocsNav('pro', true), false);
+});
+
+test('donation url validator allows https only and rejects unsafe schemes', () => {
+  assert.equal(getVerifiedDonationUrl('https://saweria.co/ternakautomation'), 'https://saweria.co/ternakautomation');
+  assert.equal(getVerifiedDonationUrl('  https://trakteer.id/alterai/tip  '), 'https://trakteer.id/alterai/tip');
+  assert.equal(getVerifiedDonationUrl(''), null);
+  assert.equal(getVerifiedDonationUrl('http://insecure.example.com/donate'), null);
+  assert.equal(getVerifiedDonationUrl('javascript:alert(1)'), null);
+  assert.equal(getVerifiedDonationUrl('data:text/html,<script>alert(1)</script>'), null);
+
+  const srcRoot = path.resolve(import.meta.dirname, '../src');
+  const floatingSrc = fs.readFileSync(path.join(srcRoot, 'components/common/FloatingTanyaAI.svelte'), 'utf8');
+  const donateSrc = fs.readFileSync(path.join(srcRoot, 'routes/donate/+page.svelte'), 'utf8');
+  const i18nSrc = fs.readFileSync(path.join(srcRoot, 'lib/i18n.ts'), 'utf8');
+  const chatCtrlSrc = fs.readFileSync(path.join(srcRoot, 'controllers/chatController.ts'), 'utf8');
+  const qrisStaticPath = path.resolve(import.meta.dirname, '../static/assets/qris-ternakautomation.jpeg');
+
+  assert.match(floatingSrc, /floating\.speedDial\.chat/);
+  assert.match(floatingSrc, /items-stretch[\s\S]*?terminal-lamp-border[\s\S]*?rounded-full[\s\S]*?terminal-lamp-inner[\s\S]*?rounded-full[\s\S]*?<Robot[\s\S]*?floating\.speedDial\.chat/);
+  assert.match(floatingSrc, /href="\/donate"[\s\S]*?rounded-full/);
+  assert.match(floatingSrc, /href="\/connect"[\s\S]*?rounded-full/);
+  assert.match(floatingSrc, /isChatOpen \|\| isSpeedDialOpen/);
+  assert.equal(fs.existsSync(qrisStaticPath), true);
+  assert.match(donateSrc, /\/assets\/qris-ternakautomation\.jpeg/);
+  assert.match(donateSrc, /005449034471/);
+  assert.match(donateSrc, /I Dewa Gede Mahesta Parawangsa/);
+  assert.match(donateSrc, /BLU \( BCA Digital \)/);
+  assert.match(donateSrc, /https:\/\/wa\.me\/6285128071646/);
+  assert.match(donateSrc, /donate\.whatsappAriaLabel/);
+  assert.match(i18nSrc, /langganan token AI/);
+  assert.match(i18nSrc, /AI token subscriptions/);
+  assert.match(i18nSrc, /Halo Investor! Ada yang bisa saya bantu/);
+  assert.match(i18nSrc, /Hello Investor! How can I assist you/);
+  assert.match(i18nSrc, /\+6285128071646/);
+  assert.match(i18nSrc, /terminal\.backToTerminal/);
+  assert.match(i18nSrc, /terminal\.redirecting/);
+  assert.match(donateSrc, /getVerifiedDonationUrl/);
+  assert.match(donateSrc, /rel="noopener noreferrer"/);
+  assert.match(chatCtrlSrc, /function getInitialMessage\(scope: ChatScope\)/);
+  assert.match(chatCtrlSrc, /chat\.welcome\.message/);
+  assert.doesNotMatch(floatingSrc, /ensureInitialMarketBriefing/);
+  assert.doesNotMatch(chatCtrlSrc, /ensureInitialMarketBriefing/);
+  assert.match(chatCtrlSrc, /!mid\.startsWith\('ai_brief_'\) && !mid\.startsWith\('ai_q_'\)/);
 });

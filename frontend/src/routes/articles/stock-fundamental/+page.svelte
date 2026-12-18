@@ -269,7 +269,7 @@
       <p class="text-slate-300 text-sm max-w-lg mx-auto mb-6">
         {$t("articles.cta.grid_desc")}
       </p>
-      <a href="/markets/idx" class="btn-patriot inline-flex items-center gap-2">
+      <a href="/terminal/idx" class="btn-patriot inline-flex items-center gap-2">
         <ChartLineUp size={20} weight="bold" />
         <span>{$t("articles.cta.grid_btn")}</span>
       </a>

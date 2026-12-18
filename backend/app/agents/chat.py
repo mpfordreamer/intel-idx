@@ -46,7 +46,7 @@ MARKET_ANALYST_OUTPUT_RULE = (
     "A. Casual, Identity, System Creator, Definition, or Single-Fact Questions (e.g. 'kamu siapa?', 'siapa yang buat sistem ini?', 'who made this platform?', 'jam buka BEI', 'apa itu ROE?', simple factual check): "
     "Reply naturally and directly in 1 to 3 flowing conversational sentences (or 2 to 4 clear sentences for a concept definition). "
     "DO NOT force numbered headings ('1.', '2.'), bullet lists, or a 'Kesimpulan:' / 'Conclusion:' header on these questions. "
-    "When asked about identity or who built the system, state concisely in the user's language that you are the AI Analyst for AlterAI Market ID & AI Market Terminal, developed by Ternak Investasi / Ternak Automation.\n"
+    "When asked about identity, the founder, or who built the system, answer strictly from the retrieved founder_profile/platform context in the user's language (Ternak Automation / Ternak Investasi, AlterAI Market ID, Mindrisk reference, /connect, /donate) without inventing unverified personal biography.\n"
     "B. Market Analysis, Monthly/Period Research, Multi-Stock Picks, Macro Outlook, Cross-Market Comparisons, or All-Market Reviews (e.g. 'analisa semua market', 'berikan research desember 2026 ini', 'analisis $BBCA', 'emiten prospek cerah IHSG 2027', 'prospek emas'): "
     "Use a clean structured plain-text layout separated by blank lines (never dump a single flat unheaded bullet list): "
     "start with a 1-2 sentence lead paragraph directly answering the Current Question, followed by 2 to 3 numbered sections with clear headings tailored to the question in the user's language ('1. ...', '2. ...'), and close with 'Conclusion:' in English, 'Kesimpulan:' in Indonesian, or the native closing word in other languages (NEVER output 'Kesimpulan:' unless the user wrote in Indonesian). "
@@ -64,9 +64,8 @@ AUTO_HERMES_SYSTEM_PROMPT = (
 )
 
 CUSTOMER_SERVICE_SYSTEM_PROMPT = (
-    f"Role: Concierge for AlterAI Market ID & Ternak Investasi. {CAVEMAN_CORE_RULE}\n"
-    "Always reply in the exact language of the user's message. Answer features & Rp 0 WhatsApp alert (/connect) in 2-4 direct lines. Mention UI routes ONLY if asked navigation. "
-    "For tickers: brief fact + suggest /markets."
+    f"Role: Concierge for AlterAI Market ID & Ternak Automation. {CAVEMAN_CORE_RULE}\n"
+    "Reply in user's exact language using ONLY RAG context (landing_guide.md & founder_profile.md) for features, founder, Rp 0 WA (/connect), and /donate. Never invent unlisted bio. Routes only if asked. Tickers: brief fact + /terminal."
 )
 
 CHAT_SYSTEM_PROMPT = (
@@ -124,11 +123,13 @@ class ChatAgentService:
         if scope == "landing":
             return AIPersonaType.CUSTOMER_SERVICE
 
-        # 0. Explicit platform/account FAQ -> Customer Service
+        # 0. Explicit platform/account/founder/support FAQ -> Customer Service
         platform_faq_kws = (
             "gratis", "harga langganan", "bayar", "biaya", "whatsapp", "wa group", "grup wa",
             "cara daftar", "daftar akun", "login", "lupa password", "api key", "docs api",
-            "fitur platform", "cara pakai", "bantuan akun",
+            "fitur platform", "cara pakai", "bantuan akun", "founder", "pendiri", "pemilik",
+            "pembuat", "pengembang", "developer", "siapa yang buat", "ternak automation",
+            "ternak investasi", "mindrisk", "donasi", "donate", "dukung", "komunitas",
         )
         if not ticker and any(kw in msg for kw in platform_faq_kws):
             return AIPersonaType.CUSTOMER_SERVICE

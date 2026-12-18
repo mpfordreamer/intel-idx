@@ -4,7 +4,7 @@ Encapsulates all PostgreSQL database interactions using SQLAlchemy 2.0 Async (as
 Employs atomic ACID upsert (ON CONFLICT DO UPDATE) for sub-2ms write operations.
 """
 
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 from datetime import datetime, timezone
 from sqlalchemy import select, or_, func, text
 from sqlalchemy.dialects.postgresql import insert
@@ -78,6 +78,19 @@ class RealtimeQuoteRepository(BaseRepository[RealtimeMarketQuote]):
         except Exception as e:
             logger.error(f"[DB_ERROR] Failed to query quote for ticker {ticker}: {e}", ticker=ticker, error=str(e), exc_info=True)
             return None
+
+    async def get_by_tickers(self, tickers: List[str]) -> Dict[str, RealtimeMarketQuote]:
+        """Batch fetch quotes in a single SELECT WHERE IN query to prevent N+1 loops."""
+        clean_tickers = list(dict.fromkeys(t.upper().strip() for t in tickers if t and t.strip()))
+        if not clean_tickers:
+            return {}
+        try:
+            stmt = select(RealtimeMarketQuote).where(RealtimeMarketQuote.ticker.in_(clean_tickers))
+            result = await self.session.execute(stmt)
+            return {row.ticker.upper(): row for row in result.scalars().all()}
+        except Exception as e:
+            logger.error(f"[DB_ERROR] Failed batch ticker query: {e}", count=len(clean_tickers), error=str(e), exc_info=True)
+            return {}
 
     async def upsert_quote(self, quote_dict: dict[str, Any]) -> RealtimeMarketQuote:
         """
