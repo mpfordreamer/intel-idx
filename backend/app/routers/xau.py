@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any, List, Optional
 from fastapi import APIRouter, HTTPException, Query, status
 from app.schemas.fundamental_schema import XAUUSDFundamentalData
@@ -90,11 +91,10 @@ async def get_arbitrage_catalysts(
     try:
         templates = xau_service.get_arbitrage_catalyst_templates()
         if auto_sync:
-            synced = []
-            for t in templates:
-                res = await xau_service.sync_catalyst_metrics_from_calendar(t.catalyst_id)
-                synced.append(res or t)
-            return synced
+            synced_results = await asyncio.gather(
+                *(xau_service.sync_catalyst_metrics_from_calendar(t.catalyst_id) for t in templates)
+            )
+            return [res or t for res, t in zip(synced_results, templates)]
         return templates
     except Exception as e:
         logger.error(f"Failed to get arbitrage catalysts: {e}")

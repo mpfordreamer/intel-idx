@@ -111,6 +111,7 @@ export function getProtectedHref(targetPath: string, authenticated: boolean): st
 }
 
 export const PROTECTED_ROUTE_PREFIXES = [
+  "/terminal",
   "/markets",
   "/market-system",
   "/stocks",
@@ -138,7 +139,7 @@ const IGNORED_BACK_PREFIXES = [
   "/verify-email",
 ];
 
-export const lastVisitedPath = writable<string>("/markets");
+export const lastVisitedPath = writable<string>("/terminal");
 
 export function recordLastVisitedRoute(fullPath: string): void {
   if (!fullPath || !fullPath.startsWith("/") || fullPath.startsWith("//")) return;
@@ -167,5 +168,5 @@ export function getAccountBackTarget(): string {
       // Ignore storage access errors
     }
   }
-  return get(lastVisitedPath) || "/markets";
+  return get(lastVisitedPath) || "/terminal";
 }

@@ -15,11 +15,9 @@
     pendingFloatingPrompt,
     submitChatMessage,
     ensureChatHistory,
-    ensureInitialMarketBriefing,
     resetChatSession,
     type ChatScope,
   } from '../../controllers/chatController';
-  import { authState } from '../../controllers/authController';
   import { resolveChatMarketContext } from '../../utils/marketRoutes';
   import {
     ArrowsClockwise,
@@ -27,9 +25,13 @@
     X,
     PaperPlaneRight,
     Robot,
+    Heart,
+    Users,
   } from 'phosphor-svelte';
 
   let isChatOpen = false;
+  let isSpeedDialOpen = false;
+  let fabContainerRef: HTMLDivElement | null = null;
   let chatBodyRef: HTMLDivElement | null = null;
   let chatInputRef: HTMLInputElement | null = null;
   let openThinkingIds: Record<string, boolean> = {};
@@ -51,13 +53,10 @@
     ensureChatHistory(activeScope);
   });
 
-  $: if (!isLanding && $authState.authenticated && !$authState.loading) {
-    void ensureInitialMarketBriefing($activeChatMarketContext);
-  }
-
   $: if ($pendingFloatingPrompt && !isLanding) {
     const req = $pendingFloatingPrompt;
     pendingFloatingPrompt.set(null);
+    isSpeedDialOpen = false;
     isChatOpen = true;
     showGreenDoneAnim = false;
     lastAiCompleted.set(null);
@@ -125,12 +124,37 @@
     scrollToBottom();
   }
 
-  function toggleChat() {
-    isChatOpen = !isChatOpen;
+  function toggleMainFab() {
     if (isChatOpen) {
-      showGreenDoneAnim = false;
-      lastAiCompleted.set(null);
-      scrollToBottom();
+      isChatOpen = false;
+      isSpeedDialOpen = false;
+      return;
+    }
+    isSpeedDialOpen = !isSpeedDialOpen;
+  }
+
+  function openChatFromSpeedDial() {
+    isSpeedDialOpen = false;
+    isChatOpen = true;
+    showGreenDoneAnim = false;
+    lastAiCompleted.set(null);
+    scrollToBottom();
+  }
+
+  function handleWindowKeydown(e: KeyboardEvent) {
+    if (e.key !== 'Escape') return;
+    if (isSpeedDialOpen) {
+      isSpeedDialOpen = false;
+    } else if (isChatOpen) {
+      isChatOpen = false;
+    }
+  }
+
+  function handleWindowClick(e: MouseEvent) {
+    if (!isSpeedDialOpen || !fabContainerRef) return;
+    const target = e.target as Node | null;
+    if (target && !fabContainerRef.contains(target)) {
+      isSpeedDialOpen = false;
     }
   }
 
@@ -152,6 +176,8 @@
     await submitChatMessage(activeScope);
   }
 </script>
+
+<svelte:window on:keydown={handleWindowKeydown} on:click={handleWindowClick} />
 
 {#if $page.url.pathname !== '/chat'}
   <!-- Floating In-Page Chat Popup Modal Dialog -->
@@ -317,25 +343,71 @@
     </div>
   {/if}
 
-  <!-- Modern Circular Icon-Only Floating Action Button (FAB) Toggle -->
-  <div class="fixed bottom-6 right-6 z-[90] group">
-    <!-- Tooltip on hover (hidden when chat open) -->
-    {#if !isChatOpen}
+  <!-- Modern Circular Floating Action Button + 3-Action Speed Dial -->
+  <div bind:this={fabContainerRef} class="fixed bottom-6 right-6 z-[90] flex flex-col items-end group">
+    <!-- Pop-Up 3 Action Buttons (AI Chat, Donation, Join Community) -->
+    {#if isSpeedDialOpen && !isChatOpen}
       <div
-        class="absolute bottom-full right-0 mb-3 px-3.5 py-1.5 rounded bg-slate-900/95 border border-slate-700/80 shadow-2xl text-xs text-slate-200 whitespace-nowrap opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 pointer-events-none"
+        role="menu"
+        aria-label={$t("floating.speedDial.openMenu")}
+        class="mb-3 flex flex-col items-stretch gap-2.5 max-w-[calc(100vw-2rem)] ai-bubble-animate"
+      >
+        <button
+          type="button"
+          role="menuitem"
+          on:click|stopPropagation={openChatFromSpeedDial}
+          class="terminal-lamp-border w-full inline-flex rounded-full transition-transform hover:-translate-y-0.5 cursor-pointer group focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 shadow-2xl"
+        >
+          <span class="terminal-lamp-inner w-full inline-flex items-center gap-2.5 px-4 py-2 min-h-[44px] rounded-full bg-[#09090B] group-hover:bg-[#141418] text-xs font-extrabold text-white transition-colors whitespace-nowrap">
+            <span class="w-7 h-7 rounded-full {isLanding ? 'bg-emerald-600' : 'bg-[#E1242E]'} flex items-center justify-center text-white shrink-0">
+              <Robot size={16} weight="fill" aria-hidden="true" />
+            </span>
+            <span>{$t("floating.speedDial.chat")}</span>
+          </span>
+        </button>
+
+        <a
+          href="/donate"
+          role="menuitem"
+          on:click={() => (isSpeedDialOpen = false)}
+          class="w-full min-h-[44px] inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-[#0B1120]/95 hover:bg-slate-800 border border-white/15 text-xs font-semibold text-white shadow-2xl backdrop-blur-xl transition-all cursor-pointer whitespace-nowrap"
+        >
+          <span class="w-7 h-7 rounded-full bg-[#E1242E]/20 text-rose-400 flex items-center justify-center shrink-0">
+            <Heart size={16} weight="fill" aria-hidden="true" />
+          </span>
+          <span>{$t("floating.speedDial.donate")}</span>
+        </a>
+
+        <a
+          href="/connect"
+          role="menuitem"
+          on:click={() => (isSpeedDialOpen = false)}
+          class="w-full min-h-[44px] inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-[#0B1120]/95 hover:bg-slate-800 border border-white/15 text-xs font-semibold text-white shadow-2xl backdrop-blur-xl transition-all cursor-pointer whitespace-nowrap"
+        >
+          <span class="w-7 h-7 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+            <Users size={16} weight="fill" aria-hidden="true" />
+          </span>
+          <span>{$t("floating.speedDial.community")}</span>
+        </a>
+      </div>
+    {:else if !isChatOpen}
+      <!-- Tooltip on hover (hidden when speed-dial or chat open) -->
+      <div
+        class="mb-3 px-3.5 py-1.5 rounded bg-slate-900/95 border border-slate-700/80 shadow-2xl text-xs text-slate-200 whitespace-nowrap opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 pointer-events-none"
       >
         <div class="flex items-center gap-1.5 font-medium">
           <span>{isLanding ? $t("floating.landing.tooltip") : $t("floating.tooltip")}</span>
         </div>
-        <div class="absolute top-full right-5 -mt-1 border-4 border-transparent border-t-slate-900/95"></div>
       </div>
     {/if}
 
     <button
       type="button"
-      on:click|stopPropagation={toggleChat}
-      aria-label={$t("floating.tanyaAi")}
-      class="relative flex items-center justify-center w-12 h-12 md:w-14 md:h-14 rounded-full {isLanding ? 'bg-slate-900 border border-emerald-500/60 hover:border-emerald-400' : 'bg-[#09090B] border border-[#E1242E]/50 hover:border-[#E1242E]'} text-white shadow-xl hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer"
+      on:click|stopPropagation={toggleMainFab}
+      aria-expanded={isSpeedDialOpen || isChatOpen}
+      aria-label={isSpeedDialOpen || isChatOpen ? $t("floating.speedDial.closeMenu") : $t("floating.speedDial.openMenu")}
+      title={isSpeedDialOpen || isChatOpen ? $t("floating.speedDial.closeMenu") : $t("floating.speedDial.openMenu")}
+      class="relative flex items-center justify-center w-12 h-12 md:w-14 md:h-14 rounded-full {isLanding ? 'bg-slate-900 border border-emerald-500/60 hover:border-emerald-400' : 'bg-[#09090B] border border-[#E1242E]/50 hover:border-[#E1242E]'} text-white shadow-xl hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
     >
       <span class="absolute -top-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center">
         {#if showGreenDoneAnim}
@@ -346,7 +418,7 @@
         <span class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 border-2 border-zinc-950 transition-transform duration-300 {showGreenDoneAnim ? 'scale-110 shadow-[0_0_8px_rgba(16,185,129,0.85)]' : ''}"></span>
       </span>
 
-      {#if isChatOpen}
+      {#if isChatOpen || isSpeedDialOpen}
         <X size={24} class="text-white transition-all duration-300" />
       {:else}
         <ChatCircleDots

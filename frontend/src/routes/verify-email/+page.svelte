@@ -140,7 +140,7 @@
           </div>
 
           <a
-            href="/markets"
+            href="/terminal"
             class="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#E1242E] hover:bg-[#c81e27] text-white font-semibold text-sm transition-colors flex items-center justify-center"
           >
             {$t("auth.verify.continueBtn")}
