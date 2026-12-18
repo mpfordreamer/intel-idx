@@ -11,6 +11,7 @@ Invariants:
 - Provides individual health checks for each of the 3 model tiers.
 """
 
+import asyncio
 import json
 import re
 import sys
@@ -328,11 +329,9 @@ class LLMFactory:
 
     @classmethod
     async def test_all_tiers_health(cls) -> Dict[str, Any]:
-        """Runs health checks across all 3 tiers."""
-        results = []
-        for cfg in cls.get_tier_configs():
-            res = await cls.test_tier_health(cfg["tier"])
-            results.append(res)
+        """Runs health checks across all 3 tiers concurrently."""
+        configs = cls.get_tier_configs()
+        results = list(await asyncio.gather(*(cls.test_tier_health(cfg["tier"]) for cfg in configs)))
         return {
             "tiers": results,
             "all_healthy": all(r["status"] == "HEALTHY" for r in results),

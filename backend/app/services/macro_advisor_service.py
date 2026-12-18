@@ -79,14 +79,14 @@ _ASSET_GROUP_MAP: Dict[str, AssetGroupType] = {
     "CASH_IDR": "FIAT",
 }
 _TARGET_ROUTE_MAP: Dict[str, str] = {
-    "IDX_EQUITIES": "/markets/idx",
-    "US_EQUITIES": "/markets/us",
-    "GOLD_SILVER": "/markets/gold",
-    # "BONDS": "/markets/macro",
-    "BTC_CRYPTO": "/markets/crypto",
-    # "COMMODITIES": "/markets/commodities",
-    "CASH_USD": "/markets/macro",
-    "CASH_IDR": "/markets/macro",
+    "IDX_EQUITIES": "/terminal/idx",
+    "US_EQUITIES": "/terminal/us",
+    "GOLD_SILVER": "/terminal/gold",
+    # "BONDS": "/terminal/macro",
+    "BTC_CRYPTO": "/terminal/crypto",
+    # "COMMODITIES": "/terminal/commodities",
+    "CASH_USD": "/terminal/macro",
+    "CASH_IDR": "/terminal/macro",
 }
 _VALID_NEWS_CATS: Tuple[str, ...] = ("INDONESIAN_MACRO", "US_MACRO", "GLOBAL_MACRO", "GOLD", "SILVER", "CRYPTO")
 
@@ -788,7 +788,7 @@ class MacroAdvisorService:
         """Enforce ASSETS vs FIAT decision rules across horizons, applying hysteresis when prior actions exist."""
         for rep in reports:
             rep.asset_group = _ASSET_GROUP_MAP.get(rep.asset_class, "ASSETS")
-            rep.target_route = _TARGET_ROUTE_MAP.get(rep.asset_class, "/markets/macro")
+            rep.target_route = _TARGET_ROUTE_MAP.get(rep.asset_class, "/terminal/macro")
             if getattr(rep, "_correction_cap", False) and rep.tier_3_score >= 60:
                 rep.tier_3_score = max(48, rep.tier_3_score - 6)
             raw_top_down = _clamp_score(
@@ -1831,7 +1831,7 @@ class MacroAdvisorService:
                     display_name_id=name_id,
                     display_name_en=name_en,
                     benchmark_ticker=ticker,
-                    target_route=_TARGET_ROUTE_MAP.get(asset_cls, "/markets/macro"),
+                    target_route=_TARGET_ROUTE_MAP.get(asset_cls, "/terminal/macro"),
                     source_conclusion_ref=ref,
                     index_decision="HOLD" if grp == "FIAT" else "WAIT_AND_SEE",
                     short_term_decision="HOLD" if grp == "FIAT" else "WAIT_AND_SEE",
