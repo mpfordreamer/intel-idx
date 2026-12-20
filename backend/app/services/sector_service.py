@@ -1086,8 +1086,18 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
 
         # Check if today has already been sent
         if await self.is_daily_news_already_sent_today():
-            logger.info(f"Local startup: Daily Ternak News already sent for today ({wib_now.strftime('%Y-%m-%d')}). Catch-up not needed.")
-            return {"status": "already_sent_today", "date": wib_now.strftime("%Y-%m-%d")}
+            logger.info(f"Local startup: Daily Ternak News already sent for today ({wib_now.strftime('%Y-%m-%d')}). Checking Mon/Wed/Fri promo catch-up...")
+            from app.scheduler import dispatch_post_commodity_promo_if_due
+            promo_res = await dispatch_post_commodity_promo_if_due(
+                {"delivered": True},
+                delay_seconds=0,
+                require_redis_check=True,
+            )
+            return {
+                "status": "already_sent_today",
+                "date": wib_now.strftime("%Y-%m-%d"),
+                "promo_result": promo_res,
+            }
 
         logger.info(
             f"🚀 [LOCAL STARTUP CATCH-UP] Detected missed daily broadcast for {wib_now.strftime('%Y-%m-%d')}. "
@@ -1097,7 +1107,9 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
             session_name="Morning Commodity Briefing (Catch-Up)",
             force=True,
         )
-        return {"status": "catchup_executed", "result": res}
+        from app.scheduler import dispatch_post_commodity_promo_if_due
+        promo_res = await dispatch_post_commodity_promo_if_due(res)
+        return {"status": "catchup_executed", "result": res, "promo_result": promo_res}
 
     def get_latest_recommendations(self, category: str | None = None) -> SectorRecommendationsResponse:
         """Retrieves cached recommendations with optional category filter."""
