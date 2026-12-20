@@ -230,8 +230,8 @@ class BroadcastService:
             "commodities": "commodity",
             "macro_commodity": "commodity",
             "gold": "xau",
-            "mindset_macro": "mindset",
-            "macro_summary": "mindset",
+            "mindset_macro": "announcements",
+            "macro_summary": "announcements",
             "app_promo": "announcements",
             "promo": "announcements",
             "news_trading": "announcements",
@@ -516,78 +516,153 @@ class BroadcastService:
         }
         return idx_stance, title, text, metrics
 
+    @staticmethod
+    def _fmt_num_id(value: float, decimals: int = 2) -> str:
+        """Format number in Indonesian dot-thousands / comma-decimal notation."""
+        formatted = f"{value:,.{decimals}f}"
+        return formatted.replace(",", "_").replace(".", ",").replace("_", ".")
+
+    @staticmethod
+    def _fmt_signed_pct_id(value: Any) -> str:
+        """Format optional percentage delta cleanly as ' (+2,28%)' or '' when unavailable."""
+        if value is None:
+            return ""
+        try:
+            num = float(value)
+        except (TypeError, ValueError):
+            return ""
+        sign = "+" if num > 0 else ("-" if num < 0 else "")
+        return f" ({sign}{abs(num):.2f}%)".replace(".", ",")
+
+    async def _load_promo_numeric_lines(
+        self,
+        market_snapshot: Dict[str, Any],
+    ) -> tuple[List[str], Dict[str, Any]]:
+        """Load verified live numeric market bullets (IHSG, SPX, XAU, BTC, USD/IDR) with zero dummy data."""
+        quotes: Dict[str, Any] = {}
+        try:
+            from app.repositories.realtime_quote_repository import RealtimeQuoteRepository
+            from app.utils.db_session import async_session_factory
+
+            async with async_session_factory() as session:
+                quotes = await RealtimeQuoteRepository(session).get_by_tickers(
+                    ["IHSG", "SPX", "XAU", "BTC"]
+                )
+        except Exception as exc:
+            logger.debug(f"Promo numeric DB lookup skipped: {exc}")
+
+        lines: List[str] = []
+        numeric_snapshot: Dict[str, Any] = {}
+
+        for ticker, label, prefix, decimals in (
+            ("IHSG", "IHSG", "", 2),
+            ("SPX", "S&P 500", "", 2),
+            ("XAU", "XAU", "$", 2),
+        ):
+            row = quotes.get(ticker)
+            raw_price = getattr(row, "price", None) if row is not None else None
+            if raw_price is None:
+                continue
+            try:
+                price = float(raw_price)
+            except (TypeError, ValueError):
+                continue
+            if price <= 0:
+                continue
+            chg = getattr(row, "change_pct", None)
+            pct_str = self._fmt_signed_pct_id(chg)
+            lines.append(f"• {label}: {prefix}{self._fmt_num_id(price, decimals)}{pct_str}")
+            numeric_snapshot[ticker] = {"price": price, "change_pct": float(chg) if chg is not None else None}
+
+        # BTC sanity guard: avoid stale previous_close mismatch (e.g., non-live row with >25% swing)
+        btc_price: Optional[float] = None
+        btc_chg: Optional[float] = None
+        btc_row = quotes.get("BTC")
+        if btc_row is not None and getattr(btc_row, "price", None) is not None:
+            try:
+                cand_price = float(btc_row.price)
+                cand_chg = float(btc_row.change_pct) if btc_row.change_pct is not None else None
+                cand_src = str(getattr(btc_row, "source", "") or "")
+                is_suspicious = cand_src != "yahoo_v8_live" and cand_chg is not None and abs(cand_chg) > 25.0
+                if cand_price > 0 and not is_suspicious:
+                    btc_price, btc_chg = cand_price, cand_chg
+            except (TypeError, ValueError):
+                pass
+
+        if btc_price is None:
+            try:
+                from app.services.crypto_service import CryptoIntelligenceService
+
+                btc_data = await CryptoIntelligenceService().get_bitcoin_intelligence()
+                if isinstance(btc_data, dict):
+                    raw_btc = btc_data.get("price_usd")
+                    if raw_btc is not None and float(raw_btc) > 0:
+                        btc_price = float(raw_btc)
+                        raw_btc_chg = btc_data.get("change_24h_pct")
+                        btc_chg = float(raw_btc_chg) if raw_btc_chg is not None else None
+            except Exception as exc:
+                logger.debug(f"Promo BTC fallback lookup skipped: {exc}")
+
+        if btc_price is not None and btc_price > 0:
+            lines.append(f"• BTC: ${self._fmt_num_id(btc_price, 0)}{self._fmt_signed_pct_id(btc_chg)}")
+            numeric_snapshot["BTC"] = {"price": btc_price, "change_pct": btc_chg}
+
+        # USD/IDR directly from already-loaded Indonesian macro variables (zero extra I/O)
+        for var in (market_snapshot.get("idx", {}).get("variables") or []):
+            if not isinstance(var, dict):
+                continue
+            v_name = str(var.get("name") or "").lower()
+            if "kurs" not in v_name and "rupiah" not in v_name:
+                continue
+            raw_val = str(var.get("value") or "")
+            rp_match = re.search(r"Rp\s*[\d.,]+", raw_val)
+            if not rp_match:
+                continue
+            pct_match = re.search(r"([+-]?\d+(?:[.,]\d+)?)\s*%", raw_val)
+            pct_part = f" ({pct_match.group(1).replace('.', ',')}%)".replace("  ", " ") if pct_match else ""
+            fx_display = f"{rp_match.group(0).strip()}{pct_part}"
+            lines.append(f"• USD/IDR: {fx_display}")
+            numeric_snapshot["USD_IDR"] = fx_display
+            break
+
+        return lines, numeric_snapshot
+
     async def _generate_app_promo_broadcast(self) -> tuple[str, str, str, Dict[str, Any]]:
-        """Generates varied business-style AlterAI Market ID promo broadcast after Commodity Briefing."""
+        """Generates simple, numeric-backed AlterAI Market ID promo broadcast after Commodity Briefing."""
         idx_stance, us_stance, idx_data, market_snapshot = await self._load_macro_broadcast_snapshot()
+        numeric_lines, numeric_snapshot = await self._load_promo_numeric_lines(market_snapshot)
         public_url = self._resolve_public_promo_url()
         wib_now = datetime.now(timezone(timedelta(hours=7)))
         weekday = wib_now.weekday()
         iso_week = wib_now.isocalendar().week
 
-        # Rotate angle & formatting structure so 3x/week messages sound genuinely human, never template-like.
-        promo_angles = (
+        promo_variants = (
             {
-                "focus": "Peta awal pekan lintas pasar setelah Commodity Briefing: hubungkan pergerakan komoditas pagi ke reaksi IHSG, S&P 500, XAU, Crypto, USD/IDR, dan daftar Top Gainers & Losers harian.",
-                "title_guide": "Gunakan judul persis: *Pantau Pergerakan IHSG, Wall Street, XAU, Crypto dan Komoditas di Terminal Alter AI Market*",
-                "format_guide": "Tulis gaya paragraf bisnis singkat mengalir 2 sampai 3 kalimat tanpa daftar bullet.",
-                "cta_hint": f"👉 Luangkan 2 menit pagi ini untuk cek peta pasar Anda di {public_url}",
+                "headline": "*Pantau Pergerakan IHSG, Wall Street, XAU, Crypto dan Komoditas*",
+                "intro": "Halo Sobat Investor, cek ringkasan pasar pagi ini:",
+                "cta": f"👉 Buka grafik, Top Gainers & Losers, dan AI di {public_url}",
             },
             {
-                "focus": "Kesiapan menghadapi katalis rilis data paruh pekan: fokuskan pada Gold News Trade untuk arah XAU/USD serta Asisten AlterAI Market untuk diskusi cepat lintas aset tanpa berpindah tab.",
-                "title_guide": "Buat judul bisnis singkat alami bernuansa kesiapan data paruh pekan yang berbeda dari senin.",
-                "format_guide": "Tulis 1 kalimat pembuka relevan diikuti 2 sampai 3 poin bulat '•' yang padat dan langsung ke manfaat.",
-                "cta_hint": f"👉 Buka terminal web atau Desktop App Windows/Mac di {public_url}",
+                "headline": "*Ringkasan Angka Pasar Lintas Aset Hari Ini*",
+                "intro": "Halo Sobat Investor, ini angka terbaru jelang aktivitas pasar:",
+                "cta": f"👉 Cek Gold News Trade dan Desktop App Windows/Mac di {public_url}",
             },
             {
-                "focus": "Evaluasi rotasi sektor jelang akhir pekan dan kenyamanan kerja fokus lewat Desktop App Windows dan Mac bersama radar Top Gainers & Losers serta berita makro.",
-                "title_guide": "Buat judul bisnis ringkas tentang evaluasi rotasi pasar mingguan atau gunakan *Pantau Pergerakan IHSG, Wall Street, XAU, Crypto dan Komoditas di Terminal Alter AI Market* jika pekan genap.",
-                "format_guide": "Tulis dengan gaya percakapan mentor bisnis yang ringkas, akrab, dan tidak kaku.",
-                "cta_hint": f"👉 Coba langsung di web maupun Desktop App Windows/Mac lewat {public_url}",
+                "headline": "*Snapshot Pasar Global & Domestik*",
+                "intro": "Halo Sobat Investor, pantau cepat posisi pasar saat ini:",
+                "cta": f"👉 Lihat detail sektor dan tanya AlterAI Market di {public_url}",
             },
         )
         slot_by_weekday = {0: 0, 2: 1, 4: 2}
         slot_idx = slot_by_weekday.get(weekday, (weekday + iso_week) % 3)
         if weekday in (0, 2, 4) and iso_week % 2 == 0:
             slot_idx = (slot_idx + 1) % 3
-        chosen_angle = promo_angles[slot_idx]
+        chosen = promo_variants[slot_idx]
 
-        compact_snapshot = {
-            "date_wib": wib_now.strftime("%Y-%m-%d"),
-            "idx_stance": idx_stance,
-            "idx_summary": market_snapshot["idx"].get("index_summary"),
-            "us_stance": us_stance,
-            "us_summary": market_snapshot["us"].get("index_summary"),
-        }
-
-        system_prompt = (
-            "Kamu adalah pengelola komunitas investor AlterAI Market ID. "
-            "Tulis pesan singkat ajakan mencoba AlterAI Market ID yang terdengar alami seperti ditulis manusia, "
-            "langsung ke nilai bisnisnya, dan tidak terasa seperti template robot yang diulang.\n"
-            "Aturan format:\n"
-            f"1. Baris pertama WAJIB judul tebal WhatsApp tunggal *Judul Singkat* pakai satu bintang *tebal*, JANGAN dua bintang **tebal**. {chosen_angle['title_guide']}\n"
-            "2. Sapa pembaca memakai 'Halo Sobat Investor,' saja. Dilarang 'Saudaraku' atau 'Saudara'.\n"
-            f"3. Sudut pandang hari ini: {chosen_angle['focus']}\n"
-            f"4. Gaya struktur: {chosen_angle['format_guide']} Maksimal sekitar 70 sampai 110 kata saja.\n"
-            "5. Pakai informasi kondisi pasar dari snapshot secara wajar tanpa mengarang angka baru, tanpa buzzword klise AI, tanpa tanda kurung (), tanpa em dash, dan tanpa angka persentase alokasi.\n"
-            f"6. Akhiri dengan CTA natural mengajak mencoba {public_url} mengikuti nuansa berikut: {chosen_angle['cta_hint']}"
-        )
-        human_prompt = (
-            "Tulis variasi pengumuman singkat yang segar untuk dibagikan tepat setelah Commodity Briefing pagi ini "
-            f"berdasarkan snapshot pasar aktual berikut:\n{json.dumps(compact_snapshot, ensure_ascii=False)}"
-        )
-
-        cleaned_body = await self._invoke_clean_wa_broadcast(
-            system_prompt,
-            human_prompt,
-            max_tokens=850,
-            temperature=0.72,
-        )
-        if public_url not in cleaned_body:
-            cleaned_body = f"{cleaned_body}\n\n{chosen_angle['cta_hint']}"
-
+        data_block = f"\n\n" + "\n".join(numeric_lines) if numeric_lines else ""
         header = "📢 *[ALTERAI MARKET ID]*"
         title = "📢 Pantau Pasar di AlterAI Market ID"
-        text = f"{header}\n\n{cleaned_body}"
+        text = f"{header}\n\n{chosen['headline']}\n\n{chosen['intro']}{data_block}\n\n{chosen['cta']}"
         metrics = {
             "mode": "app_promo",
             "angle_slot": slot_idx,
@@ -595,6 +670,8 @@ class BroadcastService:
             "idx_stance": idx_stance,
             "us_stance": us_stance,
             "idx_score": idx_data.get("composite_macro_score"),
+            "numeric_count": len(numeric_lines),
+            "numeric_snapshot": numeric_snapshot,
         }
         return idx_stance, title, text, metrics
 

@@ -188,6 +188,7 @@ async def log_heartbeat():
 async def dispatch_post_commodity_promo_if_due(
     commodity_result: dict | None = None,
     delay_seconds: float = 12.0,
+    require_redis_check: bool = False,
 ) -> dict:
     """Send AlterAI Market promo 3x/week (Mon/Wed/Fri WIB) right after Commodity Briefing succeeds."""
     from datetime import datetime, timedelta, timezone
@@ -209,6 +210,10 @@ async def dispatch_post_commodity_promo_if_due(
             return {"dispatched": False, "reason": "already_sent_today", "date_wib": wib_today}
     except Exception as exc:
         logger.debug(f"App promo idempotency check skipped: {exc}")
+        r = None
+
+    if require_redis_check and not r:
+        return {"dispatched": False, "reason": "redis_unavailable_for_catchup", "date_wib": wib_today}
 
     if delay_seconds > 0:
         await asyncio.sleep(delay_seconds)
