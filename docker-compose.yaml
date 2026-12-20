@@ -43,6 +43,7 @@ services:
     environment:
       WAHA_LOG_LEVEL: info
       WAHA_SESSION_ID: Ternak-Automation
+      WAHA_NOWEB_WA_VERSION: ${WAHA_NOWEB_WA_VERSION:-auto-web}
     ports:
       - "3002:3000"
     volumes:
