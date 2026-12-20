@@ -824,6 +824,82 @@ class MarketDataService:
         })
 
     @classmethod
+    async def _build_pg_ssot_strict_history(
+        cls,
+        ticker: str,
+        provider_symbol: str,
+        market: str | None,
+    ) -> DailyHistoryResult | None:
+        """Build a dated stale DailyHistoryResult purely from last verified PostgreSQL quote (zero dummy data)."""
+        sym = ticker.strip().upper()
+        candidates = [sym]
+        if sym in ('USDIDR', 'USD/IDR', 'IDR=X'):
+            candidates = ['USD/IDR', 'USDIDR', sym]
+        try:
+            async with async_session_factory() as session:
+                repo = RealtimeQuoteRepository(session)
+                quote_obj = None
+                for cand in candidates:
+                    row = await repo.get_by_ticker(cand)
+                    if row is not None and getattr(row, 'price', None) is not None and float(row.price) > 0:
+                        quote_obj = row
+                        break
+        except Exception as exc:
+            logger.debug(f"PostgreSQL SSOT strict history lookup skipped for {sym}: {exc}")
+            return None
+
+        if quote_obj is None:
+            return None
+        try:
+            px = float(quote_obj.price)
+        except (TypeError, ValueError):
+            return None
+        if px <= 0 or not cls._is_within_price_bounds(sym, px):
+            return None
+
+        updated_at = getattr(quote_obj, 'updated_at', None)
+        quote_ts = int(updated_at.timestamp()) if isinstance(updated_at, datetime) else int(time.time())
+        tz_name, currency = cls._exchange_meta_for_strict(sym, market)
+
+        raw_spark = getattr(quote_obj, 'sparkline_points', None) or []
+        valid_spark = [
+            round(float(p), 2)
+            for p in raw_spark
+            if isinstance(p, (int, float)) and float(p) > 0 and cls._is_within_price_bounds(sym, float(p))
+        ]
+        if not valid_spark or round(valid_spark[-1], 2) != round(px, 2):
+            valid_spark.append(round(px, 2))
+
+        step_seconds = 3600
+        start_ts = quote_ts - step_seconds * (len(valid_spark) - 1)
+        bars: list[DailyHistoryBar] = []
+        for idx, close_val in enumerate(valid_spark):
+            bars.append(DailyHistoryBar(
+                time=max(1, start_ts + idx * step_seconds),
+                open=close_val,
+                high=close_val,
+                low=close_val,
+                close=close_val,
+                volume=None,
+                completed=True,
+            ))
+
+        return DailyHistoryResult(
+            provider_symbol=provider_symbol,
+            source='postgresql_ssot_last_scraped',
+            fetched_at=time.time(),
+            bars=bars,
+            quote_price=round(px, 2),
+            quote_time=quote_ts,
+            currency=currency,
+            timezone=tz_name,
+            session_status='closed',
+            availability='stale',
+            reason='circuit_breaker_open',
+            volume_kind='unavailable',
+        )
+
+    @classmethod
     async def _strict_history(
         cls, ticker: str, market: str | None, interval: str, lookback: str,
         force_refresh: bool = False,
@@ -880,6 +956,9 @@ class MarketDataService:
             derived = await cls._derive_from_cached_daily_history(market, provider_symbol, interval, lookback)
             if derived and derived.bars:
                 return derived
+            pg_ssot = await cls._build_pg_ssot_strict_history(ticker, provider_symbol, market)
+            if pg_ssot and pg_ssot.bars:
+                return pg_ssot
             return result
 
     @classmethod

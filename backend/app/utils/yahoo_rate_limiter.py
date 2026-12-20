@@ -11,6 +11,7 @@ Zero redundant downloads, zero event-loop blocking, and maximum anti-bot immunit
 """
 
 import asyncio
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import random
@@ -22,6 +23,12 @@ from app.utils.logger import get_logger
 from app.utils.redis import get_redis_client
 
 logger = get_logger("utils.yahoo_limiter")
+
+
+def is_equity_weekend_closed(now_utc: Optional[datetime] = None) -> bool:
+    """True on Saturday/Sunday UTC when IDX, US, and European cash equity markets are closed."""
+    ts = now_utc or datetime.now(timezone.utc)
+    return ts.weekday() in (5, 6)
 
 
 class YahooCrumbManager:
