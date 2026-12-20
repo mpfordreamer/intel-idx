@@ -8,6 +8,7 @@ import asyncio
 from collections import deque
 from datetime import datetime, timezone
 import json
+import random
 import time
 from typing import Any, Dict, List, Optional, Set
 from fastapi import WebSocket
@@ -17,7 +18,11 @@ import websockets
 from app.utils.db_session import async_session_factory
 from app.repositories.realtime_quote_repository import RealtimeQuoteRepository
 from app.utils.http_client import get_http_client
-from app.utils.yahoo_rate_limiter import YahooCrumbManager, YahooRateLimiterAndCache
+from app.utils.yahoo_rate_limiter import (
+    YahooCrumbManager,
+    YahooRateLimiterAndCache,
+    is_equity_weekend_closed,
+)
 from app.utils.logger import get_logger
 
 logger = get_logger("services.realtime_stream")
@@ -513,6 +518,7 @@ async def fetch_live_yahoo_macro_quote(symbol: str, bypass_quote_cache: bool = F
 
     # 1. Attempt Yahoo Finance ONLY if Circuit Breaker is AVAILABLE (with Session Crumb handshake)
     if YahooRateLimiterAndCache.is_circuit_available():
+        await asyncio.sleep(random.uniform(0.1, 0.4))
         mirrors = ["https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com"]
         got_429 = False
         for base_url in mirrors:
@@ -781,12 +787,13 @@ async def start_1s_broadcaster_loop():
                 except Exception as b_err:
                     logger.debug(f"Binance tick poll error: {b_err}")
 
-            # Refresh macro quotes every 15s when clients are connected (TradingView/Yahoo/Stooq failover), else 60s
-            if counter == 1 or (has_clients and counter % 15 == 0) or counter % 60 == 0:
+            # Refresh macro quotes only on boot or when clients are connected (worker already syncs PG SSOT)
+            macro_interval = 300 if is_equity_weekend_closed() else 60
+            if counter == 1 or (has_clients and counter % macro_interval == 0):
                 try:
                     macro_results = await asyncio.gather(
-                        fetch_live_yahoo_macro_quote("^JKSE", bypass_quote_cache=has_clients),
-                        fetch_live_yahoo_macro_quote("^GSPC", bypass_quote_cache=has_clients),
+                        fetch_live_yahoo_macro_quote("^JKSE", bypass_quote_cache=False),
+                        fetch_live_yahoo_macro_quote("^GSPC", bypass_quote_cache=False),
                         fetch_live_yahoo_macro_quote("GC=F", bypass_quote_cache=False),
                         return_exceptions=True,
                     )

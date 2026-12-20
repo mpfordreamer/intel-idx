@@ -251,12 +251,27 @@ scheduler.add_job(log_heartbeat, 'interval', minutes=1)
 scheduler.add_job(run_all_scrapers, 'cron', minute='*/5')
 
 
+_WEEKEND_POLL_INTERVAL_SECONDS = 1800.0
+_last_weekend_quote_sync_ts = 0.0
+_last_weekend_overview_ts = 0.0
+
+
 async def scheduled_realtime_market_quotes_sync():
     """
-    Background cronjob executing every 60 seconds.
+    Background cronjob executing every 60 seconds (throttled to 30m on weekends).
     Fetches latest multi-asset quotes and synchronizes them into PostgreSQL table
     `realtime_market_quotes` using ACID upserts, followed by Redis L1 cache refresh.
     """
+    global _last_weekend_quote_sync_ts
+    import time
+    from app.utils.yahoo_rate_limiter import is_equity_weekend_closed
+
+    if is_equity_weekend_closed():
+        now_mono = time.monotonic()
+        if _last_weekend_quote_sync_ts > 0 and (now_mono - _last_weekend_quote_sync_ts) < _WEEKEND_POLL_INTERVAL_SECONDS:
+            return {"skipped": True, "reason": "weekend_throttle"}
+        _last_weekend_quote_sync_ts = now_mono
+
     try:
         from app.services.realtime_market_sync_service import RealtimeMarketSyncService
         service = RealtimeMarketSyncService()
@@ -755,7 +770,17 @@ logger.info("Scheduled daily rollover Week/Month Sector Recap -> Qdrant RAG sync
 
 
 async def scheduled_market_overview_warmup():
-    """Refresh expired global indices, forex, and movers every 6m into shared Redis/SQLite cache without stampeding."""
+    """Refresh expired global indices, forex, and movers every 6m (30m on weekends) into shared cache."""
+    global _last_weekend_overview_ts
+    import time
+    from app.utils.yahoo_rate_limiter import is_equity_weekend_closed
+
+    if is_equity_weekend_closed():
+        now_mono = time.monotonic()
+        if _last_weekend_overview_ts > 0 and (now_mono - _last_weekend_overview_ts) < _WEEKEND_POLL_INTERVAL_SECONDS:
+            return {"skipped": True, "reason": "weekend_throttle"}
+        _last_weekend_overview_ts = now_mono
+
     try:
         from app.services.market_overview_service import MarketOverviewService
         summary = await MarketOverviewService.warmup_all_overviews(force_refresh=False)
