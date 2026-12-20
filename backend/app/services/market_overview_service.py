@@ -15,7 +15,7 @@ from app.schemas.market_data_schema import (
 from app.services.fundamental_scraper import FundamentalScraperService
 from app.services.market_data_service import MarketDataService, SYMBOL_MAP
 from app.services.us_stock_service import USStockService
-from app.utils.yahoo_rate_limiter import YahooRateLimiterAndCache
+from app.utils.yahoo_rate_limiter import YahooRateLimiterAndCache, is_equity_weekend_closed
 
 INDEX_INSTRUMENTS = (
     ('IHSG', 'Jakarta Composite', 'Asia', 'IDR'),
@@ -205,7 +205,8 @@ class MarketOverviewService:
         previous = cls._cache.get(key)
         stale_persisted = None
         version = cls._versions.get(key, 0)
-        ttl = 300 if previous and previous.availability == 'available' else 60
+        weekend_closed = is_equity_weekend_closed()
+        ttl = (1800 if weekend_closed else 300) if previous and previous.availability == 'available' else (300 if weekend_closed else 60)
         if previous and not force_refresh and 0 <= time.time() - previous.fetched_at < ttl:
             return previous.model_copy(deep=True)
         if not force_refresh and previous is None:
@@ -213,7 +214,7 @@ class MarketOverviewService:
                 persisted = await YahooRateLimiterAndCache.get_cached(cache_key)
                 if isinstance(persisted, dict):
                     restored = model_cls.model_validate(persisted)
-                    restored_ttl = 300 if restored.availability == 'available' else 60
+                    restored_ttl = (1800 if weekend_closed else 300) if restored.availability == 'available' else (300 if weekend_closed else 60)
                     if 0 <= time.time() - restored.fetched_at < restored_ttl:
                         cls._cache[key] = restored
                         return restored.model_copy(deep=True)
@@ -222,7 +223,7 @@ class MarketOverviewService:
                 stale_persisted = None
         async with cls._locks.setdefault(key, asyncio.Lock()):
             previous = cls._cache.get(key) or stale_persisted
-            ttl = 300 if previous and previous.availability == 'available' else 60
+            ttl = (1800 if weekend_closed else 300) if previous and previous.availability == 'available' else (300 if weekend_closed else 60)
             if previous and previous is cls._cache.get(key) and (cls._versions.get(key, 0) != version or (
                 not force_refresh and 0 <= time.time() - previous.fetched_at < ttl
             )):
