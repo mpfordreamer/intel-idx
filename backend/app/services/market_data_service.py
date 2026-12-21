@@ -819,6 +819,25 @@ class MarketDataService:
             'reason': 'stale_cached_daily',
         })
 
+    @staticmethod
+    def _resolve_market_session_status(
+        market: str | None,
+        symbol: str,
+        now_utc: datetime | None = None,
+    ) -> str:
+        """Return 'open'/'closed' for IDX and US cash equity sessions using exchange timezones."""
+        sym = symbol.strip().upper()
+        ts = now_utc or datetime.now(timezone.utc)
+        if market == 'idx' or sym in ('IHSG', '^JKSE') or sym.endswith('.JK'):
+            local = ts.astimezone(ZoneInfo('Asia/Jakarta'))
+            mins = local.hour * 60 + local.minute
+            return 'open' if local.weekday() < 5 and (9 * 60) <= mins < (16 * 60) else 'closed'
+        if market == 'us' or sym in ('SPX', '^GSPC', 'IXIC', '^IXIC', 'DJI', '^DJI', 'RUT', '^RUT', 'VIX', '^VIX'):
+            local = ts.astimezone(ZoneInfo('America/New_York'))
+            mins = local.hour * 60 + local.minute
+            return 'open' if local.weekday() < 5 and (9 * 60 + 30) <= mins < (16 * 60) else 'closed'
+        return 'unknown'
+
     @classmethod
     async def _build_pg_ssot_strict_history(
         cls,
@@ -828,9 +847,26 @@ class MarketDataService:
     ) -> DailyHistoryResult | None:
         """Build a dated stale DailyHistoryResult purely from last verified PostgreSQL quote (zero dummy data)."""
         sym = ticker.strip().upper()
-        candidates = [sym]
+        prov = provider_symbol.strip().upper()
+        alias_map = {
+            '^JKSE': 'IHSG',
+            '^GSPC': 'SPX',
+            '^IXIC': 'IXIC',
+            '^DJI': 'DJI',
+            '^RUT': 'RUT',
+            '^VIX': 'VIX',
+        }
+        candidates: list[str] = []
+        for raw in (alias_map.get(sym), alias_map.get(prov), sym, prov):
+            if raw and raw not in candidates:
+                candidates.append(raw)
+        if sym.endswith('.JK') and sym[:-3] not in candidates:
+            candidates.insert(0, sym[:-3])
+        if prov.endswith('.JK') and prov[:-3] not in candidates:
+            candidates.insert(0, prov[:-3])
         if sym in ('USDIDR', 'USD/IDR', 'IDR=X'):
             candidates = ['USD/IDR', 'USDIDR', sym]
+        canon_sym = candidates[0] if candidates else sym
         try:
             async with async_session_factory() as session:
                 repo = RealtimeQuoteRepository(session)
@@ -839,6 +875,7 @@ class MarketDataService:
                     row = await repo.get_by_ticker(cand)
                     if row is not None and getattr(row, 'price', None) is not None and float(row.price) > 0:
                         quote_obj = row
+                        canon_sym = cand
                         break
         except Exception as exc:
             logger.debug(f"PostgreSQL SSOT strict history lookup skipped for {sym}: {exc}")
@@ -850,18 +887,18 @@ class MarketDataService:
             px = float(quote_obj.price)
         except (TypeError, ValueError):
             return None
-        if px <= 0 or not cls._is_within_price_bounds(sym, px):
+        if px <= 0 or not cls._is_within_price_bounds(canon_sym, px):
             return None
 
         updated_at = getattr(quote_obj, 'updated_at', None)
         quote_ts = int(updated_at.timestamp()) if isinstance(updated_at, datetime) else int(time.time())
-        tz_name, currency = cls._exchange_meta_for_strict(sym, market)
+        tz_name, currency = cls._exchange_meta_for_strict(canon_sym, market)
 
         raw_spark = getattr(quote_obj, 'sparkline_points', None) or []
         valid_spark = [
             round(float(p), 2)
             for p in raw_spark
-            if isinstance(p, (int, float)) and float(p) > 0 and cls._is_within_price_bounds(sym, float(p))
+            if isinstance(p, (int, float)) and float(p) > 0 and cls._is_within_price_bounds(canon_sym, float(p))
         ]
         if not valid_spark or round(valid_spark[-1], 2) != round(px, 2):
             valid_spark.append(round(px, 2))
@@ -1060,6 +1097,10 @@ class MarketDataService:
             ),
             'source': history.source, 'as_of': history.quote_time or (timestamps[-1] if timestamps else None),
             'availability': history.availability, 'reason': history.reason,
+            'session_status': (
+                history.session_status if history.session_status in ('open', 'closed')
+                else cls._resolve_market_session_status(market, symbol)
+            ),
             'volume_kind': history.volume_kind if known_volume else 'unavailable',
             'volume_unit': history.volume_unit, 'volume_source': history.provider_symbol,
             'volume_reason': ('partial_volume_coverage' if known_volume and any(
