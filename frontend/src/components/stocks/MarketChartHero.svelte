@@ -104,7 +104,8 @@
   }
 
   function applyChartResponse(res: TimeframeChartResponse): void {
-    const sourceValid = typeof res?.source === 'string' && res.source.trim().length > 0 && !res.source.startsWith('postgresql_ssot_');
+    const blockedSources = ['postgresql_ssot_baseline', 'postgresql_ssot_fallback', 'unavailable'];
+    const sourceValid = typeof res?.source === 'string' && res.source.trim().length > 0 && !blockedSources.includes(res.source);
     const pairs = sourceValid && res.availability !== 'unavailable'
       ? (res.points || []).map((close, i) => ({ close, time: res.timestamps?.[i] }))
         .filter((p) => Number.isFinite(p.close) && Number.isFinite(p.time) && p.time > 0)
@@ -118,7 +119,7 @@
     chartResponse = sourceValid ? res : null;
     chartError = sourceValid ? (res.reason ?? null) : ($language === 'en' ? 'Verified market data unavailable.' : 'Data pasar terverifikasi tidak tersedia.');
     chartFearGreed = !sourceValid || instrument?.market === 'forex' ? null : (res?.fear_greed ?? null);
-    if (isFiatChart || (pairs.length > 0 && timeframeCandles.length === 0)) chartType = 'line';
+    if (isFiatChart || res?.source === 'postgresql_ssot_last_scraped' || (pairs.length > 0 && timeframeCandles.length === 0)) chartType = 'line';
   }
 
   async function loadChart(forceRefresh: boolean, reset: boolean = false): Promise<void> {
@@ -766,8 +767,14 @@
       </div>
     </div>
 
-    {#if points.length > 0 && chartResponse?.availability === 'stale'}
-      <p role="status" class="mb-2 text-sm text-slate-300">{$language === 'en' ? 'Showing latest verified source data.' : 'Menampilkan data sumber terverifikasi terakhir.'}</p>
+    {#if points.length > 0 && (chartResponse?.session_status === 'closed' || chartResponse?.availability === 'stale')}
+      <p role="status" class="mb-2 text-sm text-slate-300">
+        {#if chartResponse?.session_status === 'closed'}
+          {$language === 'en' ? 'Market closed. Showing last update' : 'Bursa tutup. Menampilkan update terakhir'}{chartResponse?.as_of ? `: ${formatSourceTime(chartResponse.as_of)}` : '.'}
+        {:else}
+          {$language === 'en' ? 'Showing last update' : 'Menampilkan update terakhir'}{chartResponse?.as_of ? `: ${formatSourceTime(chartResponse.as_of)}` : '.'}
+        {/if}
+      </p>
     {/if}
     <div class="relative w-full h-72 sm:h-80 md:h-[340px] select-none" role="group"
       aria-label={$language === 'en' ? 'Price chart' : 'Chart harga'}>

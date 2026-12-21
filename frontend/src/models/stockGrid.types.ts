@@ -269,6 +269,7 @@ export interface TimeframeChartResponse {
   market?: ChartMarket;
   as_of?: number | null;
   availability?: MarketDataAvailability;
+  session_status?: 'open' | 'closed' | 'unknown';
   reason?: string | null;
   volume_kind?: VolumeKind;
   volume_unit?: string | null;
