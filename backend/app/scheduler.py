@@ -284,7 +284,7 @@ async def scheduled_realtime_market_quotes_sync():
 scheduler.add_job(
     scheduled_realtime_market_quotes_sync,
     'interval',
-    seconds=60,
+    seconds=180,
     id="sync_realtime_market_quotes",
     replace_existing=True,
     misfire_grace_time=30,
