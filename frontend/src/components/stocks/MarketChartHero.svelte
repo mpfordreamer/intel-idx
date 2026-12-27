@@ -778,7 +778,7 @@
     {/if}
     <div class="relative w-full h-72 sm:h-80 md:h-[340px] select-none" role="group"
       aria-label={$language === 'en' ? 'Price chart' : 'Chart harga'}>
-      {#if points.length > 0}
+      {#if points.length > 1}
       <button type="button" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-40 focus:min-h-11 focus:px-3 focus:rounded focus:bg-slate-900"
         aria-label={$language === 'en' ? 'Explore chart data. Arrow keys select a bar; Enter pins it; Escape clears selection.' : 'Baca data chart. Tombol panah memilih batang; Enter mengunci; Escape melepas.'}
         on:keydown={handleChartKeydown} on:click={() => handlePointSelect(hoverIndex ?? (chartType === 'candlestick' ? candles.length : points.length) - 1)}>
@@ -1243,7 +1243,11 @@
       {/if}
       {:else}
         <div role="status" class="flex h-full flex-col items-center justify-center gap-3 px-4 text-center text-sm text-slate-300">
+          {#if points.length === 1 && !isTimeframeLoading}
+          <p>{$language === 'en' ? 'Price history is not available yet. Last price:' : 'Riwayat harga belum tersedia. Harga terakhir:'} <span class="font-mono font-semibold text-white">{formatYPrice(activePrice, activeAsset.currency)}</span></p>
+          {:else}
           <p>{isTimeframeLoading ? ($language === 'en' ? 'Loading verified chart data...' : 'Memuat data chart terverifikasi...') : formatMarketReason(chartError, $language) || ($language === 'en' ? 'Chart data unavailable for this instrument and interval.' : 'Data chart tidak tersedia untuk instrumen dan interval ini.')}</p>
+          {/if}
           {#if !isTimeframeLoading}
             <button type="button" class="min-h-11 rounded border border-slate-500 px-4 cursor-pointer hover:bg-slate-800" on:click={forceRefreshChart}>
               {$language === 'en' ? 'Retry chart' : 'Coba lagi chart'}

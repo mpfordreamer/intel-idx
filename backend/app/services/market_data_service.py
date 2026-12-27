@@ -383,6 +383,18 @@ class MarketDataService:
     _strict_loop: asyncio.AbstractEventLoop | None = None
     _strict_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
     _strict_last: dict[str, DailyHistoryResult] = {}
+    # Outage results by key: (recorded_at, result). Stops every visitor re-trying dead providers.
+    _strict_miss: dict[str, tuple[float, DailyHistoryResult]] = {}
+    _STRICT_MISS_SECONDS = 60
+
+    # Last known good provider history, kept long enough to outlive a provider block.
+    _LKG_TTL_SECONDS = 400 * 86400
+    _LKG_INTERVALS = ('1d', '1wk', '1mo')
+    _HERO_HISTORY_SYMBOLS = (('IHSG', 'index'), ('SPX', 'index'))
+    _HERO_HISTORY_SETS = (
+        ('1d', '2y'), ('1d', '1mo'), ('1d', 'ytd'), ('1wk', '1y'), ('1wk', '3y'), ('1mo', '5y'),
+    )
+    _HERO_REFRESH_SECONDS = 6 * 3600
     _strict_semaphore: asyncio.Semaphore | None = None
 
     @classmethod
@@ -391,6 +403,7 @@ class MarketDataService:
         if cls._strict_loop is not loop:
             cls._strict_loop = loop
             cls._strict_locks = WeakValueDictionary()
+            cls._strict_miss = {}
             cls._strict_semaphore = asyncio.Semaphore(4)
         assert cls._strict_semaphore is not None
         return cls._strict_semaphore
@@ -749,8 +762,8 @@ class MarketDataService:
                 )
                 if built:
                     return built
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(f"CNBC history unusable for {sym} {interval}:{lookback}: {type(exc).__name__}: {exc}")
         stooq_tf = '1M' if lookback.lower().strip() in ('1d', '5d') else cnbc_tf
         try:
             from app.services.realtime_stream_service import fetch_stooq_historical_bars
@@ -800,6 +813,11 @@ class MarketDataService:
                 continue
         if not source_hist or not source_hist.bars:
             return None
+        return cls._slice_daily_history(source_hist, lookback)
+
+    @staticmethod
+    def _slice_daily_history(source_hist: DailyHistoryResult, lookback: str) -> DailyHistoryResult | None:
+        """Cut a dated daily history down to one chart range and mark it stale."""
         lb = lookback.lower().strip()
         bars = sorted(source_hist.bars, key=lambda b: b.time)
         latest_ts = bars[-1].time
@@ -822,6 +840,81 @@ class MarketDataService:
             'availability': 'stale',
             'reason': 'stale_cached_daily',
         })
+
+    @staticmethod
+    def _lkg_key(market: str | None, provider_symbol: str, interval: str, lookback: str) -> str:
+        return f'market_history_lkg:v1:{market}:{provider_symbol}:{interval}:{lookback}'
+
+    @staticmethod
+    def _lkg_min_bars(interval: str, lookback: str) -> int:
+        """Fewest bars worth keeping. CNBC condenses 2y of daily data to ~35 bars, so 2y needs more."""
+        if (interval, lookback) == ('1d', '2y'):
+            return 200
+        return 10 if lookback == '1mo' else 20
+
+    @classmethod
+    async def _read_last_known_good(
+        cls, market: str | None, provider_symbol: str, interval: str, lookback: str,
+    ) -> DailyHistoryResult | None:
+        try:
+            cached = await YahooRateLimiterAndCache.get_cached(
+                cls._lkg_key(market, provider_symbol, interval, lookback))
+            item = DailyHistoryResult.model_validate(cached) if isinstance(cached, dict) else None
+        except Exception as exc:
+            logger.warning(f"Saved chart history unreadable for {provider_symbol} {interval}:{lookback}: {exc}")
+            return None
+        return item if item and item.bars else None
+
+    @classmethod
+    async def _save_last_known_good(
+        cls, market: str | None, provider_symbol: str, interval: str, lookback: str,
+        result: DailyHistoryResult,
+    ) -> bool:
+        """Keep provider history for outages. Never stores database fallbacks or replaces newer bars."""
+        if (interval not in cls._LKG_INTERVALS or result.source.startswith('postgresql_')
+                or len(result.bars) < cls._lkg_min_bars(interval, lookback)):
+            return False
+        existing = await cls._read_last_known_good(market, provider_symbol, interval, lookback)
+        if existing and existing.bars[-1].time > result.bars[-1].time:
+            return False
+        await YahooRateLimiterAndCache.set_cached(
+            cls._lkg_key(market, provider_symbol, interval, lookback),
+            result.model_dump(), ttl_seconds=cls._LKG_TTL_SECONDS)
+        return True
+
+    @classmethod
+    async def _load_last_known_good(
+        cls, market: str | None, provider_symbol: str, interval: str, lookback: str,
+    ) -> DailyHistoryResult | None:
+        """Newest saved history for this range, either saved as such or cut from two years of daily bars."""
+        if interval not in cls._LKG_INTERVALS:
+            return None
+        saved = await cls._read_last_known_good(market, provider_symbol, interval, lookback)
+        if (interval, lookback) != ('1d', '2y'):
+            daily = await cls._read_last_known_good(market, provider_symbol, '1d', '2y')
+            if daily and (not saved or daily.bars[-1].time > saved.bars[-1].time + 7 * 86400):
+                saved = cls._slice_daily_history(daily, lookback)
+        if not saved:
+            return None
+        return saved.model_copy(deep=True, update={
+            'availability': 'stale', 'reason': 'stale_cached_daily', 'session_status': 'unknown',
+        })
+
+    @classmethod
+    async def refresh_hero_history(cls) -> Dict[str, int]:
+        """Refresh saved IHSG and S&P 500 history that is older than a few hours."""
+        summary = {'refreshed': 0, 'recent': 0, 'failed': 0}
+        for ticker, market in cls._HERO_HISTORY_SYMBOLS:
+            provider_symbol = cls._strict_symbol(ticker, market)
+            for interval, lookback in cls._HERO_HISTORY_SETS:
+                saved = await cls._read_last_known_good(market, provider_symbol, interval, lookback)
+                if saved and time.time() - saved.fetched_at < cls._HERO_REFRESH_SECONDS:
+                    summary['recent'] += 1
+                    continue
+                result = await cls._strict_history(ticker, market, interval, lookback)
+                live = result.availability in ('available', 'partial')
+                summary['refreshed' if live else 'failed'] += 1
+        return summary
 
     @staticmethod
     def _resolve_market_session_status(
@@ -950,12 +1043,18 @@ class MarketDataService:
         if previous and not force_refresh and 0 <= time.time() - previous.fetched_at < 300:
             return previous.model_copy(deep=True)
         requested_at = time.time()
+        missed = cls._recent_miss(key, requested_at, force_refresh)
+        if missed:
+            return missed
         async with cls._strict_locks.setdefault(key, asyncio.Lock()):
             previous = cls._strict_last.get(key)
             if previous and (previous.fetched_at >= requested_at or (
                 not force_refresh and 0 <= time.time() - previous.fetched_at < 300
             )):
                 return previous.model_copy(deep=True)
+            missed = cls._recent_miss(key, requested_at, force_refresh)
+            if missed:
+                return missed
             stale_cached: DailyHistoryResult | None = None
             try:
                 cached = await YahooRateLimiterAndCache.get_cached(key)
@@ -980,23 +1079,43 @@ class MarketDataService:
                 if len(cls._strict_last) >= 512:
                     cls._strict_last.pop(next(iter(cls._strict_last)))
                 cls._strict_last[key] = result
+                cls._strict_miss.pop(key, None)
                 try:
                     await YahooRateLimiterAndCache.set_cached(key, result.model_dump(), ttl_seconds=retention)
-                except Exception:
-                    pass
+                    await cls._save_last_known_good(market, provider_symbol, interval, lookback, result)
+                except Exception as exc:
+                    logger.warning(f"Chart history cache write failed for {key}: {exc}")
                 return result.model_copy(deep=True)
             fallback = previous if (previous and previous.bars) else stale_cached
             if fallback and fallback.bars:
-                return fallback.model_copy(deep=True, update={
+                outcome = fallback.model_copy(deep=True, update={
                     'availability': 'stale', 'reason': result.reason or 'provider_unavailable',
                 })
-            derived = await cls._derive_from_cached_daily_history(market, provider_symbol, interval, lookback)
-            if derived and derived.bars:
-                return derived
-            pg_ssot = await cls._build_pg_ssot_strict_history(ticker, provider_symbol, market)
-            if pg_ssot and pg_ssot.bars:
-                return pg_ssot
-            return result
+            else:
+                derived = await cls._derive_from_cached_daily_history(market, provider_symbol, interval, lookback)
+                saved = await cls._load_last_known_good(market, provider_symbol, interval, lookback)
+                # Cached CNBC dailies are condensed, so prefer fuller saved history unless it is much older.
+                if derived and saved and len(saved.bars) > len(derived.bars) \
+                        and saved.bars[-1].time + 14 * 86400 >= derived.bars[-1].time:
+                    derived = None
+                outcome = (
+                    derived or saved
+                    or await cls._build_pg_ssot_strict_history(ticker, provider_symbol, market)
+                    or result
+                )
+            if len(cls._strict_miss) >= 512:
+                cls._strict_miss.pop(next(iter(cls._strict_miss)))
+            cls._strict_miss[key] = (time.time(), outcome)
+            return outcome.model_copy(deep=True)
+
+    @classmethod
+    def _recent_miss(cls, key: str, requested_at: float, force_refresh: bool) -> DailyHistoryResult | None:
+        """Outcome of a provider failure recorded while waiting, or within the last minute."""
+        missed_at, outcome = cls._strict_miss.get(key, (0.0, None))
+        if outcome is None:
+            return None
+        recent = not force_refresh and 0 <= time.time() - missed_at < cls._STRICT_MISS_SECONDS
+        return outcome.model_copy(deep=True) if recent or missed_at > requested_at else None
 
     @classmethod
     async def get_daily_market_history(
@@ -1788,6 +1907,7 @@ class MarketDataService:
                 timeout=8.0,
             )
             if resp.status_code != 200:
+                logger.warning(f"CNBC chart refused for {sym} ({tf}): HTTP {resp.status_code}")
                 return None
             bars = ((resp.json() or {}).get("barData") or {}).get("priceBars") or []
             if not bars:
@@ -1874,7 +1994,7 @@ class MarketDataService:
                 "source": "cnbc_harmony_live",
             }
         except Exception as e:
-            logger.debug(f"CNBC Harmony chart fetch error for {sym} ({tf}): {e}")
+            logger.warning(f"CNBC chart failed for {sym} ({tf}): {type(e).__name__}: {e}")
             return None
 
     @classmethod

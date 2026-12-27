@@ -800,6 +800,27 @@ scheduler.add_job(
 logger.info("Scheduled 6m MarketOverview persistent Redis/SQLite warmup (indices, forex, idx/us/commodities movers)")
 
 
+async def scheduled_hero_chart_history_refresh():
+    """Keep the saved IHSG and S&P 500 history current whenever a provider answers."""
+    try:
+        from app.services.market_data_service import MarketDataService
+        summary = await MarketDataService.refresh_hero_history()
+        log = logger.warning if summary["failed"] else logger.debug
+        log(f"Hero chart history refresh: {summary}")
+    except Exception as exc:
+        logger.warning(f"Failed hero chart history refresh: {exc}")
+
+
+scheduler.add_job(
+    scheduled_hero_chart_history_refresh,
+    'interval',
+    minutes=30,
+    id="hero_chart_history_refresh",
+    replace_existing=True,
+    misfire_grace_time=300,
+)
+
+
 async def scheduled_morning_news_trading_broadcast():
     """Dispatches simple morning News Trading brief to BROADCAST_CHAT_ID_ANNOUNCEMENTS on Mon-Fri at 07:30 WIB."""
     from datetime import datetime, timedelta, timezone
