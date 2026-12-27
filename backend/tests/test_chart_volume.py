@@ -363,3 +363,261 @@ async def test_rate_limit_stops_mirror_attempts(market_backend, monkeypatch):
     result = await env.data.MarketDataService._fetch_strict_yahoo('EURUSD=X', 'forex', '1d', '2y')
     assert result.availability == 'unavailable' and result.reason == 'provider_rate_limited'
     assert client.get.await_count == breaker.call_count == 1
+
+
+# --- Last known good history: survives provider outages, never invents data ---
+
+DAY = 86400
+
+
+def provider_history(env, bars=60, step=7 * DAY, last=None, source='cnbc_harmony_live', close=5000.0):
+    last = last or int(time.time()) - 3 * DAY
+    return env.schema.DailyHistoryResult(
+        provider_symbol='^JKSE', source=source, fetched_at=time.time(), currency='IDR',
+        timezone='Asia/Jakarta', availability='available', session_status='open',
+        quote_price=close, quote_time=last,
+        bars=[env.schema.DailyHistoryBar(time=last - step * (bars - 1 - i), open=close, high=close + 1,
+                                         low=close - 1, close=close, completed=True) for i in range(bars)])
+
+
+def outage(env, monkeypatch, postgres=None):
+    """Both providers fail; returns the Yahoo mock so calls can be counted."""
+    cls = env.data.MarketDataService
+    failed = env.schema.DailyHistoryResult(provider_symbol='^JKSE', fetched_at=time.time(),
+                                           reason='provider_rate_limited')
+    yahoo = AsyncMock(return_value=failed)
+    monkeypatch.setattr(cls, '_fetch_strict_yahoo', yahoo)
+    monkeypatch.setattr(cls, '_fetch_secondary_strict_history', AsyncMock(return_value=None))
+    monkeypatch.setattr(cls, '_build_pg_ssot_strict_history', AsyncMock(return_value=postgres))
+    return yahoo
+
+
+def forget_short_cache(env):
+    """What an hour of outage plus a restart leaves behind: only the long-lived copy."""
+    env.data.MarketDataService._strict_last.clear()
+    env.data.MarketDataService._strict_miss.clear()
+    for key in [k for k in env.storage if not k.startswith('market_history_lkg:')]:
+        del env.storage[key]
+
+
+async def save_from_provider(env, monkeypatch, result, interval='1wk', lookback='1y'):
+    cls = env.data.MarketDataService
+    monkeypatch.setattr(cls, '_fetch_strict_yahoo', AsyncMock(return_value=result))
+    await cls._strict_history('IHSG', 'index', interval, lookback, force_refresh=True)
+
+
+@pytest.mark.asyncio
+async def test_saved_history_keeps_chart_during_outage(market_backend, monkeypatch):
+    env = market_backend
+    good = provider_history(env)
+    await save_from_provider(env, monkeypatch, good)
+    forget_short_cache(env)
+    outage(env, monkeypatch)
+    monkeypatch.setattr(env.data.MarketDataService, '_resolve_market_session_status',
+                        staticmethod(lambda *args: 'closed'))
+    chart = await env.data.MarketDataService.get_chart_data('IHSG', '1Y', interval='1W', strict_data=True)
+    assert len(chart['points']) >= 40 and len(chart['candles']) == len(chart['points'])
+    assert chart['availability'] == 'stale' and chart['reason'] == 'stale_cached_daily'
+    assert chart['source'] == 'cnbc_harmony_live' and chart['as_of'] == good.quote_time
+    assert chart['session_status'] == 'closed'
+
+
+@pytest.mark.asyncio
+async def test_saved_daily_history_serves_shorter_ranges(market_backend, monkeypatch):
+    env = market_backend
+    await save_from_provider(env, monkeypatch, provider_history(env, bars=500, step=DAY), '1d', '2y')
+    forget_short_cache(env)
+    outage(env, monkeypatch)
+    chart = await env.data.MarketDataService.get_chart_data('IHSG', '1M', interval='1D', strict_data=True)
+    assert 25 <= len(chart['points']) <= 40 and chart['availability'] == 'stale'
+
+
+@pytest.mark.asyncio
+async def test_condensed_daily_cache_does_not_hide_fuller_saved_history(market_backend, monkeypatch):
+    env = market_backend
+    cls = env.data.MarketDataService
+    await save_from_provider(env, monkeypatch, provider_history(env))
+    forget_short_cache(env)
+    cls._strict_last['market_history:v1:index:^JKSE:1d:2y'] = provider_history(env, bars=35, step=21 * DAY)
+    outage(env, monkeypatch)
+    result = await cls._strict_history('IHSG', 'index', '1wk', '1y')
+    assert len(result.bars) == 60 and result.availability == 'stale'
+
+
+@pytest.mark.asyncio
+async def test_outage_without_saved_history_keeps_postgres_fallback(market_backend, monkeypatch):
+    env = market_backend
+    quote = provider_history(env, bars=30, source='postgresql_ssot_last_scraped')
+    outage(env, monkeypatch, postgres=quote)
+    result = await env.data.MarketDataService._strict_history('IHSG', 'index', '1wk', '1y')
+    assert result.source == 'postgresql_ssot_last_scraped'
+    assert not [k for k in env.storage if k.startswith('market_history_lkg:')]
+
+
+@pytest.mark.asyncio
+async def test_intraday_outage_does_not_use_saved_daily_bars(market_backend, monkeypatch):
+    env = market_backend
+    await save_from_provider(env, monkeypatch, provider_history(env, bars=500, step=DAY), '1d', '2y')
+    forget_short_cache(env)
+    quote = provider_history(env, bars=1, source='postgresql_ssot_last_scraped')
+    outage(env, monkeypatch, postgres=quote)
+    result = await env.data.MarketDataService._strict_history('IHSG', 'index', '5m', '1d')
+    assert result.source == 'postgresql_ssot_last_scraped'
+
+
+@pytest.mark.asyncio
+async def test_saved_history_rejects_short_older_or_unsourced_results(market_backend):
+    env = market_backend
+    save = env.data.MarketDataService._save_last_known_good
+    args = ('index', '^JKSE', '1wk', '1y')
+    now = int(time.time())
+    assert not await save(*args, provider_history(env, bars=5))
+    assert not await save(*args, provider_history(env, source='postgresql_ssot_last_scraped'))
+    assert not await save('index', '^JKSE', '5m', '1d', provider_history(env))
+    # CNBC condenses two years into ~35 bars; that must not replace real daily bars.
+    assert not await save('index', '^JKSE', '1d', '2y', provider_history(env, bars=35))
+    assert await save(*args, provider_history(env, last=now - DAY))
+    assert not await save(*args, provider_history(env, last=now - 9 * DAY, close=4000.0))
+    kept = await env.data.MarketDataService._load_last_known_good(*args)
+    assert kept.bars[-1].close == 5000.0
+
+
+@pytest.mark.asyncio
+async def test_provider_recovery_replaces_saved_history(market_backend, monkeypatch):
+    env = market_backend
+    cls = env.data.MarketDataService
+    await save_from_provider(env, monkeypatch, provider_history(env))
+    forget_short_cache(env)
+    outage(env, monkeypatch)
+    assert (await cls._strict_history('IHSG', 'index', '1wk', '1y')).availability == 'stale'
+    cls._strict_miss.clear()
+    fresh = provider_history(env, last=int(time.time()) - DAY, close=5100.0)
+    monkeypatch.setattr(cls, '_fetch_strict_yahoo', AsyncMock(return_value=fresh))
+    result = await cls._strict_history('IHSG', 'index', '1wk', '1y')
+    assert result.availability == 'available' and result.bars[-1].close == 5100.0
+    saved = await cls._load_last_known_good('index', '^JKSE', '1wk', '1y')
+    assert saved.bars[-1].close == 5100.0
+
+
+@pytest.mark.asyncio
+async def test_outage_is_remembered_so_providers_are_tried_once(market_backend, monkeypatch):
+    import asyncio
+    env = market_backend
+    cls = env.data.MarketDataService
+    yahoo = outage(env, monkeypatch)
+    call = lambda **kw: cls._strict_history('IHSG', 'index', '1wk', '1y', **kw)
+    await asyncio.gather(call(), call(), call())
+    await call()
+    assert yahoo.await_count == 1
+    await call(force_refresh=True)
+    assert yahoo.await_count == 2
+    key, (at, result) = next(iter(cls._strict_miss.items()))
+    cls._strict_miss[key] = (at - 61, result)
+    await call()
+    assert yahoo.await_count == 3
+
+
+@pytest.mark.asyncio
+async def test_hero_refresh_skips_recent_history_and_reports_failures(market_backend, monkeypatch):
+    env = market_backend
+    cls = env.data.MarketDataService
+    sets = len(cls._HERO_HISTORY_SETS)
+    await cls._save_last_known_good('index', '^JKSE', '1wk', '1y', provider_history(env))
+    yahoo = outage(env, monkeypatch)
+    summary = await cls.refresh_hero_history()
+    assert summary == {'refreshed': 0, 'recent': 1, 'failed': 2 * sets - 1}
+    assert yahoo.await_count == 2 * sets - 1
+
+
+@pytest.mark.asyncio
+async def test_cnbc_refusal_is_logged(market_backend, monkeypatch):
+    import httpx
+    env = market_backend
+    client = AsyncMock()
+    client.get.return_value = httpx.Response(403, request=httpx.Request('GET', 'https://fixture.invalid'))
+    monkeypatch.setattr(env.data, 'get_http_client', lambda: client)
+    log = Mock()
+    monkeypatch.setattr(env.data, 'logger', log)
+    assert await env.data.MarketDataService._fetch_cnbc_chart('IHSG', '1Y') is None
+    assert '403' in log.warning.call_args.args[0] and 'IHSG' in log.warning.call_args.args[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('failure', ['html', 'timeout'])
+async def test_stooq_pauses_after_challenge_or_timeout(market_backend, monkeypatch, failure):
+    import importlib.util
+    from pathlib import Path
+    import httpx
+    path = Path(__file__).resolve().parents[1] / 'app/services/realtime_stream_service.py'
+    spec = importlib.util.spec_from_file_location('stooq_under_test', path)
+    stream = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(stream)
+    client = AsyncMock()
+    if failure == 'html':
+        client.get.return_value = httpx.Response(
+            200, text='<!DOCTYPE html><html><body>This site requires JavaScript</body></html>',
+            request=httpx.Request('GET', 'https://fixture.invalid'))
+    else:
+        client.get.side_effect = httpx.ReadTimeout('slow')
+    monkeypatch.setattr(stream, 'get_http_client', lambda: client)
+    assert await stream.fetch_stooq_historical_bars('SPX', '1Y') == []
+    assert await stream.fetch_stooq_historical_bars('IHSG', '1Y') == []
+    assert client.get.await_count == 1
+
+
+def load_seed_script():
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[1] / 'scripts/chart_history_seed.py'
+    spec = importlib.util.spec_from_file_location('chart_history_seed', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def seed_entry(env, **overrides):
+    result = provider_history(env, **overrides).model_dump()
+    return {'symbol': 'IHSG', 'market': 'index', 'interval': '1wk', 'lookback': '1y', 'result': result}
+
+
+def test_seed_accepts_real_provider_history(market_backend):
+    entry = seed_entry(market_backend)
+    assert len(load_seed_script().validate_entry(entry).bars) == 60
+
+
+@pytest.mark.parametrize('damage', ['symbol', 'range', 'source', 'provider', 'price', 'order', 'short', 'future'])
+def test_seed_rejects_bad_history(market_backend, damage):
+    seed = load_seed_script()
+    entry = seed_entry(market_backend)
+    result = entry['result']
+    if damage == 'symbol':
+        entry['symbol'] = 'BBCA'
+    elif damage == 'range':
+        entry['lookback'] = '9y'
+    elif damage == 'source':
+        result['source'] = 'postgresql_ssot_last_scraped'
+    elif damage == 'provider':
+        result['provider_symbol'] = '^GSPC'
+    elif damage == 'price':
+        result['bars'][3]['close'] = 99999.0
+    elif damage == 'order':
+        result['bars'].reverse()
+    elif damage == 'short':
+        result['bars'] = result['bars'][-3:]
+    elif damage == 'future':
+        result['bars'][-1]['time'] = int(time.time()) + 10 * DAY
+    with pytest.raises(ValueError):
+        seed.validate_entry(entry)
+
+
+@pytest.mark.asyncio
+async def test_seed_import_writes_nothing_when_one_entry_is_bad(market_backend, tmp_path):
+    import json
+    env = market_backend
+    bad = seed_entry(env)
+    bad['result']['bars'][0]['close'] = 1.0
+    path = tmp_path / 'seed.json'
+    path.write_text(json.dumps({'version': 1, 'entries': [seed_entry(env), bad]}), encoding='utf-8')
+    with pytest.raises(ValueError):
+        await load_seed_script().import_history(path)
+    assert env.storage == {}

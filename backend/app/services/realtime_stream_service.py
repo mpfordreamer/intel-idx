@@ -378,6 +378,17 @@ def get_intraday_series(ticker: str) -> List[Dict[str, Any]]:
     return list(buf) if buf else []
 
 
+_STOOQ_PAUSE_SECONDS = 900
+_stooq_paused_until = 0.0
+
+
+def _pause_stooq(reason: str) -> None:
+    """Skip Stooq for a while: it now answers scripts with a JavaScript check or not at all."""
+    global _stooq_paused_until
+    _stooq_paused_until = time.time() + _STOOQ_PAUSE_SECONDS
+    logger.warning(f"Stooq history paused for {_STOOQ_PAUSE_SECONDS}s: {reason}")
+
+
 async def fetch_stooq_historical_bars(symbol: str, timeframe: str = "1D") -> List[Dict[str, Any]]:
     """
     Fetches historical OHLCV bars from Stooq CSV API (datacenter-friendly, zero Cloudflare).
@@ -395,13 +406,18 @@ async def fetch_stooq_historical_bars(symbol: str, timeframe: str = "1D") -> Lis
     interval = _STOOQ_INTERVAL_MAP.get(tf, "d")
     limit = _STOOQ_BAR_LIMIT_MAP.get(tf, 30)
     url = f"https://stooq.com/q/d/l/?s={stooq_sym}&i={interval}"
+    if time.time() < _stooq_paused_until:
+        return []
 
     try:
         import csv
         import io
         client = get_http_client()
         resp = await client.get(url, headers={"User-Agent": BROWSER_HEADERS["User-Agent"]}, timeout=5.5)
-        if resp.status_code != 200 or not resp.text or "<html" in resp.text[:160].lower() or "Date,Open" not in resp.text[:80]:
+        if "<html" in resp.text[:160].lower():
+            _pause_stooq("HTML page instead of CSV")
+            return []
+        if resp.status_code != 200 or not resp.text or "Date,Open" not in resp.text[:80]:
             return []
 
         bars: List[Dict[str, Any]] = []
@@ -440,6 +456,9 @@ async def fetch_stooq_historical_bars(symbol: str, timeframe: str = "1D") -> Lis
             return []
         bars.sort(key=lambda b: b["time"])
         return bars[-limit:]
+    except httpx.TransportError as e:
+        _pause_stooq(type(e).__name__)
+        return []
     except Exception as e:
         logger.debug(f"Stooq historical fetch error for {symbol} ({stooq_sym}): {e}")
         return []
