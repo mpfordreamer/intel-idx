@@ -370,7 +370,7 @@ test('UI templates enforce circle download badge, hidden partial notices, and em
   const hero = readSrc('components/stocks/MarketChartHero.svelte');
   assert.doesNotMatch(hero, /availability === 'partial'/);
   assert.doesNotMatch(hero, /atau parsial/);
-  assert.match(hero, /points\.length > 0 && chartResponse\?\.availability === 'stale'/);
+  assert.match(hero, /points\.length > 0 && \(chartResponse\?\.session_status === 'closed' \|\| chartResponse\?\.availability === 'stale'\)/);
 
   const chatCtrl = readSrc('controllers/chatController.ts');
   assert.match(chatCtrl, /export const chatMessages = writable<ChatMessage\[\]>\(\[\]\)/);
@@ -457,7 +457,10 @@ test('UI templates enforce circle download badge, hidden partial notices, and em
   const heroSrc = readSrc('components/stocks/MarketChartHero.svelte');
   const tableSrc = readSrc('components/stocks/MarketPerformanceTable.svelte');
   assert.match(heroSrc, /formatMarketReason\(chartError,\s*\$language\)/);
-  assert.match(heroSrc, /points\.length > 0 && chartResponse\?\.availability === 'stale'/);
+  assert.match(heroSrc, /points\.length > 0 && \(chartResponse\?\.session_status === 'closed' \|\| chartResponse\?\.availability === 'stale'\)/);
+  // One stored price is not a chart: say so and show the price instead of an empty grid.
+  assert.match(heroSrc, /\{#if points\.length > 1\}\s*<button type="button" class="sr-only/);
+  assert.match(heroSrc, /\{#if points\.length === 1 && !isTimeframeLoading\}[\s\S]{0,400}formatYPrice\(activePrice/);
   assert.match(heroSrc, /if\s*\(isFiatChart && chartType !== 'line'\)\s*\{\s*chartType = 'line';/);
   assert.match(heroSrc, /\{#if !isFiatChart\}[\s\S]*?Candlestick chart[\s\S]*?\{\/if\}/);
   assert.match(tableSrc, /formatMarketReason\(error,\s*\$language\)/);

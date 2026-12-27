@@ -67,7 +67,8 @@ def market_backend(monkeypatch, tmp_path):
     )
     module('app.utils.yahoo_rate_limiter', YahooRateLimiterAndCache=cache,
            YahooCrumbManager=SimpleNamespace(get_crumb_and_cookies=AsyncMock(return_value=(None, None))),
-           TTL_1D_CHART=120, TTL_HISTORICAL_CHART=14400)
+           TTL_1D_CHART=120, TTL_HISTORICAL_CHART=14400,
+           is_equity_weekend_closed=lambda now_utc=None: False)
 
     def load(name, file):
         spec = importlib.util.spec_from_file_location(name, root / file)
