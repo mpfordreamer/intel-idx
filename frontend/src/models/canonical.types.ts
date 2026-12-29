@@ -72,9 +72,9 @@ export interface GoldIntelligence {
   change_24h_pct: number;
   recommendation: "STRONG BUY AKUMULASI" | "BUY" | "HOLD WATCH" | "AVOID";
   macro_drivers: {
-    us_10y_tips_real_yield_pct: number;
-    dxy_dollar_index: number;
-    central_bank_net_accumulation_tonnes: number;
+    us_10y_tips_real_yield_pct: number | null;
+    dxy_dollar_index: number | null;
+    central_bank_net_accumulation_tonnes: number | null;
     regime: string;
   };
   us_etf_picks: Array<{

@@ -8,12 +8,7 @@ from app.schemas.waha_schema import WAHASendTextRequest
 from app.utils.hash import clean_canonical_url, normalize_title
 from app.utils.redis import get_redis_client
 
-from app.services.sector_mapping import (
-    GLOBAL_SOURCES,
-    SP500_TAXONOMY,
-    is_pure_us_alert,
-    is_indonesian_market_content,
-)
+from app.services.sector_mapping import resolve_alert_market
 from app.utils.db_session import async_session_factory
 from app.utils.errors import is_token_or_quota_error
 from app.utils.http_client import get_http_client
@@ -34,9 +29,8 @@ _MEMORY_AVOID_COUNTS: dict[str, int] = {}
 async def notification_node(state: AgentState) -> dict:
     """
     Notification Node:
-    Queries subscribers for the ticker from PostgreSQL,
-    sends formatted WA message via WAHA HTTP API (/api/sendText),
-    and records outbound attempts in AlertLog.
+    Sends the alert to personal ticker subscribers via WAHA, then to Telegram, Discord and the website.
+    The IDX and US Intel AI groups only get the daily digest from market_digest_service.py.
     Enforces daily quota for HOLD_WATCH (max 3/day) and AVOID (max 3/day) per market (US/IDX) in WITA.
     """
     doc = state["document"]
@@ -58,40 +52,19 @@ async def notification_node(state: AgentState) -> dict:
     except Exception as e:
         logger.warning(f"Failed to fetch subscribers from DB: {e}")
 
-    # Determine broadcast channel: US channel for US equities, IDX channel for BEI
-    us_tickers = {t for info in SP500_TAXONOMY.values() for t in info.get("tickers", [])}
-    is_us = (
-        doc.source_name in GLOBAL_SOURCES
-        or doc.source_name in ("YAHOO_FINANCE", "YAHOO_FINANCE_US")
-        or doc.ticker.upper() in us_tickers
+    # A /subscribe typed inside a group stores the group itself as a subscriber.
+    digest_groups = {settings.BROADCAST_CHAT_ID, settings.BROADCAST_CHAT_ID_SP500}
+    subscribers = [s for s in subscribers if s not in digest_groups]
+
+    market_tag = resolve_alert_market(
+        doc.source_name, doc.ticker, doc.title, doc.raw_text or "", state.get("extracted_data")
     )
-
-    if is_us:
-        extracted = state.get("extracted_data")
-        if is_pure_us_alert(ticker=doc.ticker, title=doc.title, raw_text=doc.raw_text or "", extracted_data=extracted):
-            broadcast_target = settings.BROADCAST_CHAT_ID_SP500 or settings.BROADCAST_CHAT_ID
-        elif is_indonesian_market_content(title=doc.title, text=doc.raw_text or ""):
-            logger.warning(
-                "🛑 [US BROADCAST ROUTED TO IDX] Terdeteksi entitas/emiten Indonesia pada berita bursa AS. Dialihkan ke grup IDX.",
-                ticker=doc.ticker,
-                title=doc.title,
-            )
-            broadcast_target = settings.BROADCAST_CHAT_ID
-        else:
-            logger.warning(
-                "🛑 [BROADCAST SUPPRESSED] Berita bursa global non-US / asing. Pengiriman notifikasi dibatalkan.",
-                ticker=doc.ticker,
-                title=doc.title,
-            )
-            return {"notified_subscribers_count": 0}
-    else:
-        broadcast_target = settings.BROADCAST_CHAT_ID
-
-    if broadcast_target and broadcast_target not in subscribers:
-        subscribers.append(broadcast_target)
-
-    if not subscribers:
-        logger.info("No active subscribers or broadcast chat for ticker", ticker=doc.ticker)
+    if market_tag is None:
+        logger.warning(
+            "🛑 [BROADCAST SUPPRESSED] Berita bursa global non-US / asing. Pengiriman notifikasi dibatalkan.",
+            ticker=doc.ticker,
+            title=doc.title,
+        )
         return {"notified_subscribers_count": 0}
 
     # Lapis 4: Alert Cooldown Gatekeeper (Prevent duplicate dispatches within 60 mins & 24h per ticker)
@@ -126,14 +99,6 @@ async def notification_node(state: AgentState) -> dict:
         except Exception as e:
             logger.debug(f"Redis alert cooldown check skipped: {e}")
 
-    # Determine market classification for quota gating (US vs IDX)
-    pure_us = is_us and is_pure_us_alert(
-        ticker=doc.ticker,
-        title=doc.title,
-        raw_text=doc.raw_text or "",
-        extracted_data=state.get("extracted_data"),
-    )
-    market_tag = "us" if pure_us else "idx"
     today_date = datetime.now(WITA_TZ).strftime("%Y-%m-%d")
 
     rec_class = (state.get("recommendation_class") or "").upper().strip()
@@ -250,9 +215,8 @@ async def notification_node(state: AgentState) -> dict:
     try:
         from app.services.broadcast_service import BroadcastService
         broadcast_service = BroadcastService()
-        cat_for_broadcast = "us" if is_us else "idx"
         await broadcast_service.broadcast_multichannel(
-            category=cat_for_broadcast,
+            category=market_tag,
             channels=["telegram", "discord", "website"],
             message=wa_msg,
             title=doc.title,
@@ -261,8 +225,8 @@ async def notification_node(state: AgentState) -> dict:
     except Exception as multi_err:
         logger.debug(f"Multi-channel fan-out error: {multi_err}")
 
-    # Record 60-minute URL cooldown and 24-hour (1-day) ticker cooldown if dispatched successfully
-    if sent_count > 0 and redis_conn:
+    # Set even without subscribers: ingestion_node reads the 24-hour key to skip repeat AI calls.
+    if (sent_count > 0 or not subscribers) and redis_conn:
         try:
             await redis_conn.set(cooldown_key, "1", ex=3600)
             await redis_conn.set(ticker_cooldown_key, "1", ex=86400)

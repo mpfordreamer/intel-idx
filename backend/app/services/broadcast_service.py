@@ -832,14 +832,15 @@ class BroadcastService:
             xau_svc = XAUService()
             data = await xau_svc.get_gold_intelligence()
             rec = data.get("recommendation", "BUY")
-            price = data.get("spot_price_usd", 0)
+            price = data.get("price_usd") or 0
+            drivers = data.get("macro_drivers") or {}
             title = f"🟡 Spot Gold Macro Radar: ${price:,.2f}/oz"
             text = data.get("social_text") or data.get("formatted_social_text", "")
             metrics = {
                 "spot_price_usd": price,
                 "change_24h_pct": data.get("change_24h_pct", 0),
-                "us_10y_tips_real_yield_pct": data.get("us_10y_tips_real_yield_pct", 0),
-                "dxy_dollar_index": data.get("dxy_dollar_index", 0),
+                "us_10y_tips_real_yield_pct": drivers.get("us_10y_tips_real_yield_pct"),
+                "dxy_dollar_index": drivers.get("dxy_dollar_index"),
             }
             return rec, title, text, metrics
 
@@ -870,27 +871,12 @@ class BroadcastService:
             metrics = {"commodities_count": len(sec_svc._COMMODITY_CATALOG)}
             return rec, title, text, metrics
 
-        elif cat_lower == "us":
-            from app.services.sector_service import SectorIntelligenceService
-            sec_svc = SectorIntelligenceService()
-            recs_resp = sec_svc.get_latest_recommendations(category="sp500")
-            recs = recs_resp.recommendations
-            title = "🇺🇸 Wall Street & S&P 500 Sector Intelligence"
-            rec = "BUY" if any(r.stance in ("OVERWEIGHT", "STRONG_BUY_AKUMULASI") for r in recs) else "HOLD WATCH"
-            text = sec_svc.format_us_wa_message(recs)
-            metrics = {"sectors_count": len(recs)}
-            return rec, title, text, metrics
+        else:
+            from app.services import market_digest_service
 
-        else:  # idx
-            from app.services.sector_service import SectorIntelligenceService
-            sec_svc = SectorIntelligenceService()
-            recs_resp = sec_svc.get_latest_recommendations(category="idx")
-            recs = recs_resp.recommendations
-            title = "🇮🇩 IDX Domestic Sector Intelligence"
-            rec = "BUY" if any(r.stance in ("OVERWEIGHT", "STRONG_BUY_AKUMULASI") for r in recs) else "HOLD WATCH"
-            text = sec_svc.format_idx_wa_message(recs)
-            metrics = {"sectors_count": len(recs)}
-            return rec, title, text, metrics
+            market = "us" if cat_lower == "us" else "idx"
+            text = await market_digest_service.build_market_digest(market)
+            return "HOLD WATCH", f"Ringkasan harian {market.upper()} Intel AI", text or "", {}
 
     # 1. WHATSAPP DISPATCH (WAHA) — VECTORIZED MULTI-TARGET
 
@@ -1251,6 +1237,15 @@ class BroadcastService:
             rec, title, generated_msg, metrics = await self.generate_category_content(category)
             message_text = generated_msg
             summary_text = f"Live {category.upper()} intelligence with stance {rec}."
+            if not message_text.strip():
+                return BroadcastResponse(
+                    status="failed",
+                    category=category,
+                    title=title,
+                    summary="Nothing sent: there is no important news to report.",
+                    platforms_dispatched={},
+                    timestamp=datetime.now(timezone.utc).isoformat(),
+                )
         else:
             rec = headline_recommendation or "HOLD WATCH"
             title = title or f"{category.upper()} Market Alert"

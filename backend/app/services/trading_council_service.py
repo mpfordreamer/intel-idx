@@ -375,7 +375,8 @@ class TradingCouncilService:
             act = rev.get("actual")
             fc = rev.get("forecast")
             prev = rev.get("previous")
-            unit = str(rev.get("unit") or "%")
+            # Payrolls and claims carry only a scale ("K"), index values carry neither.
+            unit = f"{rev.get('scale') or ''}{rev.get('unit') or ''}"
 
             actual_str = f"{act}{unit}" if act is not None else "—"
             forecast_str = f"Konsensus {fc}{unit}" if fc is not None else "Konsensus —"

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from typing import Optional, Dict, Any
 
 from app.schemas.sector_schema import (
@@ -7,6 +7,7 @@ from app.schemas.sector_schema import (
 )
 from app.schemas.fundamental_schema import USFundamentalResponse
 from app.schemas.top_down_schema import USMacroSubagentOutput
+from app.services.auth_service import require_admin_or_api_secret
 from app.services.sector_service import SectorIntelligenceService
 from app.services.fundamental_service import FundamentalAIService
 from app.services.us_stock_service import USStockService, USUniverseUnavailableError
@@ -347,8 +348,9 @@ async def get_us_news():
     "/scrapers/run",
     summary="Trigger US and global news scrapers (TradingView US, CNBC Global)",
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
-async def run_us_scrapers(broadcast: bool = Query(default=False, description="Broadcast to US Intel AI channel if true")):
+async def run_us_scrapers(broadcast: bool = Query(default=False, description="Send the commodities report to the announcements group if true")):
     """
     Executes TradingView and CNBC Global news scrapers, updates S&P 500 taxonomy,
     and optionally dispatches alert.
@@ -370,37 +372,38 @@ async def run_us_scrapers(broadcast: bool = Query(default=False, description="Br
         )
 
 
-@router.post(
-    "/broadcast",
-    summary="Broadcast US sector intelligence to WhatsApp, Telegram, Discord, or Website",
-    status_code=status.HTTP_200_OK,
-)
-async def broadcast_us_report(
-    channel: str = Query(default="whatsapp", description="Target platform: 'whatsapp', 'telegram', 'discord', 'website', or 'all'"),
-    target_chat_id: Optional[str] = Query(default=None, description="Optional override WhatsApp Chat ID / target"),
-):
-    """
-    Manually triggers formatted alert dispatch to US Intel AI broadcast channels.
-    """
-    if channel != "whatsapp":
-        from app.services.broadcast_service import BroadcastService
-        b_svc = BroadcastService()
-        channels = [channel] if channel != "all" else ["whatsapp", "telegram", "discord", "website"]
-        overrides = {"whatsapp": target_chat_id} if target_chat_id else None
-        res = await b_svc.broadcast_multichannel(category="us", channels=channels, target_overrides=overrides)
-        return {
-            "status": res.status,
-            "category": "us",
-            "platforms_dispatched": res.platforms_dispatched,
-            "delivered": res.status in ("success", "partial_success"),
-        }
-    else:
-        success = await sector_service.dispatch_us_report(target_chat_id=target_chat_id)
-        return {
-            "status": "success" if success else "failed",
-            "chat_id_used": target_chat_id or "default_us_channel",
-            "delivered": success,
-        }
+# Disabled: the group only gets the daily digest from market_digest_service.py.
+# @router.post(
+#     "/broadcast",
+#     summary="Broadcast US sector intelligence to WhatsApp, Telegram, Discord, or Website",
+#     status_code=status.HTTP_200_OK,
+# )
+# async def broadcast_us_report(
+#     channel: str = Query(default="whatsapp", description="Target platform: 'whatsapp', 'telegram', 'discord', 'website', or 'all'"),
+#     target_chat_id: Optional[str] = Query(default=None, description="Optional override WhatsApp Chat ID / target"),
+# ):
+#     """
+#     Manually triggers formatted alert dispatch to US Intel AI broadcast channels.
+#     """
+#     if channel != "whatsapp":
+#         from app.services.broadcast_service import BroadcastService
+#         b_svc = BroadcastService()
+#         channels = [channel] if channel != "all" else ["whatsapp", "telegram", "discord", "website"]
+#         overrides = {"whatsapp": target_chat_id} if target_chat_id else None
+#         res = await b_svc.broadcast_multichannel(category="us", channels=channels, target_overrides=overrides)
+#         return {
+#             "status": res.status,
+#             "category": "us",
+#             "platforms_dispatched": res.platforms_dispatched,
+#             "delivered": res.status in ("success", "partial_success"),
+#         }
+#     else:
+#         success = await sector_service.dispatch_us_report(target_chat_id=target_chat_id)
+#         return {
+#             "status": "success" if success else "failed",
+#             "chat_id_used": target_chat_id or "default_us_channel",
+#             "delivered": success,
+#         }
 
 
 # 5. 🏛️ BACKWARDS COMPATIBILITY (Hidden from Swagger /docs)

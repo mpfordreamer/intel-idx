@@ -6,10 +6,13 @@ Follows Controller-Service pattern: controllers have zero business logic.
 """
 
 import asyncio
+import hashlib
+import json
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from datetime import datetime, timezone
 
+from app.config import get_settings
 from app.schemas.arbitrage_schema import (
     ArbitrageCatalystTemplate,
     ArbitrageEvaluateRequest,
@@ -19,10 +22,62 @@ from app.schemas.arbitrage_schema import (
     InstrumentImpactItem,
 )
 from app.scrapers.arbitrage_news_scraper import ArbitrageNewsScraper
+from app.services.hermes import (
+    clean_institutional_markdown,
+    clear_team_result,
+    load_team_result,
+    run_team,
+    save_team_result,
+    team_slot_key,
+)
+from app.services.technical_indicator_service import TechnicalIndicatorService
 from app.services.trading_council_service import TradingCouncilService
 from app.utils.logger import get_logger
 
 logger = get_logger("services.xau")
+settings = get_settings()
+
+GOLD_TEAM_CATALYSTS: Tuple[str, ...] = ("PPI", "CPI", "NFP", "FOMC")
+GOLD_SPECIALISTS: Tuple[str, ...] = (
+    "Real yields, the dollar and Fed policy",
+    "Central bank demand and geopolitics",
+    "Price technicals and liquidity",
+    "Risk challenger: argue against the most likely verdict",
+)
+_GOLD_TEAM_INSTRUCTIONS = (
+    "Role: senior gold (XAU/USD) analyst. Judge gold after each US release: PPI, CPI, NFP and FOMC.\n"
+    "hermes_score is 0-100: 0 very bearish for gold, 50 neutral, 100 very bullish.\n"
+    "Write short, plain sentences for everyday investors. Fields ending in _id are Indonesian, _en English.\n"
+    "summary: two sentences with the verdict and its strongest evidence. "
+    "invalidation: one sentence with the numeric level or release that would prove it wrong. "
+    "note: one sentence on that release. "
+    "null or an empty figures list means the data is not available, never zero: say so plainly.\n"
+    "Return JSON only:\n"
+    '{"summary_id":"...","summary_en":"...","invalidation_id":"...","invalidation_en":"...",'
+    '"catalysts":{"PPI":{"hermes_score":55,"note_id":"...","note_en":"..."},"CPI":{...},"NFP":{...},"FOMC":{...}}}'
+)
+
+
+def is_complete_gold_verdict(verdict: Dict[str, Any]) -> bool:
+    """Require every text the page shows and a numeric score for all four releases."""
+    catalysts = verdict.get("catalysts")
+    return (
+        all(verdict.get(f"{name}_{lang}") for name in ("summary", "invalidation") for lang in ("id", "en"))
+        and isinstance(catalysts, dict)
+        and all(
+            isinstance(catalysts.get(name), dict)
+            and type(catalysts[name].get("hermes_score")) in (int, float)
+            and catalysts[name].get("note_id")
+            and catalysts[name].get("note_en")
+            for name in GOLD_TEAM_CATALYSTS
+        )
+    )
+
+
+def _release_signature(res: ArbitrageEvaluateResponse) -> str:
+    """Fingerprint of the released figures, so a team result is dropped once a figure changes."""
+    figures = [[m.key, m.actual, m.forecast, m.previous] for m in res.evaluated_metrics]
+    return hashlib.sha256(json.dumps(figures).encode()).hexdigest()[:16]
 
 
 class XAUService:
@@ -44,7 +99,7 @@ class XAUService:
         dxy_hist: Dict[str, Any] = {}
         tnx_hist: Dict[str, Any] = {}
         try:
-            from app.services.fundamental_service import FundamentalAIService
+            from app.services.fundamental_service import FundamentalAIService, or_na
             from app.services.hermes_service import HermesService
             import asyncio
 
@@ -91,9 +146,9 @@ class XAUService:
 
         spot_price = float(gold_data.spot_price_usd)
         change_24h = float(gold_data.change_24h_pct)
-        tips_yield = float(gold_data.us_10y_tips_real_yield_pct)
-        dxy = float(gold_data.dxy_dollar_index)
-        cb_tonnes = float(gold_data.central_bank_net_accumulation_tonnes)
+        tips_yield = gold_data.us_10y_tips_real_yield_pct
+        dxy = gold_data.dxy_dollar_index
+        cb_tonnes = gold_data.central_bank_net_accumulation_tonnes
         aisc = float(gold_data.aisc_mining_floor_usd)
         rec = gold_data.recommendation
         thesis = gold_data.thesis
@@ -140,8 +195,8 @@ class XAUService:
             f"🎯 Rekomendasi : {rec}\n"
             f"• Harga Spot: ${spot_price:,.2f}/oz ({change_24h:+0.2f}%)\n"
             f"{horizon_line}"
-            f"• Estimasi Real Yield 10Y: {tips_yield:.2f}%\n"
-            f"• Indeks Dolar AS DXY: {dxy:.2f}\n"
+            f"• Estimasi Real Yield 10Y: {or_na(tips_yield, '.2f', '%')}\n"
+            f"• Indeks Dolar AS DXY: {or_na(dxy)}\n"
             f"• Biaya Tambang Acuan (AISC): ~${aisc:,.0f}/oz\n\n"
             f"🏦 *Proksi ETF Emas Wall Street:*\n"
             f"• $GLD: Likuiditas pasar primer terbesar\n"
@@ -494,6 +549,7 @@ class XAUService:
                 prev = _clean_val(newest.get("previous"))
                 if act != "-":
                     metric.actual = act
+                    metric.is_live = True
                     target_template.is_live_synced = True
                     latest_date = newest.get("date") or latest_date
                 if fc != "-":
@@ -1164,7 +1220,67 @@ class XAUService:
             timestamp=datetime.now(timezone.utc),
         )
 
-    async def evaluate_arbitrage_4_news_async(self, request: ArbitrageEvaluateRequest) -> ArbitrageEvaluateResponse:
+    async def _gold_team_request(self) -> Tuple[str, str, Dict[str, str], List[ArbitrageEvaluateRequest]]:
+        """Collect the data for one team run: (instructions, input, release signatures, evaluation requests)."""
+        from app.services.market_data_service import MarketDataService
+
+        intel, bars, templates, news = await asyncio.gather(
+            self.get_gold_intelligence(),
+            MarketDataService.get_daily_candles_for_indicators("XAU"),
+            asyncio.gather(*[self.sync_catalyst_metrics_from_calendar(name) for name in GOLD_TEAM_CATALYSTS]),
+            asyncio.gather(*[self.get_arbitrage_news(name, limit=3) for name in GOLD_TEAM_CATALYSTS]),
+        )
+        requests = [
+            ArbitrageEvaluateRequest(catalyst_id=t.catalyst_id, lang="en", metrics=t.metrics) for t in templates if t
+        ]
+        releases, signatures = [], {}
+        for request in requests:
+            res = self.evaluate_arbitrage_4_news(request)
+            # Metrics without a live print still hold the template's sample figures.
+            all_live = all(m.is_live for m in request.metrics)
+            signatures[res.catalyst_id] = _release_signature(res)
+            releases.append({
+                "release": res.catalyst_id,
+                "regime": res.macro_regime if all_live else None,
+                "hot_vs_soft": res.composite_ratio if all_live else None,
+                "headline_trap_risk": res.headline_trap_risk if all_live else None,
+                "figures": [
+                    {"name": m.name, "actual": m.actual, "forecast": m.forecast, "previous": m.previous}
+                    for m in request.metrics if m.is_live
+                ],
+            })
+        headlines = [str(item.get("title") or "")[:120] for items in news for item in items]
+        data = {
+            "spot_usd": intel.get("price_usd"),
+            "change_24h_pct": intel.get("change_24h_pct"),
+            "drivers": intel.get("macro_drivers"),
+            "trends": intel.get("historical_trends"),
+            "technicals": TechnicalIndicatorService.analyze_candles(bars),
+            "releases": releases,
+            "headlines": list(dict.fromkeys(headlines)),
+        }
+        return _GOLD_TEAM_INSTRUCTIONS, json.dumps(data, ensure_ascii=False, default=str), signatures, requests
+
+    async def refresh_gold_team(self) -> bool:
+        """Scheduled only: run the four gold specialists once and share the result with the website."""
+        if not settings.HERMES_TEAM_ENABLED:
+            return False
+        instructions, input_text, signatures, requests = await self._gold_team_request()
+        result = await run_team(
+            "gold", instructions, input_text, GOLD_SPECIALISTS, team_slot_key("gold"), is_complete_gold_verdict
+        )
+        if not result.ok:
+            await clear_team_result("gold")
+            return False
+        result.data["signatures"] = signatures
+        await save_team_result("gold", result)
+        for request in requests:
+            await self.evaluate_arbitrage_4_news_async(request, team_is_new=True)
+        return True
+
+    async def evaluate_arbitrage_4_news_async(
+        self, request: ArbitrageEvaluateRequest, team_is_new: bool = False
+    ) -> ArbitrageEvaluateResponse:
         """Async Gold evaluation integrating RLCalibrationService (GOLD_ANALYSIS), Qdrant 1W/1M RAG, and Hermes."""
         from app.services.rag_knowledge_service import RAGKnowledgeService
         from app.services.rl_calibration_service import RLCalibrationService
@@ -1189,11 +1305,24 @@ class XAUService:
         lessons = (rl_ctx.get("lessons") if isinstance(rl_ctx, dict) else None) or []
         weight = float(cal.get("weight", 0.45))
 
+        team = None if request.is_simulation else await load_team_result("gold")
+        if team and team.data["signatures"].get(res.catalyst_id) != _release_signature(res):
+            team = None
+
         hermes_score: Optional[float] = None
-        if not request.is_simulation:
+        if team:
+            lang = "en" if request.lang == "en" else "id"
+            view = team.data["catalysts"][res.catalyst_id]
+            hermes_score = max(0.0, min(100.0, float(view["hermes_score"])))
+            res.agent_team = {
+                **team.public_summary(),
+                "summary": clean_institutional_markdown(str(team.data[f"summary_{lang}"])),
+                "invalidation": clean_institutional_markdown(str(team.data[f"invalidation_{lang}"])),
+                "note": clean_institutional_markdown(str(view[f"note_{lang}"])),
+            }
+        elif not request.is_simulation:
             try:
                 from app.services.hermes_service import HermesService
-                import json as _json
                 lessons_txt = "; ".join(str(getattr(l, "distilled_rule", "") or "") for l in lessons[:3])
                 recaps_txt = " | ".join(qdrant_recaps[:2]) if isinstance(qdrant_recaps, list) else ""
                 prompt = (
@@ -1215,7 +1344,7 @@ class XAUService:
                 )
                 m_start, m_end = raw.find("{"), raw.rfind("}")
                 if m_start != -1 and m_end > m_start:
-                    parsed = _json.loads(raw[m_start : m_end + 1])
+                    parsed = json.loads(raw[m_start : m_end + 1])
                     if parsed.get("hermes_score") is not None:
                         hermes_score = float(max(0.0, min(100.0, float(parsed["hermes_score"]))))
             except Exception as h_err:
@@ -1230,7 +1359,9 @@ class XAUService:
 
         spot_px = (res.historical_context or {}).get("spot_xau_usd")
         recorded_tickets = 0
-        if not request.is_simulation and spot_px and float(spot_px) > 0:
+        # Page visits re-read a saved team result; only the job that produced it records tickets.
+        records_tickets = not request.is_simulation and (not team or team_is_new)
+        if records_tickets and spot_px and float(spot_px) > 0:
             lesson_ids = [int(getattr(l, "id", 0) or 0) for l in lessons[:5] if getattr(l, "id", None)]
             action_tok = res.xau_verdict.split(":")[-1].strip() if ":" in res.xau_verdict else res.xau_verdict
             recorded_tickets = await RLCalibrationService.record_prediction_tickets(

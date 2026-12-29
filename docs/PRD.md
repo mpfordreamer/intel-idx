@@ -180,7 +180,7 @@ BROADCAST_CHAT_ID_SP500: str | None = Field(default=None, description="Dedicated
 | Method | Endpoint | Deskripsi |
 | :--- | :--- | :--- |
 | `GET` | `/api/v1/sectors/recommendations` | Mengembalikan rekomendasi sektor AI (Komoditas, S&P 500, IDX). Query: `?category=commodity`, `sp500`, `idx`. |
-| `POST` | `/api/v1/sectors/scrape-and-analyze` | Trigger scraping simultan TradingView, Yahoo Finance, CNBC, lalu menjalankan sintesis AI. Mendukung param `?broadcast=true` untuk mem-push alert ke grup masing-masing (IDX ke `BROADCAST_CHAT_ID`, S&P 500 ke `BROADCAST_CHAT_ID_SP500`). |
+| `POST` | `/api/v1/sectors/scrape-and-analyze` | Trigger scraping simultan TradingView, Yahoo Finance, CNBC, lalu menjalankan sintesis AI. Wajib header `X-Api-Key` atau login admin. Param `?broadcast=true` hanya mengirim laporan komoditas ke `BROADCAST_CHAT_ID_ANNOUNCEMENTS`. Grup IDX dan US hanya menerima satu ringkasan harian (Senin-Jumat, 08:15 dan 20:00 WIB). |
 | `GET` | `/api/v1/sectors/{category}/{sector_name}` | Deep-dive analisis mendalam untuk satu sektor tertentu (misal: `commodity/tin` atau `idx/energy`). |
 | `GET` | `/api/v1/sectors/news/realtime` | Feed berita real-time terkonsolidasi dari ketiga sumber yang telah dipetakan ke sektor. |
 
@@ -337,7 +337,7 @@ python -m pytest tests/test_sector_intelligence.py -v
 python -m pytest tests/test_recommendation_engine.py -v
 
 # 2. Trigger Scraping & Analisis Sektor Real-Time:
-curl.exe -X POST "http://localhost:8045/api/v1/sectors/scrape-and-analyze" -H "Content-Type: application/json"
+curl.exe -X POST "http://localhost:8045/api/v1/sectors/scrape-and-analyze" -H "Content-Type: application/json" -H "X-Api-Key: <API_KEY_SECRET>"
 
 # 3. Mengambil Rekomendasi Sektor (Semua Kategori):
 curl.exe -s "http://localhost:8045/api/v1/sectors/recommendations" | jq .
