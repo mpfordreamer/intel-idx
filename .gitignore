@@ -149,3 +149,5 @@ backend/tests/*
 !backend/tests/test_market_performance.py
 !backend/tests/test_market_movers.py
 !backend/tests/test_chart_volume.py
+!backend/tests/test_market_digest.py
+!backend/tests/test_hermes_team.py

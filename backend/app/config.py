@@ -110,9 +110,13 @@ class Settings(BaseSettings):
     HERMES_API_URL: str | None = Field(default=None, description="Hermes base API URL (without /v1)")
     HERMES_CHAT_ENDPOINT: str | None = Field(default=None, description="Hermes chat completions endpoint")
     HERMES_GATEWAY_URL: str | None = Field(default=None, description="Hermes Gateway base URL")
-    HERMES_API_KEY: str = Field(default="hermes-secret-api-key-2026", description="API Key for Hermes authentication")
+    HERMES_API_KEY: str | None = Field(default=None, description="API Key for Hermes authentication")
     HERMES_MODEL: str = Field(default="hermes", description="Target Hermes Model name")
     HERMES_API_SERVER_KEY: str | None = Field(default=None, description="API server key for Hermes Gateway")
+    HERMES_TEAM_ENABLED: bool = Field(
+        default=False,
+        description="Let scheduled Macro Advisor and Gold Analysis jobs use parallel Hermes sub-agents",
+    )
 
     # BIFROST GATEWAY (IHSG Macro & Gold XAU Primary Router)
     BIFROST_BASE_URL: str | None = Field(default=None, description="Bifrost OpenAI-compatible gateway URL")
@@ -148,7 +152,6 @@ class Settings(BaseSettings):
     #
     # HERMES_BASE_URL: str = Field(default="http://127.0.0.1:8642/v1", description="Hermes OpenAI-compatible base URL")
     # HERMES_CHAT_ENDPOINT: str = Field(default="http://127.0.0.1:8642/v1/chat/completions", description="Hermes chat completions endpoint")
-    # HERMES_API_KEY: str = Field(default="hermes-secret-api-key-2026", description="API Key for Hermes authentication")
     # HERMES_MODEL: str = Field(default="hermes", description="Target Hermes Model name")
     # HERMES_GATEWAY_URL: str = Field(default="http://localhost:8642", description="Nous Research Hermes Agent Gateway URL")
     @property

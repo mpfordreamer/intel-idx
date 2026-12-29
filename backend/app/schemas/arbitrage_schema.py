@@ -21,6 +21,7 @@ class ArbitrageSubMetric(BaseModel):
     forecast: str = Field(default="0.0%", description="Consensus forecast / expectation")
     actual: Optional[str] = Field(default=None, description="Actual released number")
     unit: str = Field(default="%", description="Unit of measurement (% or K)")
+    is_live: bool = Field(default=False, description="True when actual came from the live calendar, not the sample template")
     higher_is_bullish_usd: bool = Field(
         default=True,
         description="True if actual > forecast strengthens USD (Bearish Gold). False for Unemployment Rate.",
@@ -117,5 +118,8 @@ class ArbitrageEvaluateResponse(BaseModel):
     council_specialists: Optional[List[dict]] = None
     impacted_instruments: Optional[CrossAssetImpactMatrix] = None
     rl_calibration: Optional[Dict[str, Any]] = None
+    agent_team: Optional[Dict[str, Any]] = Field(
+        default=None, description="Sub-agent team view in the requested language; null when no team result applies"
+    )
     router_used: str = "default"
     timestamp: datetime = Field(default_factory=utc_now)

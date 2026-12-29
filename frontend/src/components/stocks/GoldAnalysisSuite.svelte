@@ -1256,6 +1256,40 @@
       </div>
     {/if}
 
+    {#if arbitrageResult?.agent_team}
+      <section aria-labelledby="gold-agent-team-title" class="mb-6 bg-slate-900/60 rounded-xl border border-white/5 p-5 sm:p-6">
+        <div class="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 mb-3">
+          <h3 id="gold-agent-team-title" class="font-bold text-sm text-white">
+            {$language === 'en' ? 'AI team analysis' : 'Analisis tim AI'}
+          </h3>
+          <p class="text-xs text-slate-400">
+            {$language === 'en'
+              ? `${arbitrageResult.agent_team.agents_completed} of ${arbitrageResult.agent_team.agents_total} AI analysts finished, `
+              : `${arbitrageResult.agent_team.agents_completed} dari ${arbitrageResult.agent_team.agents_total} analis AI selesai, `}
+            <time datetime={arbitrageResult.agent_team.created_at}>
+              {new Date(arbitrageResult.agent_team.created_at).toLocaleString($language === 'en' ? 'en-GB' : 'id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+            </time>
+          </p>
+        </div>
+        <p class="text-[13px] leading-relaxed text-slate-200">{arbitrageResult.agent_team.summary}</p>
+        <dl class="mt-4 pt-3 border-t border-white/5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs leading-relaxed">
+          <div>
+            <dt class="text-slate-400">{$language === 'en' ? `About ${arbitrageResult.catalyst_id}` : `Tentang ${arbitrageResult.catalyst_id}`}</dt>
+            <dd class="mt-0.5 text-slate-300">{arbitrageResult.agent_team.note}</dd>
+          </div>
+          <div>
+            <dt class="text-slate-400">{$language === 'en' ? 'Invalidation' : 'Syarat pembatalan'}</dt>
+            <dd class="mt-0.5 text-slate-300">{arbitrageResult.agent_team.invalidation}</dd>
+          </div>
+        </dl>
+      </section>
+    {/if}
+
+    <p class="mb-3 text-xs text-slate-400">
+      {$language === 'en'
+        ? 'Simulated persona viewpoints, not statements by the real people.'
+        : 'Simulasi sudut pandang persona, bukan ucapan tokoh aslinya.'}
+    </p>
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
       {#each specialistDesks as desk}
         <div class="bg-slate-900/60 rounded-xl border border-white/5 p-5 sm:p-6 flex flex-col justify-between transition-all shadow-md">

@@ -622,3 +622,22 @@ test('donation url validator allows https only and rejects unsafe schemes', () =
   assert.doesNotMatch(chatCtrlSrc, /ensureInitialMarketBriefing/);
   assert.match(chatCtrlSrc, /!mid\.startsWith\('ai_brief_'\) && !mid\.startsWith\('ai_q_'\)/);
 });
+
+test('gold AI team section shows only when the backend reports a team result', () => {
+  const srcRoot = path.resolve(import.meta.dirname, '../src');
+  const gold = fs.readFileSync(path.join(srcRoot, 'components/stocks/GoldAnalysisSuite.svelte'), 'utf8');
+  const section = gold.match(/\{#if arbitrageResult\?\.agent_team\}[\s\S]*?<\/section>/)?.[0] ?? '';
+  assert.match(section, /'AI team analysis' : 'Analisis tim AI'/);
+  for (const field of ['agents_completed', 'agents_total', 'created_at', 'summary', 'note', 'invalidation']) {
+    assert.ok(section.includes(`agent_team.${field}`), field);
+  }
+  assert.doesNotMatch(section, /\u2014/);
+});
+
+test('gold persona cards say they are simulations, in both languages', () => {
+  const srcRoot = path.resolve(import.meta.dirname, '../src');
+  const gold = fs.readFileSync(path.join(srcRoot, 'components/stocks/GoldAnalysisSuite.svelte'), 'utf8');
+  const beforeCards = gold.split('{#each specialistDesks as desk}')[0].slice(-600);
+  assert.match(beforeCards, /Simulated persona viewpoints, not statements by the real people\./);
+  assert.match(beforeCards, /Simulasi sudut pandang persona, bukan ucapan tokoh aslinya\./);
+});

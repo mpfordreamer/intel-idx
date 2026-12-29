@@ -291,7 +291,6 @@ class EngineOrchestrator:
                 return await self.hermes_svc.analyze_xau_forensics(
                     gold_price_usd=gold_data.spot_price_usd if gold_data else None,
                     dxy_index=gold_data.dxy_dollar_index if gold_data else None,
-                    us10y_yield=gold_data.us_10y_tips_real_yield_pct if gold_data else None,
                     context=context,
                     router_mode=router_mode,
                 )
@@ -319,24 +318,22 @@ class EngineOrchestrator:
             regime = gold.safe_haven_regime
             rec = gold.recommendation
             aisc = gold.aisc_mining_floor_usd
-            acc = gold.central_bank_net_accumulation_tonnes
             thesis_text = gold.thesis
         except Exception as ge:
             logger.warning(f"Failed live XAU macro fetch for LangGraph summary: {ge}")
             spot = 0.0
-            dxy = 0.0
-            yield_tips = 0.0
+            dxy = None
+            yield_tips = None
             regime = "DATA_UNAVAILABLE"
             rec = "HOLD WATCH"
             aisc = 1420.0
-            acc = 0.0
             thesis_text = "Data live XAU/DXY/US10Y belum tersedia; menunggu pembaruan scraper dari server."
 
         thesis = (
             f"*RINGKASAN MAKRO EMAS (XAU/USD) - ENGINE LANGGRAPH*\n"
             f"Harga Emas Spot: {f'${spot:,.2f} USD' if spot > 0 else 'Belum tersedia'} | "
-            f"Indeks Dolar AS (DXY): {f'{dxy:.2f}' if dxy > 0 else '-'} | "
-            f"Estimasi Real Yield: {f'{yield_tips:.2f}%' if yield_tips != 0 else '-'}\n"
+            f"Indeks Dolar AS (DXY): {f'{dxy:.2f}' if dxy else '-'} | "
+            f"Estimasi Real Yield: {f'{yield_tips:.2f}%' if yield_tips is not None else '-'}\n"
             f"------------------------------------------------\n\n"
             f"1. Status Pasar & Rezim Moneter\n"
             f"- Rezim Safe Haven: {regime}\n"

@@ -1,10 +1,11 @@
 from typing import Literal
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from app.schemas.sector_schema import (
     SectorRecommendationsResponse,
     SectorDetailResponse,
     SectorScrapeAndAnalyzeResponse,
 )
+from app.services.auth_service import require_admin_or_api_secret
 from app.services.sector_service import SectorIntelligenceService
 from app.utils.logger import get_logger
 
@@ -38,11 +39,12 @@ async def get_sector_recommendations(
     response_model=SectorScrapeAndAnalyzeResponse,
     summary="Trigger real-time multi-market scraping, AI synthesis, and optional WAHA broadcast",
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_admin_or_api_secret)],
 )
 async def trigger_scrape_and_analyze(
     broadcast: bool = Query(
         default=False,
-        description="If true, sends formatted alerts to respective WhatsApp groups (IDX vs S&P 500)",
+        description="Send the commodities report to the announcements group if true",
     )
 ):
     """

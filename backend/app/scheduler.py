@@ -688,7 +688,7 @@ async def scheduled_daily_macro_advisor_refresh():
     try:
         from app.services.macro_advisor_service import MacroAdvisorService
         svc = MacroAdvisorService()
-        res = await svc.get_advisor_recommendation(force_refresh=True, wait_for_llm=True)
+        res = await svc.get_advisor_recommendation(force_refresh=True, wait_for_llm=True, use_team=True)
         logger.info(
             f"Multi-Asset Advisor session refresh done: group={res.primary_focus_decision.priority_1_group_decision.chosen_group}, "
             f"pick={res.primary_focus_decision.priority_2_subclass_selection.chosen_asset_class}, engine={res.engine_used}"
@@ -713,6 +713,27 @@ scheduler.add_job(
     id="daily_multi_asset_macro_advisor_refresh",
     replace_existing=True,
     misfire_grace_time=36000,
+)
+
+
+async def scheduled_gold_team_refresh():
+    """Refresh the Gold Analysis sub-agent team. Does nothing while HERMES_TEAM_ENABLED is false."""
+    try:
+        from app.services.xau_service import XAUService
+        await XAUService().refresh_gold_team()
+    except Exception as exc:
+        logger.warning(f"Failed gold team refresh: {exc}")
+
+
+# Cron times are UTC: 06:35, 13:35 and 21:35 WIB, 20 minutes after the advisor so the two teams do not overlap.
+scheduler.add_job(
+    scheduled_gold_team_refresh,
+    'cron',
+    hour='6,14,23',
+    minute=35,
+    id="gold_team_refresh",
+    replace_existing=True,
+    misfire_grace_time=3600,
 )
 logger.info("Scheduled Multi-Asset Advisor: 30m live telemetry sync + 3x/day session reasoning (06:15, 13:15, 21:15 WIB)")
 
@@ -874,3 +895,60 @@ scheduler.add_job(
 logger.info(
     "Scheduled Mon-Fri Morning News Trading Broadcast + Mon/Wed/Fri post-Commodity Promo -> BROADCAST_CHAT_ID_ANNOUNCEMENTS (07:30 WIB / 00:30 UTC)"
 )
+
+
+async def scheduled_market_digest(market: str, now: datetime | None = None):
+    """Send the daily digest to one Intel AI group, at most once per weekday."""
+    from app.services import market_digest_service
+    from app.services.broadcast_service import BroadcastService
+    from app.utils.redis import get_redis_client
+
+    wib_now = now or datetime.now(timezone(timedelta(hours=7)))
+    if wib_now.weekday() > 4:
+        return {"dispatched": False, "reason": "weekend"}
+
+    redis_key = f"broadcast:digest_{market}_sent:{wib_now:%Y-%m-%d}"
+    redis_conn = None
+    claimed = False
+    try:
+        redis_conn = await get_redis_client()
+        if redis_conn and await redis_conn.get(redis_key):
+            return {"dispatched": False, "reason": "already_sent_today"}
+
+        text = await market_digest_service.build_market_digest(market, wib_now)
+        if not text:
+            logger.info(f"{market.upper()} digest skipped: no important news")
+            return {"dispatched": False, "reason": "no_important_news"}
+
+        # Claimed before sending so two workers cannot both send it.
+        if redis_conn:
+            claimed = bool(await redis_conn.set(redis_key, "1", ex=172800, nx=True))
+            if not claimed:
+                return {"dispatched": False, "reason": "already_sent_today"}
+
+        result = await BroadcastService().broadcast_multichannel(
+            category=market, channels=["whatsapp"], message=text, title=f"{market.upper()} daily digest"
+        )
+        delivered = result.status in ("success", "partial_success")
+        if claimed and not delivered:
+            await redis_conn.delete(redis_key)
+        logger.info(f"{market.upper()} digest finished: status={result.status}")
+        return {"dispatched": delivered, "status": result.status}
+    except Exception as exc:
+        logger.error(f"Failed to send {market.upper()} digest: {exc}")
+        return {"dispatched": False, "reason": str(exc)}
+
+
+# Cron hours are UTC: IDX at 08:15 WIB, US at 20:00 WIB.
+for _market, _hour, _minute in (("idx", 1, 15), ("us", 13, 0)):
+    scheduler.add_job(
+        scheduled_market_digest,
+        'cron',
+        args=[_market],
+        day_of_week='mon-fri',
+        hour=_hour,
+        minute=_minute,
+        id=f"{_market}_daily_digest",
+        replace_existing=True,
+        misfire_grace_time=3600,
+    )

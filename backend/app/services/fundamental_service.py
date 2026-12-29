@@ -28,6 +28,10 @@ from app.repositories.fundamental_repository import FundamentalRepository
 logger = get_logger("services.fundamental")
 
 
+def or_na(value: float | None, spec: str = ".2f", unit: str = "") -> str:
+    return "Data tidak tersedia (N/A)" if value is None else f"{value:{spec}}{unit}"
+
+
 def save_fundamental_disk_cache(ticker: str, market: str, data: dict):
     """
     Saves full fundamental snapshot to dedicated disk cache directory:
@@ -550,7 +554,8 @@ class FundamentalAIService:
         Orchestrates 3-tier enterprise architecture:
         L1 Redis -> L2 PostgreSQL Database SSOT (stock_fundamental_snapshots) -> L3 Disk Cache (backend/cache/macro/fundamental/XAU.json).
         """
-        redis_key = "cache:fundamental:macro:XAU"
+        # v2: older entries stored missing values as 0.0.
+        redis_key = "cache:fundamental:macro:XAU:v2"
         r_client = await self._get_redis()
         if r_client:
             try:
@@ -600,7 +605,7 @@ class FundamentalAIService:
             except Exception as q_err:
                 logger.debug(f"PostgreSQL SSOT XAU fallback skipped: {q_err}")
 
-        dxy = float(dxy_trend["curr"]) if dxy_trend.get("curr") else 0.0
+        dxy = float(dxy_trend["curr"]) if dxy_trend.get("curr") else None
         nominal_10y = float(us10y_trend["curr"]) if us10y_trend.get("curr") else 0.0
         us_cpi_val = float(us_te["inflation rate"]["last"]) if isinstance(us_te.get("inflation rate"), dict) else 0.0
         if nominal_10y > 0 and us_cpi_val > 0:
@@ -609,9 +614,10 @@ class FundamentalAIService:
             # Approximate breakeven ~2.3% only when live CPI indicator is unavailable
             tips_yield = round(nominal_10y - 2.30, 2)
         else:
-            tips_yield = 0.0
+            tips_yield = None
 
-        cb_demand_tonnes = 0.0
+        low_yield = tips_yield is not None and tips_yield < 1.80
+        cache_seconds = 86400 if dxy is not None and tips_yield is not None else 300
         aisc_floor = 1420.0
 
         xau_1q = xau_trend.get("pct_1q")
@@ -623,7 +629,7 @@ class FundamentalAIService:
         if xau_1y is not None:
             horizon_bits.append(f"tren 1Y {xau_1y:+.1f}%")
         horizon_clause = f" ({', '.join(horizon_bits)})" if horizon_bits else ""
-        dxy_clause = f"DXY di {dxy:.2f}" + (f" (1Q {dxy_1q:+.1f}%)" if dxy_1q is not None else "") if dxy > 0 else "DXY menunggu pembaruan feed"
+        dxy_clause = f"DXY di {dxy:.2f}" + (f" (1Q {dxy_1q:+.1f}%)" if dxy_1q is not None else "") if dxy else "DXY menunggu pembaruan feed"
         tips_clause = f"estimasi real yield {tips_yield:.2f}% (US10Y {nominal_10y:.2f}% vs inflasi {us_cpi_val:.2f}%)" if nominal_10y > 0 and us_cpi_val > 0 else (f"US10Y di {nominal_10y:.2f}%" if nominal_10y > 0 else "yield obligasi menunggu sinkronisasi")
 
         gold_thesis = (
@@ -632,11 +638,11 @@ class FundamentalAIService:
         )
 
         gold_rec: Literal["STRONG BUY AKUMULASI", "BUY", "HOLD WATCH", "AVOID"] = (
-            "STRONG BUY AKUMULASI" if gold_pct > 0.8 and (tips_yield < 1.80 or (xau_1q or 0) > 5.0)
+            "STRONG BUY AKUMULASI" if gold_pct > 0.8 and (low_yield or (xau_1q or 0) > 5.0)
             else ("BUY" if gold_pct >= 0 or (xau_1y or 0) > 10.0 else "HOLD WATCH")
         )
 
-        current_hash = hashlib.sha256(f"XAU_{gold_price}_{tips_yield}_{dxy}_{gold_rec}".encode()).hexdigest()
+        current_hash = hashlib.sha256(f"XAU_v2_{gold_price}_{tips_yield}_{dxy}_{gold_rec}".encode()).hexdigest()
 
         # 3. Smart Change Detection with L2 PostgreSQL Database SSOT
         try:
@@ -647,7 +653,7 @@ class FundamentalAIService:
                     logger.info(f"Fundamental metrics for XAU unchanged (hash={current_hash[:8]}). Reusing cached DB snapshot.")
                     if r_client:
                         try:
-                            await r_client.set(redis_key, json.dumps(latest_snapshot.full_response_json), ex=86400)
+                            await r_client.set(redis_key, json.dumps(latest_snapshot.full_response_json), ex=cache_seconds)
                         except Exception as ce:
                             logger.debug(f"Failed to refresh Redis cache for XAU: {ce}")
                     return XAUUSDFundamentalData.model_validate(latest_snapshot.full_response_json)
@@ -659,9 +665,8 @@ class FundamentalAIService:
             change_24h_pct=gold_pct,
             us_10y_tips_real_yield_pct=tips_yield,
             dxy_dollar_index=dxy,
-            central_bank_net_accumulation_tonnes=cb_demand_tonnes,
             aisc_mining_floor_usd=aisc_floor,
-            safe_haven_regime="BULLISH_SAFE_HAVEN" if tips_yield < 1.80 else "NETRAL",
+            safe_haven_regime="BULLISH_SAFE_HAVEN" if low_yield else "NETRAL",
             recommendation=gold_rec,
             thesis=gold_thesis,
         )
@@ -706,7 +711,7 @@ class FundamentalAIService:
         # 6. Populate L1 Redis Cache
         if r_client:
             try:
-                await r_client.set(redis_key, resp.model_dump_json(), ex=86400)
+                await r_client.set(redis_key, resp.model_dump_json(), ex=cache_seconds)
             except Exception as ce:
                 logger.debug(f"Failed to cache XAU to Redis: {ce}")
 
@@ -964,14 +969,14 @@ class FundamentalAIService:
             f"------------------------------------------------\n\n"
             f"🏛️ GLOBAL MACRO, INFLASI & THE FED:\n"
             f"* Kebijakan The Fed & Suku Bunga: Arah moneter The Fed menjaga yield Treasury 10-tahun stabil di tengah evaluasi data inflasi terbaru.\n"
-            f"* DXY & Geopolitik: Indeks Dolar AS DXY ({gold_obj.dxy_dollar_index}) bertahan di area konsolidasi seiring respon pasar terhadap dinamika perdagangan global.\n\n"
+            f"* DXY & Geopolitik: Indeks Dolar AS DXY: {or_na(gold_obj.dxy_dollar_index)}.\n\n"
             f"🛢️ LIVE PERGERAKAN HARGA KOMODITAS DUNIA:\n"
             f"{chr(10).join(comm_lines)}\n\n"
             f"🏛️ BEDAH FUNDAMENTAL MAKRO:\n"
             f"1. 🟡 EMAS FISIK (XAU/USD):\n"
-            f"   • US 10Y TIPS Real Yield: {gold_obj.us_10y_tips_real_yield_pct}% 🟢 (Katalis Positif Emas)\n"
-            f"   • DXY Dollar Index: {gold_obj.dxy_dollar_index:0.2f} (Tekanan Dolar Terkendali)\n"
-            f"   • Cadangan Emas Bank Sentral: Net Pembelian {gold_obj.central_bank_net_accumulation_tonnes:0.0f} Ton\n"
+            f"   • Estimasi Real Yield 10Y: {or_na(gold_obj.us_10y_tips_real_yield_pct, '.2f', '%')}\n"
+            f"   • DXY Dollar Index: {or_na(gold_obj.dxy_dollar_index)}\n"
+            f"   • Pembelian Emas Bank Sentral: {or_na(gold_obj.central_bank_net_accumulation_tonnes, '.0f', ' Ton')}\n"
             f"   • Biaya Produksi Tambang (AISC Floor): ${gold_obj.aisc_mining_floor_usd:0.0f}/oz\n"
             f"   🎯 Rekomendasi : {gold_obj.recommendation}\n\n"
             f"2. 🟠 BITCOIN (BTC/USD):\n"
