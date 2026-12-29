@@ -425,7 +425,6 @@ class SectorIntelligenceService:
         SectorIntelligenceService._cached_articles = flat_article_cache
         SectorIntelligenceService._last_run_timestamp = datetime.now(timezone.utc)
 
-        # Handle WhatsApp broadcast with 3 dedicated group channels
         broadcast_status: dict[str, Any] = {"idx_sent": False, "us_sent": False, "ternak_news_sent": False}
         if broadcast:
             idx_recs = [r for r in recommendations_list if r.category == "idx"]
@@ -784,35 +783,30 @@ Disclaimer: Analisis berbasis data bursa & kecerdasan buatan. Bukan ajakan trans
         macro_comm_recs: list[SectorRecommendationItem] | None = None,
     ) -> dict[str, Any]:
         """
-        Dispatches sector intelligence messages to the 3 designated WhatsApp channels:
-        - 1. IDX alert -> settings.BROADCAST_CHAT_ID (IDX Intel AI)
-        - 2. US Equities alert -> settings.BROADCAST_CHAT_ID_SP500 (US Intel AI)
-        - 3. Global Macro & Commodities -> settings.BROADCAST_CHAT_ID_ANNOUNCEMENTS (Ternak Saham News)
+        Sends the macro and commodities report to BROADCAST_CHAT_ID_ANNOUNCEMENTS (Ternak Saham News).
         """
         status: dict[str, Any] = {"idx_sent": False, "us_sent": False, "ternak_news_sent": False}
 
-        # 1. Dispatch IDX Report to IDX Intel AI Group
-        if idx_recs and settings.BROADCAST_CHAT_ID:
-            idx_msg = self.format_idx_wa_message(idx_recs)
-            try:
-                res = await self.waha_client.send_text(settings.BROADCAST_CHAT_ID, idx_msg)
-                status["idx_sent"] = res
-                logger.info("[OUTPUT:IDX] Dispatched IDX sector report to IDX Intel AI group", chat_id=settings.BROADCAST_CHAT_ID, ok=res)
-            except Exception as e:
-                logger.error("Failed to send IDX sector WAHA alert", error=str(e))
+        # Disabled: both groups only get the daily digest from market_digest_service.py.
+        # if idx_recs and settings.BROADCAST_CHAT_ID:
+        #     idx_msg = self.format_idx_wa_message(idx_recs)
+        #     try:
+        #         res = await self.waha_client.send_text(settings.BROADCAST_CHAT_ID, idx_msg)
+        #         status["idx_sent"] = res
+        #         logger.info("[OUTPUT:IDX] Dispatched IDX sector report to IDX Intel AI group", chat_id=settings.BROADCAST_CHAT_ID, ok=res)
+        #     except Exception as e:
+        #         logger.error("Failed to send IDX sector WAHA alert", error=str(e))
+        #
+        # us_chat_id = settings.BROADCAST_CHAT_ID_SP500 or settings.BROADCAST_CHAT_ID
+        # if us_recs and us_chat_id:
+        #     us_msg = self.format_us_wa_message(us_recs)
+        #     try:
+        #         res = await self.waha_client.send_text(us_chat_id, us_msg)
+        #         status["us_sent"] = res
+        #         logger.info("[OUTPUT:US] Dispatched US sector report to US Intel AI group", chat_id=us_chat_id, ok=res)
+        #     except Exception as e:
+        #         logger.error("Failed to send US sector WAHA alert", error=str(e))
 
-        # 2. Dispatch US Equities Report to US Intel AI Group
-        us_chat_id = settings.BROADCAST_CHAT_ID_SP500 or settings.BROADCAST_CHAT_ID
-        if us_recs and us_chat_id:
-            us_msg = self.format_us_wa_message(us_recs)
-            try:
-                res = await self.waha_client.send_text(us_chat_id, us_msg)
-                status["us_sent"] = res
-                logger.info("[OUTPUT:US] Dispatched US sector report to US Intel AI group", chat_id=us_chat_id, ok=res)
-            except Exception as e:
-                logger.error("Failed to send US sector WAHA alert", error=str(e))
-
-        # 3. Dispatch Global Macro & Commodities to Ternak Saham News Group
         ternak_chat_id = settings.BROADCAST_CHAT_ID_ANNOUNCEMENTS or settings.BROADCAST_CHAT_ID
         if macro_comm_recs and ternak_chat_id:
             live_body = await self.get_live_commodities_movement_id(force_refresh=True)

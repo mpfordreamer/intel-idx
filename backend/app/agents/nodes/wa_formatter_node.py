@@ -1,7 +1,7 @@
 from app.agents.state import AgentState
 from app.repositories.event_repository import EventRepository
 from app.services.prompt import format_wa_alert_message
-from app.services.sector_mapping import GLOBAL_SOURCES, SP500_TAXONOMY, is_pure_us_alert
+from app.services.sector_mapping import resolve_alert_market
 from app.utils.db_session import async_session_factory
 from app.utils.logger import get_logger
 
@@ -27,18 +27,7 @@ async def wa_formatter_node(state: AgentState) -> dict:
     rating_score = state.get("rating_score")
     rating_tier = state.get("rating_tier")
 
-    us_tickers = {t for info in SP500_TAXONOMY.values() for t in info.get("tickers", [])}
-    raw_is_us = (
-        doc.source_name in GLOBAL_SOURCES
-        or doc.source_name in ("YAHOO_FINANCE", "YAHOO_FINANCE_US")
-        or doc.ticker.upper() in us_tickers
-    )
-    is_us = raw_is_us and is_pure_us_alert(
-        ticker=doc.ticker,
-        title=doc.title,
-        raw_text=doc.raw_text or "",
-        extracted_data=extracted,
-    )
+    market = resolve_alert_market(doc.source_name, doc.ticker, doc.title, doc.raw_text or "", extracted)
 
     wa_msg = format_wa_alert_message(
         ticker=doc.ticker,
@@ -53,12 +42,13 @@ async def wa_formatter_node(state: AgentState) -> dict:
         invalidation_triggers=invalidation_triggers,
         action_plan=action_plan,
         dynamic_narrative=dynamic_narrative,
-        is_us=is_us,
+        is_us=market == "us",
         rating_score=rating_score,
         rating_tier=rating_tier,
     )
 
     extracted_with_rating = dict(extracted) if extracted else {}
+    extracted_with_rating["market"] = market or "other"
     if rating_score is not None:
         extracted_with_rating["rating_score"] = rating_score
         extracted_with_rating["rating_tier"] = rating_tier

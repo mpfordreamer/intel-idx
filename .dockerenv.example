@@ -50,6 +50,8 @@ LLM_MODEL_URL=http://host.docker.internal:11434/v1
 ORCAROUTER_API_KEY=ollama
 
 # Hermes Agent Configuration
+HERMES_API_KEY=
+HERMES_TEAM_ENABLED=false
 HERMES_API_SERVER_KEY=your_hermes_server_key_here
 HERMES_GATEWAY_URL=http://hermes:8642
 HERMES_DASHBOARD=1

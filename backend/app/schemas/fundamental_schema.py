@@ -279,9 +279,9 @@ class XAUUSDFundamentalData(BaseModel):
     """Macro fundamental indicators and drivers for Spot Gold (XAU/USD)."""
     spot_price_usd: float = Field(description="Current spot price per troy ounce in USD")
     change_24h_pct: float = Field(description="Daily price change %")
-    us_10y_tips_real_yield_pct: float = Field(description="US 10-Year TIPS Real Yield %")
-    dxy_dollar_index: float = Field(description="US Dollar Currency Index (DXY)")
-    central_bank_net_accumulation_tonnes: float = Field(description="Estimated quarterly net central bank purchases (tonnes)")
+    us_10y_tips_real_yield_pct: float | None = Field(default=None, description="Estimated US 10-year real yield %, null when the feed failed")
+    dxy_dollar_index: float | None = Field(default=None, description="US Dollar Currency Index (DXY), null when the feed failed")
+    central_bank_net_accumulation_tonnes: float | None = Field(default=None, description="Quarterly net central bank purchases (tonnes), null because no source is connected yet")
     aisc_mining_floor_usd: float = Field(description="All-In Sustaining Cost industry support floor (~$1,350-$1,450/oz)")
     safe_haven_regime: Literal["BULLISH_SAFE_HAVEN", "NETRAL", "TEKANAN_DOLAR"]
     recommendation: Literal["STRONG BUY AKUMULASI", "BUY", "HOLD WATCH", "AVOID"]
