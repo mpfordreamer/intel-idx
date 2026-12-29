@@ -433,6 +433,22 @@ def is_pure_us_alert(ticker: str, title: str, raw_text: str = "", extracted_data
     return True
 
 
+def resolve_alert_market(
+    source_name: str,
+    ticker: str,
+    title: str,
+    raw_text: str = "",
+    extracted_data: dict[str, Any] | None = None,
+) -> str | None:
+    """Return "idx" or "us", or None for news about foreign markets we do not cover."""
+    us_tickers = {t for info in SP500_TAXONOMY.values() for t in info.get("tickers", [])}
+    if source_name not in GLOBAL_SOURCES and source_name != "YAHOO_FINANCE_US" and ticker.upper() not in us_tickers:
+        return "idx"
+    if is_pure_us_alert(ticker=ticker, title=title, raw_text=raw_text, extracted_data=extracted_data):
+        return "us"
+    return "idx" if is_indonesian_market_content(title=title, text=raw_text) else None
+
+
 # Strict single-stock ticker validation (rejects pseudo-tickers, FX, futures, and noise)
 
 NON_STOCK_TICKER_BLACKLIST: set[str] = {

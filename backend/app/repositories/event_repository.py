@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -89,6 +90,17 @@ class EventRepository(BaseRepository[CorporateEvent]):
         if categories is not None:
             stmt = stmt.where(CorporateEvent.event_type.in_(categories))
         stmt = stmt.order_by(CorporateEvent.publication_date.desc().nullslast()).limit(limit)
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def get_events_since(self, since: datetime, market: str) -> list[CorporateEvent]:
+        """Fetch events saved since a time for one market ("idx" or "us"), newest first."""
+        stmt = (
+            select(CorporateEvent)
+            .where(CorporateEvent.created_at >= since)
+            .where(CorporateEvent.extracted_json["market"].astext == market)
+            .order_by(CorporateEvent.created_at.desc())
+        )
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 

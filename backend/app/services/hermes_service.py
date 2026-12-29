@@ -125,8 +125,7 @@ class HermesService:
         self.api_key = (
             getattr(settings, "HERMES_API_KEY", None)
             or getattr(settings, "HERMES_API_SERVER_KEY", None)
-            or getattr(settings, "BIFROST_API_KEY", None)
-            or "bifrost-active"
+            or ""
         )
         self.model = getattr(settings, "HERMES_MODEL", None) or getattr(settings, "LLM_MODEL_NAME", "gemini/gemini-3.5-flash")
         self.chat_endpoints, self.gateway_urls = resolve_hermes_endpoints(settings)
@@ -319,7 +318,8 @@ class HermesService:
     ) -> str:
         """Send chat completion request via configured AI router (default, bifrost, or 9router)."""
         return await invoke_hermes_gateway(
-            chat_endpoints=self.chat_endpoints,
+            # Without a key every Hermes call is a 401, so go straight to the failover chain.
+            chat_endpoints=self.chat_endpoints if self.api_key else [],
             api_key=self.api_key,
             model=self.model,
             messages=messages,

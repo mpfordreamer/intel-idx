@@ -75,7 +75,6 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       HERMES_BASE_URL: ${HERMES_BASE_URL:-http://host.docker.internal:8642/v1}
       HERMES_CHAT_ENDPOINT: ${HERMES_CHAT_ENDPOINT:-http://host.docker.internal:8642/v1/chat/completions}
-      HERMES_API_KEY: ${HERMES_API_KEY:-hermes-secret-api-key-2026}
       HERMES_MODEL: ${HERMES_MODEL:-hermes}
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
     extra_hosts:
@@ -123,7 +122,6 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       HERMES_BASE_URL: ${HERMES_BASE_URL:-http://host.docker.internal:8642/v1}
       HERMES_CHAT_ENDPOINT: ${HERMES_CHAT_ENDPOINT:-http://host.docker.internal:8642/v1/chat/completions}
-      HERMES_API_KEY: ${HERMES_API_KEY:-hermes-secret-api-key-2026}
       HERMES_MODEL: ${HERMES_MODEL:-hermes}
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
     extra_hosts:

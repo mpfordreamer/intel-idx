@@ -546,5 +546,8 @@ class MacroAssetAdvisorResponse(BaseModel):
     sub_agent_reports: List[AssetClassSubAgentReport] = Field(default_factory=list)
     categorized_news_digests: List[NewsCategoryDigest] = Field(default_factory=list)
     stability_state: Dict[str, Any] = Field(default_factory=dict)
+    agent_team: Optional[Dict[str, Any]] = Field(
+        default=None, description="Finished sub-agent count and time; null when a single AI call was used"
+    )
     engine_used: str = Field(default="hermes-thinking-caveman")
     generated_at: str = Field(default_factory=lambda: datetime.utcnow().isoformat() + "Z")

@@ -492,7 +492,7 @@ class ChatAgentService:
         Instant quantitative fallback for Gold (XAU) and Bitcoin (BTC) when external LLMs hit 429 quota.
         """
         try:
-            from app.services.fundamental_service import FundamentalAIService
+            from app.services.fundamental_service import FundamentalAIService, or_na
             fund_svc = FundamentalAIService()
             macro = await fund_svc.get_global_macro_fundamental()
             if not macro:
@@ -505,11 +505,11 @@ class ChatAgentService:
                     "",
                     "1. Fundamental Makro & Suku Bunga Riil",
                     f"- Harga Emas Spot: ${gold.spot_price_usd:,.2f} USD/oz.",
-                    f"- US 10Y TIPS Real Yield: {gold.us_10y_tips_real_yield_pct}%. Moderasi yield riil memberikan bantalan bagi harga emas.",
-                    f"- Indeks Dolar AS (DXY): {gold.dxy_dollar_index:.2f}. Likuiditas safe-haven tetap dominan.",
+                    f"- Estimasi Real Yield 10Y: {or_na(gold.us_10y_tips_real_yield_pct, '.2f', '%')}.",
+                    f"- Indeks Dolar AS (DXY): {or_na(gold.dxy_dollar_index)}.",
                     "",
                     "2. Akumulasi Bank Sentral & Safe Haven Demand",
-                    f"- Net Beli Bank Sentral: {gold.central_bank_net_accumulation_tonnes} ton mencerminkan tren diversifikasi devisa jangka panjang.",
+                    f"- Net Beli Bank Sentral: {or_na(gold.central_bank_net_accumulation_tonnes, '.0f', ' ton')}.",
                     "- Ketegangan geopolitik global mempertahankan premi risiko safe haven tetap tinggi.",
                     "",
                     "3. Panduan Taktis Alokasi",
@@ -976,7 +976,7 @@ class ChatAgentService:
             blocks.append(f"[FOKUS LAYAR SAAT INI]: {market_context.upper()}")
 
         try:
-            from app.services.fundamental_service import FundamentalAIService
+            from app.services.fundamental_service import FundamentalAIService, or_na
             from app.services.hermes_service import HermesService
             from app.services.macro_advisor_service import MacroAdvisorService
             from app.services.rag_knowledge_service import RAGKnowledgeService
@@ -1026,19 +1026,19 @@ class ChatAgentService:
                     sources.append("Multi-Asset Advisor Synthesis (5 Pillars)")
 
             if not isinstance(idx_res, Exception) and idx_res:
-                sec_list = ", ".join((getattr(idx_res, "leading_sectors", None) or [])[:4])
+                sec_list = ", ".join((idx_res.get("leading_sectors") or [])[:4])
                 blocks.append(
-                    f"[IHSG & MAKRO INDONESIA (7 VARIABEL)]: Skor {getattr(idx_res, 'composite_macro_score', '-')}/100 "
-                    f"({getattr(idx_res, 'stance_badge', '-')}) | Arah: {getattr(idx_res, 'ihsg_direction', '-')} | "
+                    f"[IHSG & MAKRO INDONESIA (7 VARIABEL)]: Skor {idx_res.get('composite_macro_score', '-')}/100 "
+                    f"({idx_res.get('stance_badge', '-')}) | Arah: {idx_res.get('ihsg_direction', '-')} | "
                     f"Sektor Unggulan: {sec_list or '-'}"
                 )
                 sources.append("IDX Macro 7-Variable Subagent")
 
             if not isinstance(us_res, Exception) and us_res:
-                us_secs = ", ".join((getattr(us_res, "leading_sectors", None) or [])[:4])
+                us_secs = ", ".join((us_res.get("leading_sectors") or [])[:4])
                 blocks.append(
-                    f"[WALL STREET & MAKRO AS]: Skor {getattr(us_res, 'composite_macro_score', '-')}/100 "
-                    f"({getattr(us_res, 'stance_badge', '-')}) | Arah: {getattr(us_res, 'wall_street_direction', getattr(us_res, 'sp500_direction', '-'))} | "
+                    f"[WALL STREET & MAKRO AS]: Skor {us_res.get('composite_macro_score', '-')}/100 "
+                    f"({us_res.get('stance_badge', '-')}) | Arah: {us_res.get('wall_street_direction', '-')} | "
                     f"Sektor Unggulan: {us_secs or '-'}"
                 )
                 sources.append("Wall Street Macro Subagent")
@@ -1049,9 +1049,9 @@ class ChatAgentService:
                 if gold_d and getattr(gold_d, "spot_price_usd", None):
                     blocks.append(
                         f"[GOLD XAU/USD LIVE]: Spot ${getattr(gold_d, 'spot_price_usd', '-')}/oz | "
-                        f"TIPS {getattr(gold_d, 'us_10y_tips_real_yield_pct', '-')}% | "
-                        f"DXY {getattr(gold_d, 'dxy_dollar_index', '-')} | "
-                        f"Bank Sentral {getattr(gold_d, 'central_bank_net_accumulation_tonnes', '-')} ton"
+                        f"Estimasi Real Yield {or_na(getattr(gold_d, 'us_10y_tips_real_yield_pct', None), '.2f', '%')} | "
+                        f"DXY {or_na(getattr(gold_d, 'dxy_dollar_index', None))} | "
+                        f"Bank Sentral {or_na(getattr(gold_d, 'central_bank_net_accumulation_tonnes', None), '.0f', ' ton')}"
                     )
                 if btc_d and getattr(btc_d, "spot_price_usd", None):
                     tech = getattr(btc_d, "technical_pattern", None)
@@ -1352,7 +1352,7 @@ class ChatAgentService:
         # 5. Enrich with Specific Emiten/Asset Real-Time Scraped Data if requested
         if request.include_scraped_context:
             try:
-                from app.services.fundamental_service import FundamentalAIService
+                from app.services.fundamental_service import FundamentalAIService, or_na
                 fund_svc = FundamentalAIService()
 
                 if effective_ticker:
@@ -1405,8 +1405,8 @@ class ChatAgentService:
                         macro = await fund_svc.get_global_macro_fundamental()
                         gold_d = macro.gold_xauusd
                         context_content.append(
-                            f"[DATA PASAR EMAS TERUPDATE]: Spot: ${gold_d.spot_price_usd} USD/oz, TIPS Real Yield: {gold_d.us_10y_tips_real_yield_pct}%, "
-                            f"DXY Index: {gold_d.dxy_dollar_index}, Pembelian Bank Sentral: {gold_d.central_bank_net_accumulation_tonnes} ton."
+                            f"[DATA PASAR EMAS TERUPDATE]: Spot: ${gold_d.spot_price_usd} USD/oz, Estimasi Real Yield: {or_na(gold_d.us_10y_tips_real_yield_pct, '.2f', '%')}, "
+                            f"DXY Index: {or_na(gold_d.dxy_dollar_index)}, Pembelian Bank Sentral: {or_na(gold_d.central_bank_net_accumulation_tonnes, '.0f', ' ton')}."
                         )
                         context_sources.append("Global Macro Gold & TIPS Engine")
                     elif cat == "commodity":

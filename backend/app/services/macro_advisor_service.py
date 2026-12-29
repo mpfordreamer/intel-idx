@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.agents.chat import CAVEMAN_CORE_RULE
+from app.config import get_settings
 from app.schemas.council_schema import (
     AssetClassSubAgentReport,
     AssetClassType,
@@ -28,11 +29,20 @@ from app.schemas.council_schema import (
     SubclassPrioritySelection,
     TechnicalSignalSummary,
 )
+from app.services.hermes import (
+    TeamResult,
+    clear_team_result,
+    load_team_result,
+    run_team,
+    save_team_result,
+    team_slot_key,
+)
 from app.services.technical_indicator_service import TechnicalIndicatorService
 from app.utils.async_file_cache import read_json_async, write_json_atomic_async
 from app.utils.logger import get_logger
 
 logger = get_logger("services.macro_advisor")
+settings = get_settings()
 
 _SCHEMA_VERSION = 9
 _HERMES_SCORE_WEIGHT = 0.50
@@ -68,6 +78,28 @@ _VALID_ASSETS: Tuple[str, ...] = (
     "CASH_USD",
     "CASH_IDR",
 )
+
+ADVISOR_SPECIALISTS: Tuple[str, ...] = (
+    "Indonesian stocks (IDX_EQUITIES) and rupiah cash (CASH_IDR)",
+    "US stocks (US_EQUITIES) and dollar cash (CASH_USD)",
+    "Gold and silver (GOLD_SILVER)",
+    "Bitcoin (BTC_CRYPTO)",
+)
+
+
+def is_complete_advisor_verdict(verdict: Dict[str, Any]) -> bool:
+    """Require a focus decision and a numeric score for every asset, so no asset silently keeps an old view."""
+    assets = verdict.get("sub_agents")
+    return (
+        isinstance(verdict.get("primary_focus_decision"), dict)
+        and isinstance(assets, dict)
+        and all(
+            isinstance(assets.get(name), dict) and type(assets[name].get("hermes_score")) in (int, float)
+            for name in _VALID_ASSETS
+        )
+    )
+
+
 _ASSET_GROUP_MAP: Dict[str, AssetGroupType] = {
     "IDX_EQUITIES": "ASSETS",
     "US_EQUITIES": "ASSETS",
@@ -354,8 +386,12 @@ class MacroAdvisorService:
         self,
         force_refresh: bool = False,
         wait_for_llm: bool = False,
+        use_team: bool = False,
     ) -> MacroAssetAdvisorResponse:
-        """Return 2-stage primary focus verdict using instant SWR cache + non-blocking Hermes refresh."""
+        """Return 2-stage primary focus verdict using instant SWR cache + non-blocking Hermes refresh.
+
+        Only the scheduled job may pass `use_team`; one team run costs several AI sessions.
+        """
         now = time.time()
 
         if not force_refresh:
@@ -380,6 +416,7 @@ class MacroAdvisorService:
             payload = await self._build_advisor_payload(
                 force_refresh=force_refresh,
                 skip_llm=skip_llm_now,
+                use_team=use_team,
             )
             await self._persist_payload(payload)
 
@@ -432,6 +469,7 @@ class MacroAdvisorService:
         self,
         force_refresh: bool = False,
         skip_llm: bool = False,
+        use_team: bool = False,
     ) -> MacroAssetAdvisorResponse:
         from app.services.fundamental_service import FundamentalAIService
         from app.services.hermes_service import HermesService
@@ -577,23 +615,28 @@ class MacroAdvisorService:
         used_hermes_verdict = False
         carried_hermes = False
         hermes_verdict_res: Any = None
+        expert_prompt = self._build_expert_prompt(
+            idx_macro,
+            us_macro,
+            current_vs_forecast,
+            baseline_reports,
+            baseline_focus,
+            baseline_fx_verdict,
+            news_buckets,
+            rl_lessons=active_lessons[:5],
+            qdrant_recaps=qdrant_recaps,
+        )
+        team_result = await (self._run_advisor_team(expert_prompt) if use_team else load_team_result("advisor"))
+        if team_result:
+            hermes_verdict_res = team_result.data
+
         if not skip_llm:
-            hermes_news_res, hermes_verdict_res = await asyncio.gather(
-                self._invoke_hermes_news_classifier(hermes_svc, news_buckets, current_vs_forecast),
-                self._invoke_hermes_expert_decision(
-                    hermes_svc,
-                    idx_macro,
-                    us_macro,
-                    current_vs_forecast,
-                    baseline_reports,
-                    baseline_focus,
-                    baseline_fx_verdict,
-                    news_buckets,
-                    rl_lessons=active_lessons[:5],
-                    qdrant_recaps=qdrant_recaps,
-                ),
-                return_exceptions=True,
-            )
+            llm_calls = [self._invoke_hermes_news_classifier(hermes_svc, news_buckets, current_vs_forecast)]
+            if not team_result:
+                llm_calls.append(self._invoke_hermes_expert_decision(hermes_svc, expert_prompt))
+            hermes_news_res, *single_verdict = await asyncio.gather(*llm_calls, return_exceptions=True)
+            if single_verdict:
+                hermes_verdict_res = single_verdict[0]
 
             if isinstance(hermes_news_res, dict) and hermes_news_res:
                 self._merge_hermes_news_digests(baseline_digests, hermes_news_res)
@@ -602,23 +645,31 @@ class MacroAdvisorService:
                 if hermes_news_res.get("macro_news_synthesis_en"):
                     news_syn_en = _sanitize_text(hermes_news_res["macro_news_synthesis_en"])
 
-            if isinstance(hermes_verdict_res, dict) and hermes_verdict_res:
-                used_hermes_verdict = True
-                if hermes_verdict_res.get("macro_regime_label_id"):
-                    regime_id = _sanitize_text(hermes_verdict_res["macro_regime_label_id"])
-                if hermes_verdict_res.get("macro_regime_label_en"):
-                    regime_en = _sanitize_text(hermes_verdict_res["macro_regime_label_en"])
-                self._merge_hermes_subagent_updates(baseline_reports, hermes_verdict_res.get("sub_agents"))
-                self._sync_decisions_with_scores(baseline_reports, calibrated_weights=asset_cal_weights)
-                baseline_focus = self._derive_primary_focus_decision(
-                    baseline_reports, hermes_override=hermes_verdict_res.get("primary_focus_decision")
-                )
-                baseline_fx_verdict = self._merge_fx_verdict(baseline_fx_verdict, hermes_verdict_res.get("fx_saving_verdict"))
-        elif (
-            prev_snapshot
+        can_carry_previous = bool(
+            skip_llm
+            and prev_snapshot
             and self._has_hermes_scores(prev_snapshot)
             and self._extract_age_seconds(prev_snapshot, time.time()) < _ADVISOR_LLM_MAX_AGE_SECONDS
-        ):
+        )
+        if can_carry_previous:
+            if prev_snapshot.get("macro_news_synthesis_id"):
+                news_syn_id = _sanitize_text(prev_snapshot["macro_news_synthesis_id"])
+            if prev_snapshot.get("macro_news_synthesis_en"):
+                news_syn_en = _sanitize_text(prev_snapshot["macro_news_synthesis_en"])
+
+        if isinstance(hermes_verdict_res, dict) and hermes_verdict_res:
+            used_hermes_verdict = True
+            if hermes_verdict_res.get("macro_regime_label_id"):
+                regime_id = _sanitize_text(hermes_verdict_res["macro_regime_label_id"])
+            if hermes_verdict_res.get("macro_regime_label_en"):
+                regime_en = _sanitize_text(hermes_verdict_res["macro_regime_label_en"])
+            self._merge_hermes_subagent_updates(baseline_reports, hermes_verdict_res.get("sub_agents"))
+            self._sync_decisions_with_scores(baseline_reports, calibrated_weights=asset_cal_weights)
+            baseline_focus = self._derive_primary_focus_decision(
+                baseline_reports, hermes_override=hermes_verdict_res.get("primary_focus_decision")
+            )
+            baseline_fx_verdict = self._merge_fx_verdict(baseline_fx_verdict, hermes_verdict_res.get("fx_saving_verdict"))
+        elif can_carry_previous:
             # Carry forward recent Hermes scores & thesis on 30m telemetry runs so 50/50 weights never flip to 100/0.
             prev_by_cls = {
                 str(r.get("asset_class")): r
@@ -633,10 +684,6 @@ class MacroAdvisorService:
                         rep.forecast_outlook_id = _sanitize_text(pr["forecast_outlook_id"])
                     if pr.get("forecast_outlook_en"):
                         rep.forecast_outlook_en = _sanitize_text(pr["forecast_outlook_en"])
-            if prev_snapshot.get("macro_news_synthesis_id"):
-                news_syn_id = _sanitize_text(prev_snapshot["macro_news_synthesis_id"])
-            if prev_snapshot.get("macro_news_synthesis_en"):
-                news_syn_en = _sanitize_text(prev_snapshot["macro_news_synthesis_en"])
             if isinstance(prev_snapshot.get("fx_saving_verdict"), dict):
                 baseline_fx_verdict = self._merge_fx_verdict(baseline_fx_verdict, prev_snapshot["fx_saving_verdict"])
             carried_hermes = True
@@ -674,7 +721,8 @@ class MacroAdvisorService:
             baseline_st = self._merge_horizon(baseline_st, hermes_verdict_res.get("short_term_decision"))
             baseline_lt = self._merge_horizon(baseline_lt, hermes_verdict_res.get("long_term_decision"))
 
-        if used_hermes_verdict:
+        # A saved team result was already recorded by the job that produced it.
+        if used_hermes_verdict and (use_team or not team_result):
             try:
                 from app.services.rl_calibration_service import RLCalibrationService
                 sym_map = {
@@ -733,6 +781,7 @@ class MacroAdvisorService:
             sub_agent_reports=baseline_reports,
             categorized_news_digests=baseline_digests,
             stability_state=stability_state,
+            agent_team=team_result.public_summary() if team_result else None,
             engine_used=engine_used,
             generated_at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         )
@@ -2075,9 +2124,8 @@ class MacroAdvisorService:
             logger.info(f"[MacroAdvisorService] News classifier fallback: {exc}")
             return None
 
-    async def _invoke_hermes_expert_decision(
-        self,
-        hermes_svc: Any,
+    @staticmethod
+    def _build_expert_prompt(
         idx_macro: Dict[str, Any],
         us_macro: Dict[str, Any],
         metrics: List[MacroForecastMetric],
@@ -2087,7 +2135,7 @@ class MacroAdvisorService:
         buckets: Dict[str, List[CategorizedNewsItem]],
         rl_lessons: Optional[List[Dict[str, Any]]] = None,
         qdrant_recaps: Optional[List[str]] = None,
-    ) -> Optional[Dict[str, Any]]:
+    ) -> Tuple[str, str]:
         dossiers = [
             {
                 "asset": r.asset_class,
@@ -2162,6 +2210,12 @@ class MacroAdvisorService:
             f"Metrics:{json.dumps([{'k':m.indicator_key,'c':m.current_display,'f':m.forecast_display} for m in metrics])}\n"
             f"SubAgents:{json.dumps(dossiers, ensure_ascii=False)}\nHeadlines:{json.dumps(news_titles, ensure_ascii=False)}{recaps_txt}{lessons_txt}"
         )
+        return sys_msg, usr_msg
+
+    async def _invoke_hermes_expert_decision(
+        self, hermes_svc: Any, prompt: Tuple[str, str]
+    ) -> Optional[Dict[str, Any]]:
+        sys_msg, usr_msg = prompt
         try:
             raw = await asyncio.wait_for(
                 hermes_svc.invoke_agent(
@@ -2179,6 +2233,19 @@ class MacroAdvisorService:
         except Exception as exc:
             logger.info(f"[MacroAdvisorService] Decision thinking-mode fallback: {exc}")
             return None
+
+    async def _run_advisor_team(self, prompt: Tuple[str, str]) -> Optional[TeamResult]:
+        """Run the four asset specialists. None means the caller must use the single call instead."""
+        if not settings.HERMES_TEAM_ENABLED:
+            return None
+        result = await run_team(
+            "advisor", *prompt, ADVISOR_SPECIALISTS, team_slot_key("advisor"), is_complete_advisor_verdict
+        )
+        if not result.ok:
+            await clear_team_result("advisor")
+            return None
+        await save_team_result("advisor", result)
+        return result
 
     @staticmethod
     def _merge_hermes_news_digests(digests: List[NewsCategoryDigest], parsed: Dict[str, Any]) -> None:

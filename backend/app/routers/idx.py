@@ -377,7 +377,7 @@ async def get_idx_news(
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(require_admin_or_api_secret)],
 )
-async def run_idx_scrapers(broadcast: bool = Query(default=False, description="Broadcast to IDX Intel AI channel if true")):
+async def run_idx_scrapers(broadcast: bool = Query(default=False, description="Send the commodities report to the announcements group if true")):
     """
     Executes domestic news scrapers, analyzes IDX sectors, and optionally dispatches alert.
     """
@@ -398,38 +398,39 @@ async def run_idx_scrapers(broadcast: bool = Query(default=False, description="B
         )
 
 
-@router.post(
-    "/broadcast",
-    summary="Broadcast IDX sector intelligence to WhatsApp, Telegram, Discord, or Website",
-    status_code=status.HTTP_200_OK,
-    dependencies=[Depends(require_admin_or_api_secret)],
-)
-async def broadcast_idx_report(
-    channel: str = Query(default="whatsapp", description="Target platform: 'whatsapp', 'telegram', 'discord', 'website', or 'all'"),
-    target_chat_id: Optional[str] = Query(default=None, description="Optional override WhatsApp Chat ID / target"),
-):
-    """
-    Manually triggers formatted alert dispatch to IDX Intel AI broadcast channels.
-    """
-    if channel != "whatsapp":
-        from app.services.broadcast_service import BroadcastService
-        b_svc = BroadcastService()
-        channels = [channel] if channel != "all" else ["whatsapp", "telegram", "discord", "website"]
-        overrides = {"whatsapp": target_chat_id} if target_chat_id else None
-        res = await b_svc.broadcast_multichannel(category="idx", channels=channels, target_overrides=overrides)
-        return {
-            "status": res.status,
-            "category": "idx",
-            "platforms_dispatched": res.platforms_dispatched,
-            "delivered": res.status in ("success", "partial_success"),
-        }
-    else:
-        success = await sector_service.dispatch_idx_report(target_chat_id=target_chat_id)
-        return {
-            "status": "success" if success else "failed",
-            "chat_id_used": target_chat_id or "default_idx_channel",
-            "delivered": success,
-        }
+# Disabled: the group only gets the daily digest from market_digest_service.py.
+# @router.post(
+#     "/broadcast",
+#     summary="Broadcast IDX sector intelligence to WhatsApp, Telegram, Discord, or Website",
+#     status_code=status.HTTP_200_OK,
+#     dependencies=[Depends(require_admin_or_api_secret)],
+# )
+# async def broadcast_idx_report(
+#     channel: str = Query(default="whatsapp", description="Target platform: 'whatsapp', 'telegram', 'discord', 'website', or 'all'"),
+#     target_chat_id: Optional[str] = Query(default=None, description="Optional override WhatsApp Chat ID / target"),
+# ):
+#     """
+#     Manually triggers formatted alert dispatch to IDX Intel AI broadcast channels.
+#     """
+#     if channel != "whatsapp":
+#         from app.services.broadcast_service import BroadcastService
+#         b_svc = BroadcastService()
+#         channels = [channel] if channel != "all" else ["whatsapp", "telegram", "discord", "website"]
+#         overrides = {"whatsapp": target_chat_id} if target_chat_id else None
+#         res = await b_svc.broadcast_multichannel(category="idx", channels=channels, target_overrides=overrides)
+#         return {
+#             "status": res.status,
+#             "category": "idx",
+#             "platforms_dispatched": res.platforms_dispatched,
+#             "delivered": res.status in ("success", "partial_success"),
+#         }
+#     else:
+#         success = await sector_service.dispatch_idx_report(target_chat_id=target_chat_id)
+#         return {
+#             "status": "success" if success else "failed",
+#             "chat_id_used": target_chat_id or "default_idx_channel",
+#             "delivered": success,
+#         }
 
 
 # 5. 🏛️ BACKWARDS COMPATIBILITY (Hidden from Swagger /docs)

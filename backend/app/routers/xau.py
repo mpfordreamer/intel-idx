@@ -20,7 +20,7 @@ from app.schemas.council_schema import (
     CascadeDebateRequest,
     CascadeDebateResponse,
 )
-from app.services.fundamental_service import FundamentalAIService
+from app.services.fundamental_service import FundamentalAIService, or_na
 from app.services.xau_service import XAUService
 from app.services.trading_council_service import TradingCouncilService
 from app.utils.logger import get_logger
@@ -260,8 +260,8 @@ async def get_gold_macro_drivers():
         "asset": "Spot Gold (XAU/USD)",
         "spot_price_usd": gold_data.spot_price_usd,
         "drivers": {
-            "real_yield_impact": f"US 10Y TIPS: {gold_data.us_10y_tips_real_yield_pct}%",
-            "dollar_correlation": f"DXY Index: {gold_data.dxy_dollar_index}",
+            "real_yield_impact": f"US 10Y TIPS: {or_na(gold_data.us_10y_tips_real_yield_pct, '.2f', '%')}",
+            "dollar_correlation": f"DXY Index: {or_na(gold_data.dxy_dollar_index)}",
             "central_bank_purchases_tonnes": gold_data.central_bank_net_accumulation_tonnes,
             "cost_support_floor_usd": gold_data.aisc_mining_floor_usd,
         },
